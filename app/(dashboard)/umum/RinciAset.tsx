@@ -1,6 +1,6 @@
 /*
  * Tujuan: Satu aset (owner Q498-Q523): identitas dan kondisinya, serah terima, perbaikan, biayanya, dan pelepasannya; untuk kendaraan juga pemeriksaan, BBM, ban, dan kejadian.
- * Caller: ./Umum. Dependensi: GET ?bagian=rinci|pilihan, POST aset|serahkan|jawabSerah|ban|lepas|putusLepas|kendaraan|selesaiKejadian|lapor /api/umum, ./Aset, ./Isian. Main Functions: RinciAset (default). Side Effects: HTTP.
+ * Caller: ./Umum. Dependensi: GET ?bagian=rinci|pilihan, POST aset|serahkan|jawabSerah|ban|lepas|putusLepas|kendaraan|batalCatat|betulkanKm|selesaiKejadian|lapor /api/umum, ./Aset, ./Isian. Main Functions: RinciAset (default). Side Effects: HTTP.
  */
 "use client";
 
@@ -21,7 +21,9 @@ import { FormKendaraan, FormLapor } from "./Isian";
 type D = IsiRinciAset;
 type Serah = D["serah"][number];
 type Lepas = D["lepas"][number];
-type Di = { jenis: "ubah" | "serah" | "lapor" | "lepas" | "pasang" } | { jenis: "batalSerah"; p: Serah } | { jenis: "catat"; c: JenisCatat } | { jenis: "selesaiKejadian"; id: string; ket: string } | { jenis: "lepasBan"; b: { id: string; kode: string; nama: string } } | { jenis: "putusLepas"; l: Lepas; putusan: "setuju" | "tolak" | "batal" | "selesai" };
+/** Kilometer yang salah ketik: di catatan kendaraan, serah terima, atau ban yang terpasang. */
+type Salah = { untuk: "catat" | "serah" | "ban"; id: string; apa: string; km: number | null };
+type Di = { jenis: "ubah" | "serah" | "lapor" | "lepas" | "pasang" } | { jenis: "batalSerah"; p: Serah } | { jenis: "catat"; c: JenisCatat } | { jenis: "selesaiKejadian"; id: string; ket: string } | { jenis: "betulkan"; k: Salah } | { jenis: "lepasBan"; b: { id: string; kode: string; nama: string } } | { jenis: "putusLepas"; l: Lepas; putusan: "setuju" | "tolak" | "batal" | "selesai" };
 export default function RinciAset({ id, kabar, jaga, buka, onKembali }: Satu) {
     const [load, ulang] = useUmum<D>({ bagian: "rinci", id }), [atur, ulangAtur] = usePilihan(), d = load.data, [di, setDi] = useState<Di | null>(null);
     if (!d) return load.status === "galat" ? <><Tunggu load={load} ulang={ulang} label="Aset" /><Button onClick={onKembali}>Kembali ke daftar</Button></> : <Tunggu load={load} ulang={ulang} label="Aset" />;
@@ -42,10 +44,10 @@ export default function RinciAset({ id, kabar, jaga, buka, onKembali }: Satu) {
                 </div>
             </Section>
             {d.lepas.length > 0 && <Section title="Pelepasan aset"><ul style={POLOS}>{d.lepas.map((l) => <SatuLepas key={l.id} l={l} hak={hak} onPutus={(putusan) => setDi({ jenis: "putusLepas", l, putusan })} />)}</ul></Section>}
-            {mobil && <Kendaraan d={d} catat={buka1 ? <span className="fi-btnrow">{catat}<Button variant="tertiary" onClick={() => setDi({ jenis: "pasang" })}>Pasang ban</Button></span> : null} onSelesai={(c) => setDi({ jenis: "selesaiKejadian", id: c.id, ket: c.ket })} onLepasBan={(b) => setDi({ jenis: "lepasBan", b })} />}
+            {mobil && <Kendaraan d={d} catat={buka1 ? <span className="fi-btnrow">{catat}<Button variant="tertiary" onClick={() => setDi({ jenis: "pasang" })}>Pasang ban</Button></span> : null} onSelesai={(c) => setDi({ jenis: "selesaiKejadian", id: c.id, ket: c.ket })} onLepasBan={(b) => setDi({ jenis: "lepasBan", b })} onBetulkan={(k) => setDi({ jenis: "betulkan", k })} />}
             {d.biaya && <Biaya b={d.biaya} mobil={mobil} />}
             {d.rusak.length > 0 && <Section title="Perbaikan" subtitle={`${angka(d.rusak.length)} laporan`}><ul style={POLOS}>{d.rusak.map((r) => <Baris key={r.id} judul={r.gejala} ket={[r.nomor, tanggalWita(r.mulai), r.pelaksana, "biaya" in r ? uang(Number(r.biaya)) : ""].filter(Boolean).join(", ")} lencana={<LencanaRusak s={r.status} />}><span className="fi-btnrow fi-btnrow--teks"><Button variant="tertiary" aria-label={`Buka ${r.nomor}`} onClick={() => buka({ bagian: "perbaikan", id: r.id })}>Buka laporan</Button></span></Baris>)}</ul></Section>}
-            <Section title="Serah terima">{d.serah.length ? <ul style={POLOS}>{d.serah.map((p) => <SatuSerah key={p.id} p={p} batal={buka1 && p.status === "menunggu" ? () => setDi({ jenis: "batalSerah", p }) : undefined} />)}</ul> : <EmptyState title="Belum pernah diserahkan" />}</Section>
+            <Section title="Serah terima">{d.serah.length ? <ul style={POLOS}>{d.serah.map((p) => <SatuSerah key={p.id} p={p} batal={buka1 && p.status === "menunggu" ? () => setDi({ jenis: "batalSerah", p }) : undefined} onKm={buka1 && p.km !== null && (p.status === "menunggu" || p.status === "diterima") ? () => setDi({ jenis: "betulkan", k: { untuk: "serah", id: p.id, apa: `kilometer serah terima ${tanggalWita(p.pada)}`, km: p.km } }) : undefined} />)}</ul> : <EmptyState title="Belum pernah diserahkan" />}</Section>
             <Riwayat rows={d.jejak} title="Riwayat perubahan" />
             {di?.jenis === "ubah" && <FormAset a={a} hariIni={d.hariIni} {...form} />}
             {di?.jenis === "serah" && <FormSerah a={a} pemegang={pemegang} km={d.kmAkhir} hariIni={d.hariIni} {...form} />}
@@ -55,15 +57,16 @@ export default function RinciAset({ id, kabar, jaga, buka, onKembali }: Satu) {
             {di?.jenis === "putusLepas" && <PutusLepas l={di.l} putusan={di.putusan} nama={`${a.kode} ${a.nama}`} sendiri={di.l.olehId === hak.id} {...form} />}
             {di?.jenis === "catat" && (atur.data ? <FormKendaraan asetId={a.id} nama={a.plat ?? a.nama} jenis={di.c} cek={atur.data.setelan.cek} km={d.kmAkhir} bolehGanti={hak.karyawanId !== null} hariIni={d.hariIni} kirim={tindak} {...form} /> : <Tunggu load={atur} ulang={ulangAtur} label="Hal yang diperiksa" />)}
             {di?.jenis === "selesaiKejadian" && <SelesaiKejadian id={di.id} apa={di.ket} {...form} />}
+            {di?.jenis === "betulkan" && <Betulkan k={di.k} {...form} />}
             {di?.jenis === "pasang" && <PasangBan mobil={a} km={d.kmAkhir} {...form} />}
             {di?.jenis === "lepasBan" && <LepasBan b={di.b} km={d.kmAkhir} {...form} />}
         </div>
     );
 }
-const SatuSerah = ({ p, batal }: { p: Serah; batal?: () => void }) => (
+const SatuSerah = ({ p, batal, onKm }: { p: Serah; batal?: () => void; onKm?: () => void }) => (
     <Baris judul={`${p.dari ?? "Petugas umum"} ke ${p.ke ?? "petugas umum"}`} ket={[waktuWita(p.pada) + " WITA", `dicatat ${p.oleh}`, p.kembali && `dipinjam sampai ${tanggalWita(p.kembali)}`].filter(Boolean).join(", ")} lencana={<StatusBadge tone={{ menunggu: "warn", diterima: "pos", ditolak: "neg", batal: "neu" }[p.status] as "pos"}>{STATUS_PEGANG[p.status]}</StatusBadge>}>
         <Catatan>{[`Kondisi ${KONDISI[p.kondisi].toLowerCase()}`, p.kelengkapan && `kelengkapan ${p.kelengkapan}`, p.km !== null && `${angka(p.km)} km`, p.bbm && `BBM ${p.bbm}`].filter(Boolean).join(", ")}</Catatan>{p.ket && <Catatan>{p.ket}</Catatan>}{p.jawab && <Catatan>{p.diterima}: {p.jawab}</Catatan>}
-        {(p.fotoId || batal) && <span className="fi-btnrow fi-btnrow--teks"><Foto id={p.fotoId} untuk={`serah terima ${tanggalWita(p.pada)}`} />{batal && <Button variant="tertiary" onClick={batal}>Batalkan penyerahan</Button>}</span>}
+        {(p.fotoId || batal || onKm) && <span className="fi-btnrow fi-btnrow--teks"><Foto id={p.fotoId} untuk={`serah terima ${tanggalWita(p.pada)}`} />{batal && <Button variant="tertiary" onClick={batal}>Batalkan penyerahan</Button>}{onKm && <Button variant="tertiary" aria-label={`Betulkan kilometer serah terima ${tanggalWita(p.pada)}`} onClick={onKm}>Betulkan kilometer</Button>}</span>}
     </Baris>
 );
 function Biaya({ b, mobil }: { b: NonNullable<D["biaya"]>; mobil: boolean }) {
@@ -71,7 +74,7 @@ function Biaya({ b, mobil }: { b: NonNullable<D["biaya"]>; mobil: boolean }) {
 }
 type Catat = D["catatan"][number];
 /** Pemeriksaan, BBM, biaya, kejadian, dan ban satu kendaraan. */
-function Kendaraan({ d, catat, onSelesai, onLepasBan }: { d: D; catat: React.ReactNode; onSelesai: (c: Catat) => void; onLepasBan: (b: D["ban"][number]) => void }) {
+function Kendaraan({ d, catat, onSelesai, onLepasBan, onBetulkan }: { d: D; catat: React.ReactNode; onSelesai: (c: Catat) => void; onLepasBan: (b: D["ban"][number]) => void; onBetulkan: (k: Salah) => void }) {
     const [jenis, setJenis] = useState<JenisCatat | "">(""), rows = d.catatan.filter((c) => !jenis || c.jenis === jenis), { tampil, lagi } = useSebagian(rows, jenis), aneh = d.bbm.filter((x) => x.periksa), tanda = new Map(d.bbm.map((x) => [x.id, x]));
     const isi = (c: Catat) => (c.jenis === "cek" ? (c.layak ? "Layak jalan" : `Tidak layak jalan: ${(c.cek ?? []).filter((x) => !x.baik).map((x) => `${x.nama} (${x.ket})`).join(", ")}`) : c.jenis === "bbm" ? `${angka(c.liter ?? 0)} liter x ${uang(c.harga)}, ${uang(c.nilai)}` : c.jenis === "biaya" ? `${c.biaya}, ${uang(c.nilai)}` : `${c.ket}${c.nilai ? `, perkiraan ${uang(c.nilai)}` : ""}`);
     return (
@@ -79,15 +82,16 @@ function Kendaraan({ d, catat, onSelesai, onLepasBan }: { d: D; catat: React.Rea
             <div className="fi-sect-in">
                 {catat}
                 {aneh.length > 0 && <MessageStrip tone="info" title={`${angka(aneh.length)} pengisian BBM berbeda jauh dari biasanya.`}>Periksa nota dan kilometernya. Bisa karena salah ketik, macet, atau muatan.</MessageStrip>}
-                {d.ban.length > 0 && <div><b>Ban yang terpasang</b><ul style={POLOS}>{d.ban.map((b) => <Baris key={b.id} judul={`${b.kode} ${b.nama}`} ket={`Dipasang pada ${angka(b.kmPasang)} km${d.kmAkhir !== null && d.kmAkhir > b.kmPasang ? `, sudah menempuh ${angka(d.kmAkhir - b.kmPasang)} km` : ""}`}>{catat && <span className="fi-btnrow fi-btnrow--teks"><Button variant="tertiary" aria-label={`Lepas ${b.kode}`} onClick={() => onLepasBan(b)}>Lepas</Button></span>}</Baris>)}</ul></div>}
+                {d.ban.length > 0 && <div><b>Ban yang terpasang</b><ul style={POLOS}>{d.ban.map((b) => <Baris key={b.id} judul={`${b.kode} ${b.nama}`} ket={`Dipasang pada ${angka(b.kmPasang)} km${d.kmAkhir !== null && d.kmAkhir > b.kmPasang ? `, sudah menempuh ${angka(d.kmAkhir - b.kmPasang)} km` : ""}`}>{catat && <span className="fi-btnrow fi-btnrow--teks"><Button variant="tertiary" aria-label={`Lepas ${b.kode}`} onClick={() => onLepasBan(b)}>Lepas</Button><Button variant="tertiary" aria-label={`Betulkan kilometer ${b.kode}`} onClick={() => onBetulkan({ untuk: "ban", id: b.id, apa: `kilometer ${b.kode} saat dipasang`, km: b.kmPasang })}>Betulkan kilometer</Button></span>}</Baris>)}</ul></div>}
                 {d.catatan.length > 0 && <div style={{ maxWidth: 260 }}><Pilih label="Tampilkan" wajib={false} kosong="Semua catatan" isi={daftarIsi(JENIS_CATAT)} nilai={jenis} onUbah={(x) => setJenis(x as JenisCatat | "")} /></div>}
             </div>
-            {rows.length ? <ul style={POLOS}>{tampil.map((c) => { const t = tanda.get(c.id); return (
-                <Baris key={c.id} judul={JENIS_CATAT[c.jenis]} ket={[tanggalWita(c.tanggal), c.km !== null && `${angka(c.km)} km`, c.notaNo && `nota ${c.notaNo}`, c.oleh].filter(Boolean).join(", ")} lencana={c.jenis === "cek" ? <StatusBadge tone={c.layak ? "pos" : "neg"}>{c.layak ? "Layak jalan" : "Tidak layak"}</StatusBadge> : c.jenis === "kejadian" ? <StatusBadge tone={c.selesai ? "pos" : "warn"}>{c.selesai ? "Selesai" : "Belum selesai"}</StatusBadge> : t?.periksa ? <StatusBadge tone="warn">Periksa notanya</StatusBadge> : undefined}>
+            {rows.length ? <ul style={POLOS}>{tampil.map((c) => { const t = tanda.get(c.id), apa = `${JENIS_CATAT[c.jenis].replace(/^./, (h) => h.toLowerCase())} ${tanggalWita(c.tanggal)}`, ubah = Boolean(catat) && c.batal === null, selesaikan = c.jenis === "kejadian" && !c.selesai && ubah; return (
+                <Baris key={c.id} judul={JENIS_CATAT[c.jenis]} ket={[tanggalWita(c.tanggal), c.km !== null && `${angka(c.km)} km`, c.notaNo && `nota ${c.notaNo}`, c.oleh].filter(Boolean).join(", ")} lencana={c.batal !== null ? <StatusBadge tone="neu">Dibatalkan</StatusBadge> : c.jenis === "cek" ? <StatusBadge tone={c.layak ? "pos" : "neg"}>{c.layak ? "Layak jalan" : "Tidak layak"}</StatusBadge> : c.jenis === "kejadian" ? <StatusBadge tone={c.selesai ? "pos" : "warn"}>{c.selesai ? "Selesai" : "Belum selesai"}</StatusBadge> : t?.periksa ? <StatusBadge tone="warn">Periksa notanya</StatusBadge> : undefined}>
                     <span style={{ overflowWrap: "anywhere" }}>{isi(c)}</span>{c.ket && c.jenis !== "kejadian" && <Catatan>{c.ket}</Catatan>}
                     {t && <Catatan>{angka(Math.round(t.perLiter * 10) / 10)} km per liter{t.biasa !== null && `, biasanya ${angka(Math.round(t.biasa * 10) / 10)}`}</Catatan>}
                     {c.selesai && <Catatan>Penyelesaian: {c.selesaiKet} ({c.selesai})</Catatan>}
-                    {(c.fotoId || (c.jenis === "kejadian" && !c.selesai && d.hak.kelola)) && <span className="fi-btnrow fi-btnrow--teks"><Foto id={c.fotoId} label={c.jenis === "bbm" || c.jenis === "biaya" ? "Lihat nota" : "Lihat foto"} untuk={`${JENIS_CATAT[c.jenis].toLowerCase()} ${tanggalWita(c.tanggal)}`} />{c.jenis === "kejadian" && !c.selesai && d.hak.kelola && <Button aria-label={`Selesaikan kejadian ${tanggalWita(c.tanggal)}`} onClick={() => onSelesai(c)}>Catat penyelesaian</Button>}</span>}
+                    {c.batal !== null && <Catatan>Dibatalkan {c.batal}: {c.batalKet}</Catatan>}
+                    {(c.fotoId || ubah) && <span className="fi-btnrow fi-btnrow--teks"><Foto id={c.fotoId} label={c.jenis === "bbm" || c.jenis === "biaya" ? "Lihat nota" : "Lihat foto"} untuk={apa} />{selesaikan && <Button aria-label={`Selesaikan kejadian ${tanggalWita(c.tanggal)}`} onClick={() => onSelesai(c)}>Catat penyelesaian</Button>}{ubah && <Button variant="tertiary" aria-label={`Betulkan ${apa}`} onClick={() => onBetulkan({ untuk: "catat", id: c.id, apa, km: c.km })}>Betulkan</Button>}</span>}
                 </Baris>); })}</ul> : <EmptyState title={jenis ? "Belum ada catatan jenis ini" : "Belum ada catatan kendaraan"} />}{lagi}
         </Section>
     );
@@ -135,6 +139,19 @@ function PutusLepas({ l, putusan, nama, sendiri, jaga, onTutup, onJadi }: Bentuk
 function SelesaiKejadian({ id, apa, jaga, onTutup, onJadi }: Bentuk & { id: string; apa: string }) {
     const [ket, setKet] = useState("");
     return <DialogIsian jaga={jaga} terisi={ket !== ""} open onClose={onTutup} title="Catat penyelesaian kejadian" description={apa} confirmLabel="Simpan" confirmDisabled={ket.trim() ? undefined : "Tulis penyelesaiannya"} onConfirm={async () => { await tindak("selesaiKejadian", { id, ket }); onJadi("Penyelesaian kejadian tersimpan."); }}><IsianPanjang label="Penyelesaian" required baris={3} maks={1000} help="Biaya akhirnya, asuransi, dan keputusannya. Tidak ada potongan gaji dari sini." nilai={ket} onUbah={setKet} /></DialogIsian>;
+}
+/** Kilometer yang salah ketik. Pada catatan kendaraan, petugas juga bisa membatalkan catatannya. */
+function Betulkan({ k, jaga, onTutup, onJadi }: Bentuk & { k: Salah }) {
+    const [cara, setCara] = useState(k.untuk !== "catat" ? "km" : k.km === null ? "batal" : ""), [isi, setIsi] = useState(k.km === null ? "" : String(k.km)), [ket, setKet] = useState(""), km = kmIsian(isi), batal = cara === "batal";
+    const kurang = !cara ? "Pilih yang salah" : !batal && km === null ? "Isi kilometernya" : !batal && km === k.km ? "Angkanya belum diubah" : ket.trim() ? undefined : "Tulis alasannya";
+    return (
+        <DialogIsian jaga={jaga} terisi={ket !== "" || (cara === "km" && isi !== String(k.km))} open onClose={onTutup} title={`Betulkan ${k.apa}`} description={batal ? "Catatannya tetap terbaca tetapi tidak dihitung lagi. Penggantian uangnya yang belum dibayar ikut ditolak, dan notanya bisa dicatat ulang." : k.km === null ? undefined : `Kilometernya tercatat ${angka(k.km)}. Angka lamanya tetap ada di riwayat.`} cancelLabel="Kembali" tone={batal ? "negative" : "primary"} confirmLabel={batal ? "Batalkan catatan" : "Simpan"} confirmDisabled={kurang}
+            onConfirm={async () => { await (batal ? tindak("batalCatat", { id: k.id, ket }) : tindak("betulkanKm", { untuk: k.untuk, id: k.id, km, ket })); onJadi(batal ? "Catatan dibatalkan." : "Kilometer dibetulkan."); }}>
+            {k.untuk === "catat" && k.km !== null && <Pilih label="Yang salah" isi={[["km", "Kilometernya saja"], ["batal", "Isi lainnya, jadi catatannya dibatalkan"]] as const} nilai={cara} onUbah={setCara} />}
+            {cara === "km" && <Tulis label="Kilometer yang benar" mode="numeric" maks={9} nilai={isi} onUbah={setIsi} />}
+            <IsianPanjang label="Alasan" required maks={300} nilai={ket} onUbah={setKet} />
+        </DialogIsian>
+    );
 }
 function PasangBan({ mobil, km: kmAkhir, jaga, onTutup, onJadi }: Bentuk & { mobil: D["aset"]; km: number | null }) {
     const [load, ulang] = useUmum<IsiAset>({ bagian: "aset" }), ban = (load.data?.rows ?? []).filter((a) => a.kelompok === "ban" && !a.induk && !a.pemegangId && !a.menunggu && (a.kondisi === "baik" || a.kondisi === "kurang")), [asetId, setAset] = useState(""), [isi, setIsi] = useState(""), [ket, setKet] = useState(""), km = kmIsian(isi);

@@ -237,11 +237,14 @@ CREATE TABLE IF NOT EXISTS umum_kendaraan (
     selesai_ket  text NOT NULL DEFAULT '',
     selesai_nama text,
     selesai_pada timestamptz,
-    CONSTRAINT umum_kendaraan_isi CHECK (jenis IN ('cek', 'bbm', 'biaya', 'kejadian') AND (km IS NULL OR km >= 0) AND (jenis <> 'cek' OR (layak IS NOT NULL AND cek IS NOT NULL)) AND (jenis = 'cek' OR layak IS NULL)
+    batal_ket    text NOT NULL DEFAULT '',
+    batal_nama   text,
+    batal_pada   timestamptz,
+    CONSTRAINT umum_kendaraan_isi CHECK ((batal_pada IS NULL OR btrim(batal_ket) <> '') AND jenis IN ('cek', 'bbm', 'biaya', 'kejadian') AND (km IS NULL OR km >= 0) AND (jenis <> 'cek' OR (layak IS NOT NULL AND cek IS NOT NULL)) AND (jenis = 'cek' OR layak IS NULL)
         AND (jenis <> 'bbm' OR (km IS NOT NULL AND liter > 0 AND harga > 0 AND nilai > 0)) AND (jenis <> 'biaya' OR (nilai > 0 AND btrim(biaya) <> '')) AND (jenis <> 'kejadian' OR btrim(ket) <> '') AND (selesai_pada IS NULL OR (jenis = 'kejadian' AND btrim(selesai_ket) <> '')))
 );
 CREATE INDEX IF NOT EXISTS idx_umum_kendaraan_aset ON umum_kendaraan (aset_id, tanggal);
-CREATE UNIQUE INDEX IF NOT EXISTS uq_umum_kendaraan_nota ON umum_kendaraan (upper(nota_no), tanggal, nilai) WHERE nota_no <> '';
+CREATE UNIQUE INDEX IF NOT EXISTS uq_umum_kendaraan_nota ON umum_kendaraan (upper(nota_no), tanggal, nilai) WHERE nota_no <> '' AND batal_pada IS NULL;
 
 -- Penggantian uang pribadi (Q476). Tidak masuk gaji. Dibayar Finance di luar aplikasi, nomor buktinya dicatat.
 CREATE TABLE IF NOT EXISTS umum_ganti (

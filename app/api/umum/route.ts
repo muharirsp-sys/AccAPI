@@ -10,11 +10,11 @@ import type { BerkasMasuk } from "@/lib/hr/orang";
 import { bacaKiriman, galat, jawab } from "@/lib/hr/rute";
 import { resolveRequestPermissions } from "@/lib/rbac/resolve";
 import { sebabGalat } from "@/lib/sebab-galat";
-import { ajukanLepas, bukaHitung, catatHitung, jawabSerah, langkahRusak, laporRusak, pasangBan, putusLepas, serahkan, simpanAset, tutupHitung } from "@/lib/umum/aset";
+import { ajukanLepas, betulkanKm, bukaHitung, catatHitung, jawabSerah, langkahRusak, laporRusak, pasangBan, putusLepas, serahkan, simpanAset, tutupHitung } from "@/lib/umum/aset";
 import type { HakUmum } from "@/lib/umum/aturan";
 import { datangBeli, gerakBarang, langkahBeli, langkahMinta, putusGanti, simpanBarang, simpanBeli, simpanMinta } from "@/lib/umum/beli";
 import { akunUmum, simpanSetelan, type AktorUmum } from "@/lib/umum/dasar";
-import { catatKendaraan, selesaiKejadian } from "@/lib/umum/kendaraan";
+import { batalCatat, catatKendaraan, selesaiKejadian } from "@/lib/umum/kendaraan";
 import { isiAset, isiBarang, isiHitung, isiPermintaan, isiRusak, jejakUmum, jumlahUmum, pilihanUmum, rinciAset, rinciBarang, rinciHitung, rinciRusak } from "@/lib/umum/lihat";
 
 export const runtime = "nodejs";
@@ -53,7 +53,7 @@ const TINDAKAN: Record<string, Tindakan> = {
     beli: { izin: ["kelola"], jalan: simpanBeli }, langkahBeli: { izin: ["kelola", "setuju", "atas"], jalan: langkahBeli }, datang: { izin: ["kelola"], berkas: true, jalan: (b, a, h, f) => datangBeli(b, f, a, h) }, putusGanti: { izin: ["bayar"], jalan: putusGanti },
     aset: { izin: ["kelola"], berkas: true, jalan: (b, a, h, f) => simpanAset(b, f, a, h) }, serahkan: { izin: ["kelola"], berkas: true, jalan: (b, a, h, f) => serahkan(b, f, a, h) }, jawabSerah: { izin: ["kelola"], jalan: jawabSerah }, ban: { izin: ["kelola"], jalan: pasangBan },
     lepas: { izin: ["kelola"], berkas: true, jalan: (b, a, _h, f) => ajukanLepas(b, f, a) }, putusLepas: { izin: ["kelola", "atas"], jalan: putusLepas }, bukaHitung: { izin: ["kelola"], jalan: bukaHitung }, catatHitung: { izin: ["kelola"], jalan: catatHitung }, tutupHitung: { izin: ["kelola"], jalan: tutupHitung },
-    lapor: { izin: ["kelola"], berkas: true, jalan: (b, a, h, f) => laporRusak(b, f, a, h) }, langkahRusak: { izin: ["kelola"], jalan: langkahRusak }, kendaraan: { izin: ["kelola"], berkas: true, jalan: (b, a, h, f) => catatKendaraan(b, f, a, h) }, selesaiKejadian: { izin: ["kelola"], jalan: selesaiKejadian }, setelan: { izin: ["atur"], jalan: simpanSetelan },
+    lapor: { izin: ["kelola"], berkas: true, jalan: (b, a, h, f) => laporRusak(b, f, a, h) }, langkahRusak: { izin: ["kelola"], jalan: langkahRusak }, kendaraan: { izin: ["kelola"], berkas: true, jalan: (b, a, h, f) => catatKendaraan(b, f, a, h) }, batalCatat: { izin: ["kelola"], jalan: batalCatat }, betulkanKm: { izin: ["kelola"], jalan: betulkanKm }, selesaiKejadian: { izin: ["kelola"], jalan: selesaiKejadian }, setelan: { izin: ["atur"], jalan: simpanSetelan },
 };
 export async function POST(req: Request) {
     try {

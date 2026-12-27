@@ -1,11 +1,11 @@
 /*
  * Tujuan: Aset yang dilacak satu per satu, serah terimanya, hitung aset, pelepasan, serta laporan rusak dan perbaikannya (owner Q497-Q509, Q524-Q534).
  *   Nilai buku dan penyusutan tetap di Accurate. Barang hilang atau rusak tidak memotong gaji siapa pun (Q501).
- * Caller: app/api/{umum,saya}, ./beli (asetBaru, serahkanTx), ./kendaraan. Uji: ./umum-pg.test.ts. Dependensi: ./aturan, ./dasar. Main Functions: asetBaru, simpanAset, serahkanTx, serahkan, jawabSerah, pasangBan, ajukanLepas, putusLepas, bukaHitung, catatHitung, tutupHitung, laporRusak, langkahRusak.
+ * Caller: app/api/{umum,saya}, ./beli (asetBaru, serahkanTx), ./kendaraan. Uji: ./umum-pg.test.ts. Dependensi: ./aturan, ./dasar. Main Functions: asetBaru, simpanAset, serahkanTx, serahkan, jawabSerah, pasangBan, betulkanKm, ajukanLepas, putusLepas, bukaHitung, catatHitung, tutupHitung, laporRusak, langkahRusak.
  * Side Effects: tulis umum_aset, umum_pegang, umum_lepas, umum_hitung, umum_hitung_aset, umum_rusak, umum_berkas, umum_jejak; kirim_kendaraan (aktif saat kendaraannya dilepas).
  */
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
-import { kirimKendaraan, umumAset, umumHitung, umumHitungAset, umumLepas, umumPegang, umumRusak } from "@/db/schema";
+import { kirimKendaraan, umumAset, umumHitung, umumHitungAset, umumKendaraan, umumLepas, umumPegang, umumRusak } from "@/db/schema";
 import { id as idSah, tanggal, teks } from "@/lib/gudang/aturan";
 import type { Tx } from "@/lib/gudang/cermin";
 import { ASING, BERUBAH, SUDAH_ADA, TIADA, baris, isiSama, jalankan, tolak, type Isian, type Tolak } from "@/lib/hr/dasar";
@@ -19,9 +19,9 @@ const kmAda = (v: unknown) => (v === null || v === undefined || v === "" ? null 
 export const muatAset = async (tx: Pick<Tx, "select">, id: string): Promise<Aset | null> => (await tx.select().from(umumAset).where(eq(umumAset.id, id)))[0] ?? null;
 /** Yang terakhir diterima. `id` kosong = di petugas umum. */
 export const pemegang = async (tx: Pick<Tx, "execute">, asetId: string): Promise<{ id: string | null; nama: string } | null> => (await baris<{ id: string | null; nama: string }>(sql`SELECT p.ke_id AS id, coalesce(k.nama, '') AS nama FROM umum_pegang p LEFT JOIN hr.karyawan k ON k.id = p.ke_id WHERE p.aset_id = ${asetId}::uuid AND p.status = 'diterima' ORDER BY p.urut DESC LIMIT 1`, tx))[0] ?? null;
-/** Kilometer catatan terdekat sebelum dan sesudah tanggal itu, dari semua catatan kendaraan dan serah terimanya. Catatan susulan (`samaHari` false) tidak dibandingkan dengan yang setanggal, karena urutan jamnya tidak diketahui. */
-export async function kmTerdekat(tx: Pick<Tx, "execute">, asetId: string, tgl: string, samaHari = true): Promise<{ sebelum: number | null; sesudah: number | null; akhir: number | null }> {
-    const [r] = await baris<{ sebelum: number | null; sesudah: number | null; akhir: number | null }>(sql`WITH k AS (SELECT tanggal AS t, km FROM umum_kendaraan WHERE aset_id = ${asetId}::uuid AND km IS NOT NULL UNION ALL SELECT (pada AT TIME ZONE 'Asia/Makassar')::date, km FROM umum_pegang WHERE aset_id = ${asetId}::uuid AND km IS NOT NULL AND status IN ('menunggu', 'diterima'))
+/** Kilometer catatan terdekat sebelum dan sesudah tanggal itu, dari semua catatan kendaraan dan serah terimanya. Catatan susulan (`samaHari` false) tidak dibandingkan dengan yang setanggal, karena urutan jamnya tidak diketahui. `kecuali` = catatan yang sedang dibetulkan. */
+export async function kmTerdekat(tx: Pick<Tx, "execute">, asetId: string, tgl: string, samaHari = true, kecuali: string | null = null): Promise<{ sebelum: number | null; sesudah: number | null; akhir: number | null }> {
+    const [r] = await baris<{ sebelum: number | null; sesudah: number | null; akhir: number | null }>(sql`WITH k AS (SELECT tanggal AS t, km FROM umum_kendaraan WHERE aset_id = ${asetId}::uuid AND km IS NOT NULL AND batal_pada IS NULL AND id IS DISTINCT FROM ${kecuali}::uuid UNION ALL SELECT (pada AT TIME ZONE 'Asia/Makassar')::date, km FROM umum_pegang WHERE aset_id = ${asetId}::uuid AND km IS NOT NULL AND status IN ('menunggu', 'diterima') AND id IS DISTINCT FROM ${kecuali}::uuid)
         SELECT max(km) FILTER (WHERE t < ${tgl}::date OR (${samaHari} AND t = ${tgl}::date)) AS sebelum, min(km) FILTER (WHERE t > ${tgl}::date) AS sesudah, max(km) AS akhir FROM k`, tx);
     return r;
 }
@@ -29,14 +29,14 @@ export async function kmTerdekat(tx: Pick<Tx, "execute">, asetId: string, tgl: s
 export async function pemakai(tx: Pick<Tx, "execute">, x: Pick<Aset, "id" | "kendaraanId">, a: AktorUmum, tgl: string): Promise<{ boleh: boolean; perjalananId: number | null }> {
     const pegang = a.karyawan ? (await pemegang(tx, x.id))?.id === a.karyawan.id : false;
     if (x.kendaraanId === null) return { boleh: pegang, perjalananId: null };
-    const [r] = await baris<{ tetap: boolean; jalan: number | null }>(sql`SELECT coalesce(k.aktif AND k.driver_id = ${a.id}, false) AS tetap, (SELECT p.id::float8 FROM kirim_perjalanan p WHERE p.kendaraan_id = k.id AND p.driver_id = ${a.id} AND (p.tanggal = ${tgl}::date OR p.status = 'berangkat') ORDER BY p.status = 'berangkat' DESC, p.id DESC LIMIT 1) AS jalan FROM kirim_kendaraan k WHERE k.id = ${x.kendaraanId}`, tx);
+    const [r] = await baris<{ tetap: boolean; jalan: number | null }>(sql`SELECT coalesce(k.aktif AND k.driver_id = ${a.id}, false) AS tetap, (SELECT p.id::float8 FROM kirim_perjalanan p WHERE p.kendaraan_id = k.id AND p.driver_id = ${a.id} AND p.status <> 'dibatalkan' AND (p.tanggal = ${tgl}::date OR p.status = 'berangkat') ORDER BY p.status = 'berangkat' DESC, p.id DESC LIMIT 1) AS jalan FROM kirim_kendaraan k WHERE k.id = ${x.kendaraanId}`, tx);
     return { boleh: pegang || Boolean(r?.tetap) || (r?.jalan ?? null) !== null, perjalananId: r?.jalan ?? null };
 }
 
 // ---------------------------------------------------------------- data aset (Q497, Q502-Q504)
 async function kodeBaru(tx: Tx): Promise<string> {
-    const [{ n }] = await baris<{ n: string }>(sql`SELECT lpad((coalesce(max(substr(kode, 5)::int), 0) + 1)::text, 4, '0') AS n FROM umum_aset`, tx);
-    return `AST-${n}`;
+    const [{ n }] = await baris<{ n: number }>(sql`SELECT coalesce(max(substr(kode, 5)::int), 0) + 1 AS n FROM umum_aset`, tx);
+    return `AST-${String(n).padStart(4, "0")}`;
 }
 /** Dari pembelian yang datang. Merek dan nomor serinya dilengkapi petugas sesudahnya. */
 export async function asetBaru(tx: Tx, x: { nama: string; kelompok: KelompokAset; harga: number; perolehan: string; pemasok: string; fakturNo: string; mintaId: string }, a: AktorUmum): Promise<string> {
@@ -121,7 +121,7 @@ export async function serahkan(v: Isian, f: BerkasMasuk | null, a: AktorUmum, ha
     return jalankan(async (tx) => {
         await kunci(tx);
         const [ada] = await tx.select().from(umumPegang).where(eq(umumPegang.id, id)), x = await muatAset(tx, asetId);
-        if (ada) return ada.asetId === asetId && ada.keId === keId ? { id } : SUDAH_ADA;
+        if (ada) return isiSama(ada, { asetId, keId, kondisi, km, kembali, ket: teks(v.ket, 300) }) ? { id } : SUDAH_ADA;
         if (x?.kelompok === "kendaraan" && km === null) return tolak(400, "Isi kilometer kendaraannya saat diserahkan.");
         return serahkanTx(tx, { id, asetId, keId, ket: teks(v.ket, 300), kondisi, kelengkapan: teks(v.kelengkapan, 300), lokasi: teks(v.lokasi, 60), km, bbm: teks(v.bbm, 40), kembali, fotoId: await simpanBerkas(tx, berkas, a) }, a, hariIni);
     });
@@ -137,12 +137,13 @@ export async function jawabSerah(v: Isian, a: AktorUmum): Promise<object | Tolak
         if (!p || (!milik && !a.hak.kelola)) return TIADA;
         if (jawab === "batal" ? !a.hak.kelola : !milik) return jawab === "batal" ? HANYA_PETUGAS : tolak(403, "Yang menekan ini penerimanya sendiri.");
         if (p.status !== "menunggu") return tolak(409, "Serah terima ini sudah dijawab. Muat ulang layar.");
-        const pada = new Date(), status = jawab === "terima" ? "diterima" as const : jawab === "tolak" ? "ditolak" as const : "batal" as const;
+        const x = (await muatAset(tx, p.asetId))!, pada = new Date(), status = jawab === "terima" ? "diterima" as const : jawab === "tolak" ? "ditolak" as const : "batal" as const;
         await tx.update(umumPegang).set({ status, diterimaNama: a.karyawan?.nama ?? a.nama, diterimaPada: pada, jawab: ket }).where(eq(umumPegang.id, id));
-        if (status === "diterima") await tx.update(umumAset).set({ kondisi: p.kondisi, ...(p.lokasi ? { lokasi: p.lokasi } : {}), diubahPada: pada }).where(eq(umumAset.id, p.asetId));
-        // Permintaan aset selesai begitu semua unitnya diterima, tanpa ditekan sekali lagi.
+        // Yang dilaporkan rusak selagi menunggu diterima tetap tercatat rusak.
+        if (status === "diterima") await tx.update(umumAset).set({ kondisi: TERPAKAI.includes(x.kondisi) ? p.kondisi : x.kondisi, ...(p.lokasi ? { lokasi: p.lokasi } : {}), diubahPada: pada }).where(eq(umumAset.id, p.asetId));
+        // Permintaan aset selesai begitu semua unitnya diterima, tanpa ditekan sekali lagi: sebanyak yang dibeli, atau sebanyak yang diminta bila dipenuhi dari yang sudah ada.
         if (status === "diterima" && p.mintaId) {
-            const [m] = await baris<{ id: string }>(sql`UPDATE umum_minta m SET status = 'selesai', tutup_nama = ${a.karyawan?.nama ?? a.nama}, tutup_pada = ${pada.toISOString()}::timestamptz WHERE m.id = ${p.mintaId}::uuid AND m.status = 'diserahkan' AND NOT EXISTS (SELECT 1 FROM umum_aset s WHERE s.minta_id = m.id AND NOT EXISTS (SELECT 1 FROM umum_pegang g WHERE g.aset_id = s.id AND g.minta_id = m.id AND g.status = 'diterima')) RETURNING m.id`, tx);
+            const [m] = await baris<{ id: string }>(sql`UPDATE umum_minta m SET status = 'selesai', tutup_nama = ${a.karyawan?.nama ?? a.nama}, tutup_pada = ${pada.toISOString()}::timestamptz WHERE m.id = ${p.mintaId}::uuid AND m.status = 'diserahkan' AND (SELECT count(DISTINCT g.aset_id) FROM umum_pegang g WHERE g.minta_id = m.id AND g.status = 'diterima') >= (CASE WHEN m.beli_id IS NULL THEN m.jumlah ELSE (SELECT count(*) FROM umum_aset s WHERE s.minta_id = m.id) END) RETURNING m.id`, tx);
             if (m) await catat(tx, m.id, "Diterima pemohon", a);
         }
         await catat(tx, p.asetId, `${{ diterima: `Diterima ${a.karyawan?.nama ?? a.nama}`, ditolak: `${a.karyawan?.nama ?? a.nama} tidak menerima`, batal: "Penyerahan dibatalkan" }[status]}${ket ? `. ${ket}` : ""}`, a);
@@ -168,6 +169,36 @@ export async function pasangBan(v: Isian, a: AktorUmum): Promise<object | Tolak>
         await catat(tx, asetId, `${kalimat[0].toUpperCase()}${kalimat.slice(1)}${ket ? `. ${ket}` : ""}`, a);
         await catat(tx, induk!.id, `Ban ${x.kode} ${kalimat.replace(/ (di|dari) .*?\)/, "")}${ket ? `. ${ket}` : ""}`, a);
         return { id: asetId };
+    });
+}
+
+/** Salah ketik kilometer dibetulkan petugas; angka lamanya tetap di riwayat. Tanpa ini satu angka yang terlalu besar menolak semua catatan sesudahnya. `untuk` = catatan kendaraan, serah terima, atau ban yang terpasang. */
+export async function betulkanKm(v: Isian, a: AktorUmum): Promise<object | Tolak> {
+    const id = idSah(v.id), untuk = teks(v.untuk, 10), km = kmAda(v.km), ket = teks(v.ket, 300), angka = (n: number) => n.toLocaleString("id-ID");
+    if (!id || !["catat", "serah", "ban"].includes(untuk)) return ASING;
+    if (km === null || Number.isNaN(km)) return tolak(400, "Isi kilometer yang benar.");
+    if (!ket) return tolak(400, "Tulis alasan membetulkannya.");
+    return jalankan(async (tx) => {
+        await kunci(tx);
+        if (untuk === "ban") {
+            const x = await muatAset(tx, id), akhir = x?.indukId ? (await kmTerdekat(tx, x.indukId, "9999-12-31")).akhir : null;
+            if (!x || x.kmPasang === null) return TIADA;
+            if (x.kmPasang === km) return { id };
+            if (akhir !== null && km > akhir) return tolak(409, `Kilometernya lebih besar dari catatan terakhir kendaraannya (${angka(akhir)}).`);
+            await tx.update(umumAset).set({ kmPasang: km, diubahPada: new Date() }).where(eq(umumAset.id, id));
+            await catat(tx, id, `Kilometer saat dipasang dibetulkan dari ${angka(x.kmPasang)} menjadi ${angka(km)}. ${ket}`, a);
+            return { id };
+        }
+        const [c] = untuk === "catat" ? await tx.select({ asetId: umumKendaraan.asetId, km: umumKendaraan.km, tanggal: umumKendaraan.tanggal, batal: sql<boolean>`${umumKendaraan.batalPada} IS NOT NULL` }).from(umumKendaraan).where(eq(umumKendaraan.id, id))
+            : await tx.select({ asetId: umumPegang.asetId, km: umumPegang.km, tanggal: sql<string>`to_char(${umumPegang.pada} AT TIME ZONE 'Asia/Makassar', 'YYYY-MM-DD')`, batal: sql<boolean>`${umumPegang.status} IN ('ditolak', 'batal')` }).from(umumPegang).where(eq(umumPegang.id, id));
+        if (!c || c.km === null) return TIADA;
+        if (c.km === km) return { id };
+        if (c.batal) return BERUBAH;
+        const dekat = await kmTerdekat(tx, c.asetId, c.tanggal, false, id), salah = periksaKm(km, dekat.sebelum, dekat.sesudah);
+        if (salah) return tolak(409, salah);
+        await (untuk === "catat" ? tx.update(umumKendaraan).set({ km }).where(eq(umumKendaraan.id, id)) : tx.update(umumPegang).set({ km }).where(eq(umumPegang.id, id)));
+        await catat(tx, c.asetId, `Kilometer ${untuk === "catat" ? "catatan" : "serah terima"} ${c.tanggal.split("-").reverse().join("/")} dibetulkan dari ${angka(c.km)} menjadi ${angka(km)}. ${ket}`, a);
+        return { id };
     });
 }
 

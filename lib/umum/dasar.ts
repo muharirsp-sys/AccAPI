@@ -23,8 +23,8 @@ export const kunci = (tx: Tx) => tx.execute(sql`SELECT pg_advisory_xact_lock(has
 export const catat = (tx: Tx, refId: string, ket: string, a: { id: string; nama: string }, isi: unknown = null) => tx.insert(umumJejak).values({ id: crypto.randomUUID(), refId, ket, isi, olehId: a.id, olehNama: a.nama, pada: new Date() });
 const AWALAN = { umum_minta: "PB", umum_beli: "BL", umum_rusak: "RK" } as const;
 export async function nomorBaru(tx: Tx, tabel: keyof typeof AWALAN, hariIni: string): Promise<string> {
-    const awal = `${AWALAN[tabel]}-${hariIni.slice(0, 4)}-`, [{ n }] = await baris<{ n: string }>(sql`SELECT lpad((coalesce(max(substr(nomor, 9)::int), 0) + 1)::text, 3, '0') AS n FROM ${sql.identifier(tabel)} WHERE nomor LIKE ${`${awal}%`}`, tx);
-    return awal + n;
+    const awal = `${AWALAN[tabel]}-${hariIni.slice(0, 4)}-`, [{ n }] = await baris<{ n: number }>(sql`SELECT coalesce(max(substr(nomor, 9)::int), 0) + 1 AS n FROM ${sql.identifier(tabel)} WHERE nomor LIKE ${`${awal}%`}`, tx);
+    return awal + String(n).padStart(3, "0"); // lpad di Postgres memotong angka yang lebih panjang
 }
 /** null = bukan karyawan terdaftar atau sudah tidak bekerja. */
 export async function karyawanAktif(tx: Pick<Tx, "execute">, id: string, hariIni: string): Promise<{ id: string; nama: string; userId: string | null; bagian: string } | null> {

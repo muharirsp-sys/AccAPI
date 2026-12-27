@@ -16,7 +16,7 @@ import { HANYA_PETUGAS, catat, karyawanAktif, kunci, muatSetelan, nomorBaru, sia
 
 type Minta = typeof umumMinta.$inferSelect;
 type Beli = typeof umumBeli.$inferSelect;
-export const angkaPlus = (v: unknown, maks = 1e6) => (typeof v === "number" && Number.isFinite(v) && v > 0 && v <= maks ? Math.round(v * 100) / 100 : null);
+export const angkaPlus = (v: unknown, maks = 1e6) => (typeof v === "number" && Number.isFinite(v) && v >= 0.01 && v <= maks ? Math.round(v * 100) / 100 : null);
 export const uangPlus = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 && v <= 1e12 ? v : null);
 export const rp = (n: number) => `Rp ${n.toLocaleString("id-ID")}`;
 const jml = (n: number) => n.toLocaleString("id-ID");
@@ -36,6 +36,7 @@ export async function simpanBarang(v: Isian, a: AktorUmum): Promise<object | Tol
         if (baru ? Boolean(ada) : !ada) return baru ? SUDAH_ADA : TIADA;
         if (kembar && isi.aktif) return tolak(409, `${isi.nama} sudah ada di daftar barang.`);
         if (ada && !isi.aktif && (await sisaBarang(tx, id)) !== 0) return tolak(409, "Sisanya belum nol. Keluarkan atau hitung dulu, baru dinonaktifkan.");
+        if (ada?.aktif && !isi.aktif) { const [m] = await tx.select({ nomor: umumMinta.nomor }).from(umumMinta).where(and(eq(umumMinta.barangId, id), inArray(umumMinta.status, ["diajukan", "dibeli"]))).limit(1); if (m) return tolak(409, `Masih diminta di ${m.nomor}. Selesaikan dulu, baru dinonaktifkan.`); }
         if (ada && ada.satuan !== isi.satuan && (await sisaBarang(tx, id)) !== 0) return tolak(409, "Satuannya tidak bisa diganti selama masih ada sisanya.");
         const pada = new Date();
         if (ada) await tx.update(umumBarang).set(isi).where(eq(umumBarang.id, id)); else await tx.insert(umumBarang).values({ id, ...isi, olehNama: a.nama, pada });
@@ -54,7 +55,7 @@ export async function gerakBarang(v: Isian, a: AktorUmum, hariIni: string): Prom
     return jalankan(async (tx) => {
         await kunci(tx);
         const [ada] = await tx.select().from(umumGerak).where(eq(umumGerak.id, id));
-        if (ada) return ada.barangId === barangId && ada.jenis === jenis ? { id } : SUDAH_ADA;
+        if (ada) return isiSama(ada, { barangId, jenis, karyawanId, rusakId, ket }) && (jenis === "hitung" || Math.abs(ada.jumlah) === jumlah) ? { id } : SUDAH_ADA;
         const [b] = await tx.select().from(umumBarang).where(eq(umumBarang.id, barangId)), sisa = await sisaBarang(tx, barangId);
         if (!b?.aktif) return BERUBAH;
         const orang = karyawanId ? await karyawanAktif(tx, karyawanId, hariIni) : null, [rusak] = rusakId ? await tx.select().from(umumRusak).where(eq(umumRusak.id, rusakId)) : [];
@@ -98,7 +99,7 @@ export async function simpanMinta(v: Isian, a: AktorUmum, hariIni: string): Prom
 }
 const pemohonnya = (m: Pick<Minta, "olehId" | "karyawanId">, a: AktorUmum) => m.olehId === a.id || (m.karyawanId !== null && m.karyawanId === a.karyawan?.id);
 export async function langkahMinta(v: Isian, a: AktorUmum, hariIni: string): Promise<object | Tolak> {
-    const id = idSah(v.id), langkah = teks(v.langkah, 10) as LangkahMinta, ket = teks(v.ket, 600), barangId = idSah(v.barangId), asetId = idSah(v.asetId);
+    const id = idSah(v.id), langkah = teks(v.langkah, 10) as LangkahMinta, ket = teks(v.ket, 600), barangId = idSah(v.barangId), asetIds = (Array.isArray(v.asetIds) ? v.asetIds : []).map(idSah);
     if (!id || !Object.hasOwn(LANGKAH_MINTA, langkah)) return ASING;
     return jalankan(async (tx) => {
         await kunci(tx);
@@ -117,9 +118,9 @@ export async function langkahMinta(v: Isian, a: AktorUmum, hariIni: string): Pro
                 await tx.insert(umumGerak).values({ id: crypto.randomUUID(), barangId: b.id, jenis: "keluar", jumlah: -m.jumlah, harga: h?.harga ?? null, karyawanId: m.karyawanId, bagian: m.bagian, mintaId: id, ket: m.nomor, olehId: a.id, olehNama: a.nama, pada });
                 await tx.update(umumMinta).set({ barangId: b.id }).where(eq(umumMinta.id, id));
             } else if (m.jenis === "aset") {
-                if (!asetId || !m.karyawanId) return tolak(400, asetId ? "Pemohonnya belum terdaftar sebagai karyawan, jadi tidak bisa menerima aset." : "Pilih aset yang diserahkan.");
-                const r = await serahkanTx(tx, { id: crypto.randomUUID(), asetId, keId: m.karyawanId, ket: m.nomor, mintaId: id }, a, hariIni);
-                if ("galat" in r) return r;
+                if (!m.karyawanId) return tolak(400, "Pemohonnya belum terdaftar sebagai karyawan, jadi tidak bisa menerima aset.");
+                if (asetIds.some((x) => !x) || new Set(asetIds).size !== m.jumlah || asetIds.length !== m.jumlah) return tolak(400, `Pilih ${jml(m.jumlah)} aset yang diserahkan.`);
+                for (const asetId of asetIds) { const r = await serahkanTx(tx, { id: crypto.randomUUID(), asetId, keId: m.karyawanId, ket: m.nomor, mintaId: id }, a, hariIni); if ("galat" in r) return r; }
             } else if (!ket) return tolak(400, "Tulis cara memenuhinya.");
         }
         const tutup = langkah !== "serah";
@@ -130,11 +131,11 @@ export async function langkahMinta(v: Isian, a: AktorUmum, hariIni: string): Pro
 }
 
 // ---------------------------------------------------------------- pembelian (Q471, Q473, Q475, Q504)
-/** Pembelian lain 14 hari terakhir yang belum batal, dengan pemohon atau barang yang sama. */
+/** Pembelian lain 14 hari terakhir yang belum batal, dengan pemohon atau barang yang sama. Yang disetujui ulang juga dibandingkan dengan yang disusun sesudahnya, karena yang itu dinilai memakai harga lamanya. */
 export async function serupa(b: Pick<Beli, "id" | "pada">, x: Pick<Tx, "execute">): Promise<Serupa[]> {
     return baris<Serupa>(sql`WITH ini AS (SELECT coalesce(karyawan_id::text, oleh_id) AS orang, barang_id, upper(nama) AS nama, stok FROM umum_minta WHERE beli_id = ${b.id}::uuid)
         SELECT l.nomor, coalesce(l.datang_nilai, l.nilai)::float AS nilai, CASE WHEN bool_or(EXISTS (SELECT 1 FROM ini WHERE ini.barang_id = m.barang_id OR ini.nama = upper(m.nama))) THEN 'barang' ELSE 'pemohon' END AS sebab
-        FROM umum_beli l JOIN umum_minta m ON m.beli_id = l.id WHERE l.id <> ${b.id}::uuid AND l.status IN ('menunggu', 'disetujui', 'datang') AND l.pada > ${b.pada.toISOString()}::timestamptz - make_interval(days => ${HARI_SERUPA}) AND l.pada <= ${b.pada.toISOString()}::timestamptz
+        FROM umum_beli l JOIN umum_minta m ON m.beli_id = l.id WHERE l.id <> ${b.id}::uuid AND l.status IN ('menunggu', 'disetujui', 'datang') AND l.pada > ${b.pada.toISOString()}::timestamptz - make_interval(days => ${HARI_SERUPA}) AND (l.pada <= ${b.pada.toISOString()}::timestamptz OR (l.pada < ${b.pada.toISOString()}::timestamptz + make_interval(days => ${HARI_SERUPA}) AND EXISTS (SELECT 1 FROM umum_beli u WHERE u.id = ${b.id}::uuid AND u.ulang <> '')))
             AND EXISTS (SELECT 1 FROM ini WHERE ini.barang_id = m.barang_id OR ini.nama = upper(m.nama) OR (NOT ini.stok AND NOT m.stok AND ini.orang = coalesce(m.karyawan_id::text, m.oleh_id)))
         GROUP BY l.nomor, l.datang_nilai, l.nilai ORDER BY l.nomor`, x);
 }
@@ -154,7 +155,7 @@ export async function simpanBeli(v: Isian, a: AktorUmum, hariIni: string): Promi
         if (rows.length !== minta.length || rows.some((r) => r.status !== "diajukan")) return tolak(409, "Salah satu permintaannya sudah diproses. Muat ulang layar.");
         const barang = new Set((await tx.select({ id: umumBarang.id }).from(umumBarang).where(eq(umumBarang.aktif, true))).map((b) => b.id));
         for (const r of rows) if (r.jenis === "barang") { const pakai = minta.find((m) => m.id === r.id)!.barangId ?? r.barangId; if (!pakai || !barang.has(pakai)) return tolak(400, `Pilih ${r.nama} di daftar barang, atau daftarkan dulu.`); }
-        const nomor = await nomorBaru(tx, "umum_beli", hariIni), mendesak = rows.some((r) => r.mendesak !== "");
+        const nomor = await nomorBaru(tx, "umum_beli", hariIni), mendesak = rows.every((r) => r.mendesak !== ""); // satu yang mendesak tidak menaikkan batas untuk barang lain yang ikut dibeli
         await tx.insert(umumBeli).values({ id, nomor, nilai, tawaran, pilih, alasan, mendesak, olehId: a.id, olehNama: a.nama, pada: new Date() });
         for (const r of rows) { const m = minta.find((x) => x.id === r.id)!; await tx.update(umumMinta).set({ status: "dibeli", beliId: id, nilai: m.nilai, ...(r.jenis === "barang" ? { barangId: m.barangId ?? r.barangId } : {}) }).where(eq(umumMinta.id, r.id)); await catat(tx, r.id, `Dibelikan lewat ${nomor}, ${rp(m.nilai)}`, a); }
         await catat(tx, id, `Pembelian ${nomor} diajukan, ${rp(nilai)} dari ${tawaran[pilih].pemasok}`, a, { tawaran, pilih, alasan });
@@ -171,13 +172,14 @@ export async function langkahBeli(v: Isian, a: AktorUmum): Promise<object | Tola
     if (!id || langkah === "datang" || !Object.hasOwn(LANGKAH_BELI, langkah)) return ASING;
     return jalankan(async (tx) => {
         await kunci(tx);
-        const [b] = await tx.select().from(umumBeli).where(eq(umumBeli.id, id));
+        const [b] = await tx.select().from(umumBeli).where(eq(umumBeli.id, id)), minta = b ? await tx.select().from(umumMinta).where(eq(umumMinta.beliId, id)) : [];
         if (!b) return TIADA;
-        const t = tingkatSetuju({ nilai: b.nilai, mendesak: b.mendesak, serupa: await serupa(b, tx) }, await muatSetelan(tx)), salah = alurBeli(b.status, langkah, { kelola: a.hak.kelola, setuju: a.hak.setuju, setujuAtas: a.hak.atas, penyusun: b.olehId === a.id, atas: t.atas }, ket);
+        const t = tingkatSetuju({ nilai: b.nilai, mendesak: b.mendesak, serupa: await serupa(b, tx) }, await muatSetelan(tx)), salah = alurBeli(b.status, langkah, { kelola: a.hak.kelola, setuju: a.hak.setuju, setujuAtas: a.hak.atas, penyusun: b.olehId === a.id || minta.some((m) => pemohonnya(m, a)), atas: t.atas }, ket);
         if (salah) return tolak(409, salah);
         // Yang dilihat penyetuju harus sama dengan yang diputuskan: nilainya, dan jumlah pembelian serupa.
         if (langkah !== "batal" && v.dilihat !== t.dasar) return BERUBAH;
-        if (langkah === "batal" && (await tx.select({ id: umumGanti.id }).from(umumGanti).innerJoin(umumMinta, eq(umumMinta.id, umumGanti.mintaId)).where(and(eq(umumMinta.beliId, id), ne(umumGanti.status, "ditolak")))).length) return tolak(409, "Karyawan sudah membelinya dengan uang sendiri. Catat kedatangannya, bukan membatalkan.");
+        const ganti = langkah === "setuju" || !minta.length ? [] : await tx.select({ status: umumGanti.status }).from(umumGanti).where(and(inArray(umumGanti.mintaId, minta.map((m) => m.id)), ne(umumGanti.status, "ditolak")));
+        if (ganti.length) return tolak(409, `Karyawan sudah membelinya dengan uang sendiri. ${langkah === "batal" ? "Catat kedatangannya, bukan membatalkan." : ganti.some((g) => g.status === "dibayar") ? "Uangnya sudah diganti, jadi setujui dengan catatan." : "Setujui dengan catatan, atau minta Finance menolak penggantiannya dulu."}`);
         await tx.update(umumBeli).set({ status: LANGKAH_BELI[langkah].ke, putusId: a.id, putusNama: a.nama, putusPada: new Date(), putusKet: ket, atas: t.atas }).where(eq(umumBeli.id, id));
         await catat(tx, id, `${{ setuju: "Disetujui", tolak: "Tidak disetujui", batal: "Dibatalkan" }[langkah]}${ket ? `. ${ket}` : ""}`, a, { dasar: t.dasar, batas: t.batas });
         if (langkah !== "setuju") await lepaskanMinta(tx, id, `${b.nomor} ${langkah === "tolak" ? "tidak disetujui" : "dibatalkan"}. ${ket}`, a);
@@ -197,11 +199,12 @@ export async function datangBeli(v: Isian, f: BerkasMasuk | null, a: AktorUmum, 
         await kunci(tx);
         const [b] = await tx.select().from(umumBeli).where(eq(umumBeli.id, id)), minta = b ? await tx.select().from(umumMinta).where(eq(umumMinta.beliId, id)) : [];
         if (!b) return TIADA;
-        if (b.status === "datang" && b.fakturNo === fakturNo) return { id };
+        const total = isi.reduce((n, x) => n + x.nilai, 0);
+        if (b.status === "datang" && isiSama(b, { fakturNo, datangPada: pada, datangNilai: total })) return { id };
         const salah = alurBeli(b.status, "datang", { kelola: a.hak.kelola, setuju: false, setujuAtas: false, penyusun: false, atas: false }, "");
         if (salah) return tolak(409, salah);
         if (isi.length !== minta.length || new Set(isi.map((x) => x.id)).size !== isi.length || isi.some((x) => !minta.some((m) => m.id === x.id))) return BERUBAH;
-        const total = isi.reduce((n, x) => n + x.nilai, 0), kini = new Date(), pemasok = b.tawaran[b.pilih].pemasok;
+        const kini = new Date(), pemasok = b.tawaran[b.pilih].pemasok;
         if (total > b.nilai) {
             if (!alasan) return tolak(400, `Nilainya ${rp(total)}, lebih besar dari yang disetujui, ${rp(b.nilai)}. Tulis alasannya untuk disetujui ulang.`);
             const ulang = `Disetujui ${rp(b.nilai)}, menjadi ${rp(total)}. ${alasan}`;
@@ -223,8 +226,8 @@ export async function datangBeli(v: Isian, f: BerkasMasuk | null, a: AktorUmum, 
                 if (!Number.isInteger(x.jumlah) || x.jumlah > 100) return tolak(400, `Jumlah ${m.nama} harus angka bulat, paling banyak 100.`);
                 if (!Object.hasOwn(KELOMPOK_ASET, x.kelompok) || x.kelompok === "kendaraan") return tolak(400, x.kelompok === "kendaraan" ? "Kendaraan didaftarkan sendiri di Aset, karena perlu nomor polisinya. Pilih kelompok lain atau catat sebagai permintaan lainnya." : `Pilih kelompok aset untuk ${m.nama}.`);
                 for (let i = 0; i < x.jumlah; i++) aset.push(await asetBaru(tx, { nama: m.nama, kelompok: x.kelompok, harga, perolehan: pada, pemasok, fakturNo, mintaId: m.id }, a));
-                // Satu unit untuk pemohon yang terdaftar langsung menunggu diterimanya; selebihnya diserahkan petugas satu per satu.
-                if (x.jumlah === 1 && m.karyawanId && await karyawanAktif(tx, m.karyawanId, hariIni)) { const r = await serahkanTx(tx, { id: crypto.randomUUID(), asetId: aset[aset.length - 1], keId: m.karyawanId, ket: m.nomor, mintaId: m.id }, a, hariIni); if ("galat" in r) return r; }
+                // Satu unit untuk pemohon yang bisa menekan Terima langsung menunggu diterimanya; selebihnya diserahkan petugas satu per satu.
+                if (x.jumlah === 1 && m.karyawanId && (await karyawanAktif(tx, m.karyawanId, hariIni))?.userId) { const r = await serahkanTx(tx, { id: crypto.randomUUID(), asetId: aset[aset.length - 1], keId: m.karyawanId, ket: m.nomor, mintaId: m.id }, a, hariIni); if ("galat" in r) return r; }
             } else if (!x.ket) return tolak(400, `Tulis hasil pekerjaan atau isi ${m.nama}.`);
             if (!m.karyawanId && status === "diserahkan" && m.olehId === a.id) status = "selesai"; // diajukan petugas untuk kantor: tidak ada pemohon lain yang ditunggu
             await tx.update(umumMinta).set({ status, nilai: x.nilai, ...(x.ket ? { ket: x.ket } : {}), serahNama: a.nama, serahPada: kini, ...(status === "selesai" ? { tutupNama: a.nama, tutupPada: kini } : {}) }).where(eq(umumMinta.id, m.id));
@@ -263,7 +266,7 @@ export async function ajukanGanti(v: Isian, f: BerkasMasuk | null, a: AktorUmum,
 }
 /** Nota yang sama tidak bisa dipakai dua kali, juga antara penggantian dan catatan kendaraan. */
 export async function notaGanda(tx: Pick<Tx, "execute">, notaNo: string, tgl: string, nilai: number): Promise<Tolak | null> {
-    const [r] = await baris<{ siapa: string }>(sql`SELECT oleh_nama AS siapa FROM umum_ganti WHERE status <> 'ditolak' AND upper(nota_no) = ${notaNo.toUpperCase()} AND tanggal = ${tgl}::date AND nilai = ${nilai} UNION ALL SELECT oleh_nama FROM umum_kendaraan WHERE upper(nota_no) = ${notaNo.toUpperCase()} AND tanggal = ${tgl}::date AND nilai = ${nilai} LIMIT 1`, tx);
+    const [r] = await baris<{ siapa: string }>(sql`SELECT oleh_nama AS siapa FROM umum_ganti WHERE status <> 'ditolak' AND upper(nota_no) = ${notaNo.toUpperCase()} AND tanggal = ${tgl}::date AND nilai = ${nilai} UNION ALL SELECT oleh_nama FROM umum_kendaraan WHERE batal_pada IS NULL AND upper(nota_no) = ${notaNo.toUpperCase()} AND tanggal = ${tgl}::date AND nilai = ${nilai} LIMIT 1`, tx);
     return r ? tolak(409, `Nota ${notaNo} dengan tanggal dan jumlah yang sama sudah dicatat ${r.siapa}.`) : null;
 }
 export async function putusGanti(v: Isian, a: AktorUmum): Promise<object | Tolak> {
@@ -276,6 +279,7 @@ export async function putusGanti(v: Isian, a: AktorUmum): Promise<object | Tolak
         if (!g) return TIADA;
         if (g.status !== "diajukan") return tolak(409, "Penggantian ini sudah diputuskan. Muat ulang layar.");
         if (g.karyawanId === a.karyawan?.id || g.olehId === a.id) return tolak(403, "Penggantian untuk Anda sendiri diputuskan orang Finance yang lain.");
+        if (putus === "bayar" && g.mintaId) { const [b] = await tx.select({ status: umumBeli.status }).from(umumMinta).innerJoin(umumBeli, eq(umumBeli.id, umumMinta.beliId)).where(eq(umumMinta.id, g.mintaId)); if (b?.status !== "disetujui" && b?.status !== "datang") return tolak(409, "Pembeliannya sedang menunggu persetujuan ulang, jadi uangnya belum bisa diganti."); }
         await tx.update(umumGanti).set({ status: putus === "bayar" ? "dibayar" : "ditolak", buktiNo: putus === "bayar" ? buktiNo : "", putusKet: ket, putusNama: a.nama, putusPada: new Date() }).where(eq(umumGanti.id, id));
         await catat(tx, g.mintaId ?? g.catatId!, putus === "bayar" ? `Uang ${g.olehNama} diganti, ${rp(g.nilai)}, bukti ${buktiNo}` : `Uang ${g.olehNama} tidak diganti. ${ket}`, a);
         return { id };

@@ -1,13 +1,13 @@
 /*
  * Tujuan: Catatan kendaraan (owner Q514-Q519, Q522): pemeriksaan sebelum jalan, isi BBM, biaya lain, dan kejadian. Penyimpangan hanya ditandai untuk diperiksa, tidak pernah menyimpulkan kesalahan driver.
- * Caller: app/api/{umum,saya}. Uji: ./umum-pg.test.ts. Dependensi: ./aturan, ./aset, ./beli (notaGanda), ./dasar. Main Functions: catatKendaraan, selesaiKejadian.
- * Side Effects: tulis umum_kendaraan, umum_ganti (bila dibayar dengan uang sendiri), umum_rusak (masalah dari pemeriksaan), umum_aset (kondisi), umum_berkas, umum_jejak.
+ * Caller: app/api/{umum,saya}. Uji: ./umum-pg.test.ts. Dependensi: ./aturan, ./aset, ./beli (notaGanda), ./dasar. Main Functions: catatKendaraan, batalCatat, selesaiKejadian.
+ * Side Effects: tulis umum_kendaraan, umum_ganti (bila dibayar dengan uang sendiri; ikut ditolak bila catatannya dibatalkan), umum_rusak (masalah dari pemeriksaan), umum_aset (kondisi), umum_berkas, umum_jejak.
  */
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { umumAset, umumGanti, umumKendaraan, umumRusak } from "@/db/schema";
 import { id as idSah, tanggal, teks } from "@/lib/gudang/aturan";
 import type { Tx } from "@/lib/gudang/cermin";
-import { ASING, SUDAH_ADA, TIADA, isiSama, jalankan, tolak, type Isian, type Tolak } from "@/lib/hr/dasar";
+import { ASING, BERUBAH, SUDAH_ADA, TIADA, isiSama, jalankan, tolak, type Isian, type Tolak } from "@/lib/hr/dasar";
 import type { BerkasMasuk } from "@/lib/hr/orang";
 import { kmTerdekat, muatAset, pemakai, type Aset } from "./aset";
 import { JENIS_BIAYA, JENIS_CATAT, KONDISI, TERPAKAI, periksaBbm, periksaKm, uraiCek, type HasilCek, type JenisCatat } from "./aturan";
@@ -56,7 +56,7 @@ export async function catatKendaraan(v: Isian, f: BerkasMasuk | null, a: AktorUm
         if (notaNo && nilai) { const g = await notaGanda(tx, notaNo, tgl, nilai); if (g) return g; }
         let cek: HasilCek[] | null = null, layak: boolean | null = null, laporan: string | null = null;
         if (jenis === "cek") {
-            const c = uraiCek(v.cek, (await muatSetelan(tx)).cek), [akhir] = await tx.select({ layak: umumKendaraan.layak }).from(umumKendaraan).where(and(eq(umumKendaraan.asetId, asetId), eq(umumKendaraan.jenis, "cek"))).orderBy(sql`${umumKendaraan.urut} DESC`).limit(1);
+            const c = uraiCek(v.cek, (await muatSetelan(tx)).cek), [akhir] = await tx.select({ layak: umumKendaraan.layak }).from(umumKendaraan).where(and(eq(umumKendaraan.asetId, asetId), eq(umumKendaraan.jenis, "cek"), isNull(umumKendaraan.batalPada))).orderBy(sql`${umumKendaraan.urut} DESC`).limit(1);
             if (typeof c === "string") return tolak(400, c);
             if (tgl !== hariIni) return tolak(400, "Pemeriksaan dicatat pada hari yang sama.");
             // Yang ditahan hanya dibuka petugas umum sesudah ia memeriksanya sendiri (Q513).
@@ -71,6 +71,23 @@ export async function catatKendaraan(v: Isian, f: BerkasMasuk | null, a: AktorUm
         return { id, layak, laporan };
     });
 }
+/** Catatan yang salah nilai, salah kendaraan, atau notanya ditolak Finance dibatalkan petugas, lalu bisa dicatat ulang. Yang uangnya sudah diganti tidak bisa. Kendaraan yang ditahan tidak terlepas dari sini: kondisi dan laporan rusaknya tetap. */
+export async function batalCatat(v: Isian, a: AktorUmum): Promise<object | Tolak> {
+    const id = idSah(v.id), ket = teks(v.ket, 300), pada = new Date();
+    if (!id) return ASING;
+    if (!ket) return tolak(400, "Tulis alasan pembatalannya.");
+    return jalankan(async (tx) => {
+        await kunci(tx);
+        const [c] = await tx.select().from(umumKendaraan).where(eq(umumKendaraan.id, id)), [g] = await tx.select().from(umumGanti).where(and(eq(umumGanti.catatId, id), ne(umumGanti.status, "ditolak")));
+        if (!c) return TIADA;
+        if (c.batalPada) return c.batalKet === ket ? { id } : tolak(409, "Catatan ini sudah dibatalkan. Muat ulang layar.");
+        if (g?.status === "dibayar") return tolak(409, `Uang ${g.olehNama} untuk nota ini sudah diganti, jadi catatannya tidak bisa dibatalkan.`);
+        if (g) await tx.update(umumGanti).set({ status: "ditolak", putusKet: `Catatannya dibatalkan. ${ket}`, putusNama: a.nama, putusPada: pada }).where(eq(umumGanti.id, g.id));
+        await tx.update(umumKendaraan).set({ batalKet: ket, batalNama: a.nama, batalPada: pada }).where(eq(umumKendaraan.id, id));
+        await catat(tx, c.asetId, `${JENIS_CATAT[c.jenis]} ${c.tanggal.split("-").reverse().join("/")} dibatalkan. ${ket}`, a);
+        return { id };
+    });
+}
 export async function selesaiKejadian(v: Isian, a: AktorUmum): Promise<object | Tolak> {
     const id = idSah(v.id), ket = teks(v.ket, 1500);
     if (!id) return ASING;
@@ -79,6 +96,7 @@ export async function selesaiKejadian(v: Isian, a: AktorUmum): Promise<object | 
         await kunci(tx);
         const [c] = await tx.select().from(umumKendaraan).where(and(eq(umumKendaraan.id, id), eq(umumKendaraan.jenis, "kejadian")));
         if (!c) return TIADA;
+        if (c.batalPada) return BERUBAH;
         if (c.selesaiPada) return c.selesaiKet === ket ? { id } : tolak(409, "Kejadian ini sudah diselesaikan. Muat ulang layar.");
         await tx.update(umumKendaraan).set({ selesaiKet: ket, selesaiNama: a.nama, selesaiPada: new Date() }).where(eq(umumKendaraan.id, id));
         await catat(tx, c.asetId, `Kejadian ${c.tanggal.split("-").reverse().join("/")} diselesaikan. ${ket}`, a);

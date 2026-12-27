@@ -42,14 +42,14 @@ export const STATUS_BELI = { menunggu: "Menunggu persetujuan", disetujui: "Diset
 export type StatusBeli = keyof typeof STATUS_BELI;
 export const LANGKAH_BELI = { setuju: { dari: ["menunggu"], ke: "disetujui" }, tolak: { dari: ["menunggu"], ke: "ditolak" }, batal: { dari: ["menunggu", "disetujui"], ke: "batal" }, datang: { dari: ["disetujui"], ke: "datang" } } as const satisfies Record<string, { dari: readonly StatusBeli[]; ke: StatusBeli }>;
 export type LangkahBeli = keyof typeof LANGKAH_BELI;
-/** null = boleh. `atas` = hasil tingkatSetuju. Menyetujui pembelian yang disusun sendiri boleh asal beralasan. */
+/** null = boleh. `atas` = hasil tingkatSetuju. `penyusun` = ia yang menyusun atau meminta; menyetujuinya sendiri boleh asal beralasan. */
 export function alurBeli(status: StatusBeli, l: LangkahBeli, p: { kelola: boolean; setuju: boolean; setujuAtas: boolean; penyusun: boolean; atas: boolean }, alasan: string): string | null {
     const x: { dari: readonly StatusBeli[] } = LANGKAH_BELI[l];
     if (!x.dari.includes(status)) return `Pembelian ini sudah berstatus ${STATUS_BELI[status].toLowerCase()}. Muat ulang layar.`;
     if (l === "datang") return p.kelola ? null : "Kedatangan dicatat petugas umum.";
     if (l === "batal") return !p.kelola ? "Pembatalan dilakukan petugas umum." : alasan ? null : "Tulis alasan pembatalannya.";
     if (p.atas ? !p.setujuAtas : !p.setuju && !p.setujuAtas) return p.atas ? "Nilainya di atas batas Anda. Pembelian ini diputuskan yang berwenang untuk nilai besar." : "Akun Anda belum diberi izin menyetujui pembelian.";
-    return l === "tolak" && !alasan ? "Tulis alasan tidak menyetujuinya." : l === "setuju" && p.penyusun && !alasan ? "Anda yang menyusun pembelian ini. Tulis alasannya." : null;
+    return l === "tolak" && !alasan ? "Tulis alasan tidak menyetujuinya." : l === "setuju" && p.penyusun && !alasan ? "Anda yang menyusun atau meminta pembelian ini. Tulis alasannya." : null;
 }
 export type Tawaran = { pemasok: string; harga: number; ket: string };
 /** Kalimat = belum bisa dipakai. Yang dipilih tidak harus termurah, tetapi alasannya wajib ditulis (Q473, Q484). */
@@ -156,7 +156,7 @@ export function periksaBbm(b: { liter: number; harga: number; total: number; km:
     return periksaKm(b.km, sebelum, sesudah);
 }
 export function periksaKm(km: number, sebelum: number | null, sesudah: number | null): string | null {
-    if (sebelum !== null && km < sebelum) return `Kilometernya lebih kecil dari catatan sebelumnya (${sebelum.toLocaleString("id-ID")}).`;
+    if (sebelum !== null && km < sebelum) return `Kilometernya lebih kecil dari catatan sebelumnya (${sebelum.toLocaleString("id-ID")}). Bila catatan itu yang salah ketik, minta petugas umum membetulkannya.`;
     return sesudah !== null && km > sesudah ? `Kilometernya lebih besar dari catatan sesudahnya (${sesudah.toLocaleString("id-ID")}).` : null;
 }
 export type IsiBbm = { id: string; tanggal: string; km: number; liter: number };
@@ -164,7 +164,8 @@ export type PakaiBbm = IsiBbm & { jarak: number; perLiter: number; biasa: number
 export const MIN_BANDING = 4, SIMPANG = 0.3;
 /** Kilometer per liter tiap pengisian, dibanding nilai tengah pengisian lain kendaraan itu sendiri. Yang menyimpang lebih dari 30% ditandai untuk diperiksa, bukan disimpulkan (Q518). */
 export function pakaiBbm(isi: readonly IsiBbm[]): PakaiBbm[] {
-    const urut = [...isi].sort((a, b) => a.km - b.km || a.tanggal.localeCompare(b.tanggal)), r = urut.slice(1).map((x, i) => ({ ...x, jarak: x.km - urut[i].km, perLiter: (x.km - urut[i].km) / x.liter })).filter((x) => x.jarak > 0);
+    // Dua pengisian pada kilometer yang sama dihitung sebagai satu isi.
+    const urut = [...isi].sort((a, b) => a.km - b.km || a.tanggal.localeCompare(b.tanggal)).reduce<IsiBbm[]>((s, x) => (s.at(-1)?.km === x.km ? [...s.slice(0, -1), { ...x, liter: s.at(-1)!.liter + x.liter }] : [...s, x]), []), r = urut.slice(1).map((x, i) => ({ ...x, jarak: x.km - urut[i].km, perLiter: (x.km - urut[i].km) / x.liter }));
     return r.map((x, i) => {
         const lain = r.filter((_, j) => j !== i).map((y) => y.perLiter).sort((a, b) => a - b), t = lain.length >= MIN_BANDING ? (lain[Math.floor((lain.length - 1) / 2)] + lain[Math.ceil((lain.length - 1) / 2)]) / 2 : null;
         return { ...x, biasa: t, periksa: t !== null && Math.abs(x.perLiter / t - 1) > SIMPANG };
