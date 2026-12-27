@@ -71,7 +71,7 @@ export async function catatKendaraan(v: Isian, f: BerkasMasuk | null, a: AktorUm
         return { id, layak, laporan };
     });
 }
-/** Catatan yang salah nilai, salah kendaraan, atau notanya ditolak Finance dibatalkan petugas, lalu bisa dicatat ulang. Yang uangnya sudah diganti tidak bisa. Kendaraan yang ditahan tidak terlepas dari sini: kondisi dan laporan rusaknya tetap. */
+/** Catatan yang salah nilai, salah kendaraan, atau notanya ditolak Finance dibatalkan petugas, lalu bisa dicatat ulang. Yang uangnya sudah diganti tidak bisa. Pemeriksaan yang menyatakan tidak layak juga tidak: kendaraan yang ditahan hanya lepas lewat pemeriksaan baru (Q513). */
 export async function batalCatat(v: Isian, a: AktorUmum): Promise<object | Tolak> {
     const id = idSah(v.id), ket = teks(v.ket, 300), pada = new Date();
     if (!id) return ASING;
@@ -81,6 +81,7 @@ export async function batalCatat(v: Isian, a: AktorUmum): Promise<object | Tolak
         const [c] = await tx.select().from(umumKendaraan).where(eq(umumKendaraan.id, id)), [g] = await tx.select().from(umumGanti).where(and(eq(umumGanti.catatId, id), ne(umumGanti.status, "ditolak")));
         if (!c) return TIADA;
         if (c.batalPada) return c.batalKet === ket ? { id } : tolak(409, "Catatan ini sudah dibatalkan. Muat ulang layar.");
+        if (c.jenis === "cek" && !c.layak) return tolak(409, "Pemeriksaan yang menyatakan kendaraan tidak layak tidak bisa dibatalkan. Periksa lagi kendaraannya, lalu catat hasil yang baru.");
         if (g?.status === "dibayar") return tolak(409, `Uang ${g.olehNama} untuk nota ini sudah diganti, jadi catatannya tidak bisa dibatalkan.`);
         if (g) await tx.update(umumGanti).set({ status: "ditolak", putusKet: `Catatannya dibatalkan. ${ket}`, putusNama: a.nama, putusPada: pada }).where(eq(umumGanti.id, g.id));
         await tx.update(umumKendaraan).set({ batalKet: ket, batalNama: a.nama, batalPada: pada }).where(eq(umumKendaraan.id, id));
