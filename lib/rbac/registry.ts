@@ -155,6 +155,12 @@ export const PERMISSION_REGISTRY = {
     // Manajemen (owner Q267-Q284, Q295-Q342): lihat = laba, perkiraan, keputusan, dan simulasi (pimpinan); catat = petugas anggaran, tidak melihat laba; setuju = memutuskan anggaran dan mencatat keputusan;
     //   atur = batas untung, cara membagi biaya, dan koreksi perkiraan. setuju dan atur ikut melihat laba. Aturan lengkap: lib/manajemen/aturan.ts.
     manajemen: ["lihat", "catat", "setuju", "atur"],
+    // Tutup Buku (owner Q552-Q586): lihat = saldo akun, pencocokan, dan jurnal; catat = Accounting: penjelasan selisih, pernyataan syarat, pemeriksaan jurnal, rancangan koreksi, dan pengajuan; setuju = Kepala Accounting:
+    //   mengesahkan, mengembalikan, dan membuka lagi; atur = penanggung jawab syarat dan akun perantara. Aturan lengkap: lib/buku/aturan.ts.
+    buku: ["lihat", "catat", "setuju", "atur"],
+    // Pemeriksaan (owner Q587-Q633): lihat = hasil dan laporan (Owner, Direksi); catat = Internal Audit; tanggapi = penanggung jawab bagian, hanya melihat temuan yang ditugaskan kepadanya; rahasia = temuan sensitif;
+    //   atur = batas pemeriksaan otomatis, risiko, dan kewajiban. Bagian yang diperiksa tidak bisa menutup temuannya sendiri. Aturan lengkap: lib/periksa/aturan.ts.
+    periksa: ["lihat", "catat", "tanggapi", "rahasia", "atur"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;

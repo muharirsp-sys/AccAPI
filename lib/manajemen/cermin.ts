@@ -3,14 +3,16 @@
  *   jurnal faktur berisi penjualan kotor + PPN di satu sisi dan harga pokok di sisi yang sama, jadi harga pokok = nilai jurnal - nilai kotor - PPN menurut salinan fakturnya (23 Des 2026: 898 faktur, selisih Rp 2 dari rincian jurnalnya).
  *   Rumus itu hanya benar bila salinan fakturnya sama dengan Accurate, jadi totalnya dicocokkan dulu dengan daftar faktur Accurate; yang berbeda diambil ulang, dan yang bentuknya lain (uang muka, harga termasuk PPN, biaya tambahan) disebut belum dihitung.
  *   Yang dibuka hanya jurnal retur, biaya, dan penerimaan yang berpotongan; jurnal yang nilainya tidak berubah tidak dibuka lagi sampai 30 hari. Satu dokumen yang gagal tidak menghapus salinan lama dan tidak menahan yang lain.
- * Caller: ./jadwal. Uji: ./manajemen-pg.test.ts. Dependensi: lib/accurate-{401,baca,invoice}, lib/sync, lib/form-kontrol/omzet-barang, lib/retur-divisi, ./aturan. Main Functions: bacaAkun, hariBaca, bacaHari, uraiRetur, uraiLain, cocokkanSaldo.
+ *   Daftar jurnal tanggal itu sekaligus disalin untuk Tutup Buku (lib/buku/cermin).
+ * Caller: ./jadwal, lib/buku/isi (buka). Uji: ./manajemen-pg.test.ts. Dependensi: lib/accurate-{401,baca,invoice}, lib/buku/cermin, lib/sync, lib/form-kontrol/omzet-barang, lib/retur-divisi, ./aturan. Main Functions: bacaAkun, hariBaca, bacaHari, uraiRetur, uraiLain, cocokkanSaldo.
  * Side Effects: HTTP GET Accurate; tulis laba_akun, laba_faktur, laba_jurnal, laba_baris, laba_hari, laba_cocok; untuk faktur tanpa rincian juga sales_invoice dan omzet_barang_hari. Tidak menulis ke Accurate.
  */
 import { sql } from "drizzle-orm";
 import { labaAkun, labaBaris, labaJurnal } from "@/db/schema";
 import { SesiAccurateHabis, TokenAccurateMati } from "@/lib/accurate-401";
 import { daftar, keAccurate, rincian, type Obj } from "@/lib/accurate-baca";
-import { parseAccurateDateTime } from "@/lib/accurate-invoice";
+import { parseDiubahDokumen } from "@/lib/accurate-invoice";
+import { catatJurnal } from "@/lib/buku/cermin";
 import { db } from "@/lib/db";
 import { hitungHari } from "@/lib/form-kontrol/omzet-barang";
 import { baris } from "@/lib/gudang/db";
@@ -52,13 +54,13 @@ const tunda = new Map<string, { gagal: number; lagi: number }>();
 /** Tanggal yang perlu dibaca, yang paling perlu lebih dulu: kemarin tiap 3 jam, tiga hari terakhir tiap 6 jam, dua minggu terakhir tiap hari, sisanya seminggu sekali. Hari ini tidak dibaca karena fakturnya belum lengkap. */
 export async function hariBaca(hariIni: string, maks: number, kini = new Date()): Promise<string[]> {
     const nanti = [...tunda].flatMap(([k, t]) => (t.lagi > kini.getTime() ? [k] : []));
-    return (await baris<{ t: string }>(sql`SELECT t::text AS t FROM (SELECT d::date AS t, ${hariIni}::date - d::date AS umur, h.dibaca_pada AS b, coalesce(h.kurang, 0) AS kurang FROM generate_series(${SEJAK}::date, ${hariIni}::date - 1, interval '1 day') d LEFT JOIN laba_hari h ON h.tanggal = d::date) x
-        WHERE t::text <> ALL(${larik(nanti)}::text[]) AND (b IS NULL OR kurang > 0 OR b < ${kini.toISOString()}::timestamptz - CASE WHEN umur = 1 THEN interval '3 hours' WHEN umur <= 3 THEN interval '6 hours' WHEN umur <= 14 THEN interval '1 day' ELSE interval '7 days' END)
-        ORDER BY umur > 3, b IS NOT NULL, umur LIMIT ${maks}`)).map((x) => x.t);
+    return (await baris<{ t: string }>(sql`SELECT t::text AS t FROM (SELECT d::date AS t, ${hariIni}::date - d::date AS umur, h.dibaca_pada AS b, coalesce(h.kurang, 0) AS kurang, j.tanggal IS NOT NULL AS tersalin FROM generate_series(${SEJAK}::date, ${hariIni}::date - 1, interval '1 day') d LEFT JOIN laba_hari h ON h.tanggal = d::date LEFT JOIN jurnal_hari j ON j.tanggal = d::date) x
+        WHERE t::text <> ALL(${larik(nanti)}::text[]) AND (b IS NULL OR kurang > 0 OR NOT tersalin OR b < ${kini.toISOString()}::timestamptz - CASE WHEN umur = 1 THEN interval '3 hours' WHEN umur <= 3 THEN interval '6 hours' WHEN umur <= 14 THEN interval '1 day' ELSE interval '7 days' END)
+        ORDER BY umur > 3, b IS NOT NULL, tersalin, umur LIMIT ${maks}`)).map((x) => x.t);
 }
 type Buka = { id: number; nomor: string; total: number; ket: string };
 /** Buka jurnal 4 sekaligus. Login Accurate yang habis menghentikan semuanya; kegagalan lain hanya mengenai dokumennya sendiri, kecuali enam kali berturut-turut. */
-async function buka(creds: AccurateCredentials, x: readonly Buka[], taruh: (b: Buka, d: Obj, isi: BarisJurnal[]) => void): Promise<{ gagal: number; sebab: string }> {
+export async function buka(creds: AccurateCredentials, x: readonly Buka[], taruh: (b: Buka, d: Obj, isi: BarisJurnal[]) => void): Promise<{ gagal: number; sebab: string }> {
     let i = 0, beruntun = 0, jadi = 0, sebab = "";
     await Promise.all(Array.from({ length: 4 }, async () => {
         for (let k = i++; k < x.length; k = i++) {
@@ -86,10 +88,12 @@ export async function bacaHari(creds: AccurateCredentials, tanggal: string): Pro
 }
 async function bacaSatu(creds: AccurateCredentials, tanggal: string): Promise<HasilHari> {
     const waktu = new Date(), pilih = { "filter.transDate.op": "EQUAL", "filter.transDate.val": keAccurate(tanggal) };
-    const semua = await daftar(creds, "/journal-voucher/list.do", { fields: "id,number,transNumber,totalAmount,description", ...pilih }), terima = await daftar(creds, "/sales-receipt/list.do", { fields: "id,number,totalDiscount", ...pilih });
+    const semua = await daftar(creds, "/journal-voucher/list.do", { fields: "id,number,transNumber,totalAmount,description,branch,createDate,lastUpdate", ...pilih }), terima = await daftar(creds, "/sales-receipt/list.do", { fields: "id,number,totalDiscount", ...pilih });
     if (semua.some((r) => typeof r.totalAmount !== "number") || (terima.length && terima.every((r) => typeof r.totalDiscount !== "number"))) throw new Error("daftar jurnal atau penerimaan tanpa nilai");
+    // Salinan jurnal untuk Tutup Buku disimpan lebih dulu, jadi tetap lengkap walau langkah laba di bawah ini gagal; bila salinannya yang gagal, laba tetap dihitung dan kegagalannya disebut di akhir.
+    const jurnalGagal = await catatJurnal(tanggal, semua, new Set(terima.map((r) => teks(r.number))), waktu).then(() => null, (e: unknown) => ({ e }));
     // Total menurut Accurate saat ini, supaya salinan faktur yang tertinggal ketahuan.
-    const dagang = new Map((await daftar(creds, "/sales-invoice/list.do", { fields: "id,number,totalAmount,lastUpdate", ...pilih })).map((r) => [teks(r.number), { id: Number(r.id), total: typeof r.totalAmount === "number" ? r.totalAmount : NaN, ubah: parseAccurateDateTime(r.lastUpdate)?.toISOString() ?? null }]));
+    const dagang = new Map((await daftar(creds, "/sales-invoice/list.do", { fields: "id,number,totalAmount,lastUpdate", ...pilih })).map((r) => [teks(r.number), { id: Number(r.id), total: typeof r.totalAmount === "number" ? r.totalAmount : NaN, ubah: parseDiubahDokumen(r.lastUpdate)?.toISOString() ?? null }]));
     if ([...dagang.values()].some((r) => !Number.isFinite(r.total))) throw new Error("daftar faktur tanpa nilai");
     const potong = new Map(terima.map((r) => [teks(r.number), Math.abs(Number(r.totalDiscount ?? 0))])), jual = new Map<string, number>(), retur: Buka[] = [], lain: Buka[] = [];
     for (const r of semua) {
@@ -126,6 +130,7 @@ async function bacaSatu(creds: AccurateCredentials, tanggal: string): Promise<Ha
     const { hasil, sisa } = await simpan(tanggal, waktu, faktur, segar, retur, isiRetur, lain, isiLain, g1.gagal + g2.gagal, basi.length >= MAKS_AMBIL);
     if (g1.gagal + g2.gagal) throw new Error(`${g1.gagal + g2.gagal} dari ${retur.length + lain.length} jurnal belum terbaca: ${g1.sebab || g2.sebab}`);
     if (sisa) throw new (segar.length ? Bertahap : Error)(`${sisa} faktur belum sama dengan Accurate, dilanjutkan di bacaan berikutnya`);
+    if (jurnalGagal) throw new Error(`salinan jurnal belum tersimpan: ${sebabGalat(jurnalGagal.e)}`);
     return hasil;
 }
 const JSONB = (v: unknown) => sql`${JSON.stringify(v)}::jsonb`;

@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { UPLOAD_DIR } from "@/lib/form-kontrol/uploads";
 import { fotoDisimpan } from "@/lib/program-toko/db";
 import { DIR_FOTO_KIRIM, HARI_FOTO } from "@/lib/pengiriman/foto";
+import { fotoBukti } from "@/lib/periksa/lihat";
 import { requireCronSecret } from "@/lib/api-security";
 
 // ponytail: 90-day retention, turunkan jika disk mepet
@@ -33,7 +34,8 @@ async function sapu(dir: string, hari: number, dipakai: ReadonlySet<string> = ne
 export async function GET(req: Request) {
     const gate = requireCronSecret(req);
     if (gate.response) return gate.response;
-    const pengiriman = await sapu(DIR_FOTO_KIRIM, HARI_FOTO); // tidak bergantung pada daftar bukti di bawah
+    // Bukti temuan dan pemeriksaan tidak ikut dihapus (Q592). Daftarnya tidak bergantung pada daftar bukti di bawah.
+    const pengiriman = await sapu(DIR_FOTO_KIRIM, HARI_FOTO, await fotoBukti());
     // Foto keluhan yang belum ditutup dan bukti program toko adalah buktinya; gagal membaca daftarnya = tidak ada foto kunjungan yang dihapus.
     const [terbuka, program] = await Promise.all([db.select({ url: keluhan.fotoUrl }).from(keluhan).where(isNull(keluhan.ditutupPada)), fotoDisimpan()]);
     const bukti = new Set([...terbuka.map((k) => k.url), ...program].flatMap((url) => (url ? [path.basename(url)] : [])));

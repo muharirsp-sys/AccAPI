@@ -41,6 +41,11 @@ export async function register() {
       // Manajemen (Q267-Q342): jurnal Accurate tiap tanggal, laba, dan perkiraan penjualan disiapkan di luar jam sinkron.
       const { mulaiJadwalManajemen } = await import("./lib/manajemen/jadwal");
       mulaiJadwalManajemen();
+      // Tutup Buku dan Pemeriksaan (Q552-Q633): saldo akun harian, jurnal yang berubah, pencocokan, dan pemeriksaan otomatis disiapkan di luar jam sinkron.
+      const { mulaiJadwalBuku } = await import("./lib/buku/jadwal");
+      mulaiJadwalBuku();
+      const { mulaiJadwalPeriksa } = await import("./lib/periksa/jadwal");
+      mulaiJadwalPeriksa();
     }
   }
 

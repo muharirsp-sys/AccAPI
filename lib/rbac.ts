@@ -23,6 +23,8 @@ import { IZIN_KAS_SEMUA } from "./kas/aturan";
 import { IZIN_DANA_SEMUA } from "./dana/aturan";
 import { IZIN_PROFIL_SEMUA } from "./profil-principal/aturan";
 import { IZIN_MANAJEMEN_SEMUA } from "./manajemen/aturan";
+import { IZIN_BUKU_SEMUA } from "./buku/aturan";
+import { IZIN_PERIKSA_SEMUA } from "./periksa/aturan";
 import { IZIN_LIHAT_PROMO } from "./promo-persetujuan";
 import type { PermissionModule } from "./rbac/registry";
 import { IZIN_HALAMAN as IZIN_LAPORAN_SALES } from "./laporan-sales/kontrak";
@@ -177,6 +179,8 @@ export const permissionActions = [
     "harga", "pembelian",
     // Profil Principal (Q250, Q255): label saja (registry profil_principal; bukan AppModule). `lihat`, `catat`, dan `atur` dipakai bersama modul lain.
     "angka",
+    // Pemeriksaan (Q587-Q633): label saja (registry periksa; bukan AppModule). `lihat`, `catat`, dan `atur` dipakai bersama modul lain.
+    "tanggapi", "rahasia",
 ] as const;
 export type PermissionAction = (typeof permissionActions)[number];
 
@@ -271,7 +275,9 @@ export const actionLabels: Record<PermissionAction, string> = {
     driver: "Driver: Bukti dari Toko",
     periksa_bukti: "Periksa Bukti Bayar (Admin Collection)",
     putus: "Credit Control: Putuskan Pengajuan dan Beri Pengecualian",
-    setuju: "Accounting: Setujui Selisih Hitung Stok",
+    setuju: "Setujui Pengajuan Orang Lain (Gudang: selisih hitung stok; Dana Marketing, Manajemen, dan Tutup Buku: usulan dan pengesahan)",
+    tanggapi: "Jawab Temuan yang Ditugaskan kepadanya",
+    rahasia: "Lihat Temuan Sensitif (hanya pengawas yang ditunjuk)",
     harga: "Lihat Harga Beli, Nilai Pesanan, dan Margin",
 };
 
@@ -298,6 +304,8 @@ export const permissionModuleLabels: Record<PermissionModule, string> = {
     dana: "Dana Marketing",
     profil_principal: "Profil Principal",
     manajemen: "Manajemen",
+    buku: "Tutup Buku",
+    periksa: "Pemeriksaan",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -562,6 +570,9 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     { prefix: "/profil-principal", module: "users", action: "manage", anyOf: IZIN_PROFIL_SEMUA },
     // Manajemen (Q267-Q342): laba hanya untuk izin lihat, setuju, dan atur; petugas anggaran hanya membuka Anggaran (API).
     { prefix: "/manajemen", module: "users", action: "manage", anyOf: IZIN_MANAJEMEN_SEMUA },
+    // Tutup Buku (Q552-Q586) dan Pemeriksaan (Q587-Q633): isinya menurut izin akun (API); penanggung jawab temuan hanya melihat temuannya sendiri.
+    { prefix: "/tutup-buku", module: "users", action: "manage", anyOf: IZIN_BUKU_SEMUA },
+    { prefix: "/pemeriksaan", module: "users", action: "manage", anyOf: IZIN_PERIKSA_SEMUA },
     { prefix: "/persetujuan-promo", module: "summary", action: "view", anyOf: IZIN_LIHAT_PROMO },
     { prefix: "/rekap-promo", module: "summary", action: "view" },
     { prefix: "/normalisasi-diskon", module: "summary", action: "view" },

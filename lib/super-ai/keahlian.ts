@@ -1,7 +1,7 @@
 /*
- * Tujuan: Isi 17 keahlian SuPer AI (P1.3): membaca data AccAPI yang SUDAH ada dengan izin dan cakupan akun yang bertanya, lalu menyusun kalimat. Semua angka dihitung di sini
+ * Tujuan: Isi 20 keahlian SuPer AI (P1.3): membaca data AccAPI yang SUDAH ada dengan izin dan cakupan akun yang bertanya, lalu menyusun kalimat. Semua angka dihitung di sini
  *   (Q1139), AI hanya menjelaskan `fakta` yang sudah disamarkan. Data yang tidak terbaca disebut tidak terbaca, bukan nol; data lama diberi peringatan.
- * Caller: ./asisten. Dependensi: lib/form-kontrol/{scope,beranda-sales,stok-db}, lib/kpi-sales-db, lib/kasus/{db,sumber}, lib/promo-persetujuan-db, lib/kas/lihat, lib/dana/lihat, lib/profil-principal/lihat, lib/manajemen/lihat, lib/idempotency-summary,
+ * Caller: ./asisten. Dependensi: lib/form-kontrol/{scope,beranda-sales,stok-db}, lib/kpi-sales-db, lib/kasus/{db,sumber}, lib/promo-persetujuan-db, lib/kas/lihat, lib/dana/lihat, lib/profil-principal/lihat, lib/manajemen/lihat, lib/buku/lihat, lib/periksa/lihat, lib/idempotency-summary,
  *   lib/order-cabang, lib/pemulihan/db, lib/off-program-control/access, ./jelaskan. Main Functions: KERJA, tugasSaya, masihBerhak. Uji: ./super-ai-pg.test.ts.
  * Side Effects: SELECT saja. Tidak memanggil Accurate dan tidak punya jalur tulis.
  */
@@ -25,6 +25,11 @@ import { daftarDana } from "@/lib/dana/lihat";
 import { IZIN_PROFIL, IZIN_PROFIL_SEMUA, NILAI, PENILAIAN, perputaran, pertumbuhan, potongan } from "@/lib/profil-principal/aturan";
 import { daftarPrincipal, muatSemua } from "@/lib/profil-principal/lihat";
 import { IZIN_MANAJEMEN, KONDISI, sebabKotor, sebabUtama } from "@/lib/manajemen/aturan";
+import { BULAN_AWAL, IZIN_BUKU_SEMUA } from "@/lib/buku/aturan";
+import { isiMasa, masaAwal } from "@/lib/buku/lihat";
+import { IZIN_PERIKSA_SEMUA, STATUS_TEMUAN } from "@/lib/periksa/aturan";
+import { akunPeriksa } from "@/lib/periksa/db";
+import { isiTemuan, isiUji } from "@/lib/periksa/lihat";
 import { geserBulan } from "@/lib/manajemen/hitung";
 import { laba as labaManajemen, perkiraan, ringkas as ringkasManajemen } from "@/lib/manajemen/lihat";
 import { ringkasanIdempotensi } from "@/lib/idempotency-summary";
@@ -384,6 +389,27 @@ async function kerjaPerkiraan(k: Konteks, hariIni: string, disebut: string | nul
                 cadangan: kurang.slice(0, 5).map((r) => `${r.divisi}: diperkirakan ${rupiah(pakai(r))} dari target ${rupiah(r.target!)}.`) } } : {}) });
 }
 
+/** Q578-Q581: syarat tutup buku yang belum beres, dari hitungan yang sama dengan layarnya. Tidak ada yang dikirim ke AI (tanpa `fakta`). */
+async function kerjaBuku(k: Konteks): Promise<Hasil> {
+    const hariIni = todayWita(k.kini), sebut = bulanDisebut(k.tanya, hariIni.slice(0, 7)), dasar = { izin: izinDipakai(k.akun, IZIN_BUKU_SEMUA), tautan: [{ label: "Buka Tutup Buku", href: "/tutup-buku" }] };
+    if (sebut && sebut < BULAN_AWAL) return h([`${bulanTeks(sebut)} tidak ada di Tutup Buku. Yang dicatat mulai ${bulanTeks(BULAN_AWAL)}.`], dasar);
+    const d = await isiMasa(sebut ?? await masaAwal(hariIni), hariIni), m = d.kini, isi = { ...dasar, tautan: [{ label: `Buka ${m.nama}`, href: `/tutup-buku?masa=${m.masa}` }], sumber: d.dibaca.jurnal ? [{ nama: "Jurnal Accurate", per: jamWita(new Date(d.dibaca.jurnal)) }] : [] };
+    if (m.status !== "terbuka") return h([m.status === "ditutup" ? `${m.nama} sudah ditutup ${m.oleh}, ${jamWita(new Date(m.pada))}.` : `${m.nama} sudah diajukan ${m.oleh} dan menunggu pengesahan.`, ...(d.ubahan.n ? [`${angka(d.ubahan.n)} jurnal berubah sesudah ditutup.`] : [])], isi);
+    const belum = d.syarat.filter((s) => s.hasil === "belum" || s.hasil === "belum_terbaca").sort((x, y) => Number(y.lewat) - Number(x.lewat) || x.batas.localeCompare(y.batas)), lewat = belum.filter((s) => s.lewat).length;
+    return h([!belum.length ? `Semua syarat ${m.nama} sudah beres${m.berakhir ? ", jadi bisa diajukan" : ""}.` : `${angka(belum.length)} dari ${angka(d.syarat.length)} syarat ${m.nama} belum beres${lewat ? `, ${angka(lewat)} sudah lewat batasnya` : ""}.`, ...(m.berakhir ? [] : ["Bulannya belum berakhir, jadi belum bisa ditutup."])], {
+        ...isi, ...(belum.length ? { tabel: { kolom: ["Yang belum beres", "Jumlah", "Batas"], baris: belum.slice(0, 8).map((s) => [s.nama, s.hasil === "belum_terbaca" ? "Belum terbaca" : s.keadaan?.jumlah ? `${angka(s.keadaan.jumlah)} ${s.satuan}` : "Belum dinyatakan", tanggal(s.batas)]) } } : {}) });
+}
+/** Q588, Q592: temuan yang boleh dilihat akun ini dan hasil pemeriksaan yang belum diputus. Yang hanya menjawab temuan cuma mendapat temuannya. Tidak ada yang dikirim ke AI. */
+async function kerjaPeriksa(k: Konteks): Promise<Hasil> {
+    const hariIni = todayWita(k.kini), a = akunPeriksa({ user: { id: k.akun.id, name: k.akun.nama } }, k.akun.izin)!, [{ rows }, uji] = await Promise.all([isiTemuan(a, hariIni, false), a.lihat ? isiUji(hariIni) : null]);
+    const saya = rows.filter((t) => t.giliranSaya), lewat = rows.filter((t) => t.lewat), belum = (uji?.uji ?? []).filter((u) => u.belum && !u.mati).sort((x, y) => y.belum - x.belum), mati = (uji?.uji ?? []).filter((u) => !u.mati && !u.dibaca).length;
+    return h([rows.length ? `${angka(rows.length)} temuan masih berjalan, ${angka(lewat.length)} lewat target${saya.length ? `, ${angka(saya.length)} menunggu Anda` : ""}.` : "Tidak ada temuan yang berjalan.",
+        ...(uji ? [belum.length ? `${angka(belum.reduce((s, u) => s + u.belum, 0))} hasil pemeriksaan otomatis belum diputus, terbanyak ${belum[0].nama.toLowerCase()}. Ini perlu diperiksa, belum tentu salah.` : "Tidak ada hasil pemeriksaan otomatis yang menunggu keputusan."] : [])], {
+        izin: izinDipakai(k.akun, [...IZIN_PERIKSA_SEMUA]), sumber: [langsung("Catatan pemeriksaan", k.kini)], tautan: [{ label: "Buka temuan", href: "/pemeriksaan?bagian=temuan" }, ...(a.lihat ? [{ label: "Buka Pemeriksaan", href: "/pemeriksaan" }] : [])],
+        peringatan: mati ? [`${angka(mati)} pemeriksaan otomatis belum pernah berjalan.`] : [],
+        ...(rows.length ? { tabel: { kolom: ["Temuan", "Bagian", "Target", "Status"], baris: [...rows].sort((x, y) => Number(y.lewat) - Number(x.lewat) || Number(y.giliranSaya) - Number(x.giliranSaya)).slice(0, 8).map((t) => [`${t.nomor} ${t.judul}`, t.bagian, t.target ? tanggal(t.target) : "-", t.lewat ? "Lewat target" : STATUS_TEMUAN[t.status].label]) } } : {}) });
+}
+
 async function kerjaGangguan(k: Konteks): Promise<Hasil> {
     const { insiden } = await daftarPemulihan(false), dasar = { sumber: [langsung("Catatan gangguan", k.kini)], tautan: [{ label: "Buka Cara Manual", href: "/pemulihan" }] };
     if (!insiden.length) return h(["Tidak ada gangguan yang sedang dicatat.", "Bila layar Anda tetap tidak jalan, muat ulang sekali, lalu laporkan ke Admin dengan nama layar dan jamnya."], dasar);
@@ -399,4 +425,4 @@ async function kerjaTugas(k: Konteks): Promise<Hasil> {
 }
 
 export const KERJA: Record<KodeKeahlian, (k: Konteks) => Promise<Hasil>> = { tugas: kerjaTugas, rute: kerjaRute, saran_order: kerjaSaranOrder, kinerja: kerjaKinerja, faktur: kerjaFaktur, order_tertahan: kerjaOrderTertahan, antrean: kerjaAntrean,
-    kasus: kerjaKasus, barang: kerjaBarang, pengajuan_off: kerjaPengajuanOff, klaim: kerjaKlaim, promo: kerjaPromo, pelunasan: kerjaPelunasan, kas: kerjaKas, dana: kerjaDana, principal: kerjaPrincipal, laba: kerjaLaba, gangguan: kerjaGangguan };
+    kasus: kerjaKasus, barang: kerjaBarang, pengajuan_off: kerjaPengajuanOff, klaim: kerjaKlaim, promo: kerjaPromo, pelunasan: kerjaPelunasan, kas: kerjaKas, dana: kerjaDana, principal: kerjaPrincipal, laba: kerjaLaba, buku: kerjaBuku, periksa: kerjaPeriksa, gangguan: kerjaGangguan };

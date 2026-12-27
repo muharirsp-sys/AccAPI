@@ -5,10 +5,12 @@
  * Dependensi: lib/kasus/aturan, lib/kas/aturan, lib/promo-persetujuan (kunci izin). Main Functions: KEAHLIAN, pilihKeahlian, persenKuota, bolehFitur, periksaPreferensi.
  * Side Effects: tidak ada (murni, aman di klien).
  */
+import { IZIN_BUKU_SEMUA } from "../buku/aturan";
 import { IZIN_KASUS, type Divisi } from "../kasus/aturan";
 import { IZIN_KAS_SEMUA } from "../kas/aturan";
 import { IZIN_DANA_SEMUA } from "../dana/aturan";
 import { IZIN_MANAJEMEN } from "../manajemen/aturan";
+import { IZIN_PERIKSA_SEMUA } from "../periksa/aturan";
 import { IZIN_PROFIL_SEMUA } from "../profil-principal/aturan";
 import { IZIN_LIHAT_PROMO } from "../promo-persetujuan";
 
@@ -16,7 +18,7 @@ import { IZIN_LIHAT_PROMO } from "../promo-persetujuan";
 export const IZIN_SUPER_AI = { kelola: "super_ai.kelola", panduan: "super_ai.panduan" } as const;
 
 // ---- keahlian
-export type KodeKeahlian = "tugas" | "rute" | "saran_order" | "kinerja" | "faktur" | "order_tertahan" | "antrean" | "kasus" | "barang" | "pengajuan_off" | "klaim" | "promo" | "pelunasan" | "kas" | "dana" | "principal" | "laba" | "gangguan";
+export type KodeKeahlian = "tugas" | "rute" | "saran_order" | "kinerja" | "faktur" | "order_tertahan" | "antrean" | "kasus" | "barang" | "pengajuan_off" | "klaim" | "promo" | "pelunasan" | "kas" | "dana" | "principal" | "laba" | "buku" | "periksa" | "gangguan";
 export type Keahlian = { kode: KodeKeahlian; nama: string; divisi: string; /** salah satu cukup; kosong = semua akun */ izin: readonly string[]; halaman: readonly string[];
     /** Bagian yang ditanya bila panduannya belum ada (daftar petugas Kasus). */ bagian?: Divisi;
     /** Frasa pemicu; kata berimbuhan ditulis apa adanya. */ kata: readonly string[]; contoh: string };
@@ -55,6 +57,10 @@ export const KEAHLIAN: readonly Keahlian[] = [
         kata: ["principal", "principal ini", "principal mana", "kondisi principal", "profil principal", "perbandingan principal", "bandingkan principal", "penjualan principal", "untung", "keuntungan", "untung principal", "margin", "margin principal", "negosiasi", "bahan negosiasi", "rapat principal", "principal terbesar", "janji principal", "kesepakatan principal"] },
     { kode: "laba", nama: "Laba dan perkiraan penjualan", divisi: "Pembelian dan Manajemen", bagian: "finance", izin: [IZIN_MANAJEMEN.lihat, IZIN_MANAJEMEN.setuju, IZIN_MANAJEMEN.atur], halaman: ["/manajemen"], contoh: "Kenapa untung kotor bulan ini berubah?",
         kata: ["laba", "laba bulan ini", "untung kotor", "untung bulan ini", "untung perusahaan", "keuntungan perusahaan", "untung divisi", "divisi mana yang untung", "divisi mana yang rugi", "harga pokok", "biaya perusahaan", "perkiraan penjualan", "perkiraan akhir bulan", "penyebab perubahannya"] },
+    { kode: "buku", nama: "Tutup buku", divisi: "Finance dan Incaso", bagian: "finance", izin: IZIN_BUKU_SEMUA, halaman: ["/tutup-buku"], contoh: "Apa yang masih menahan tutup buku?",
+        kata: ["tutup buku", "tutup bulan", "penutupan bulan", "menahan tutup buku", "syarat tutup buku", "sudah ditutup", "belum ditutup", "jurnal", "jurnal koreksi", "akun perantara"] },
+    { kode: "periksa", nama: "Pemeriksaan dan temuan", divisi: "Finance dan Incaso", bagian: "finance", izin: IZIN_PERIKSA_SEMUA, halaman: ["/pemeriksaan"], contoh: "Temuan mana yang lewat target?",
+        kata: ["temuan", "temuan saya", "pemeriksaan", "perlu diperiksa", "hasil pemeriksaan", "transaksi yang perlu diperiksa", "audit", "pemeriksaan mendadak", "kemungkinan bayar dobel", "bayar dobel", "pembayaran dobel"] },
     { kode: "gangguan", nama: "Gangguan sistem", divisi: "Semua divisi", izin: [], halaman: ["/pemulihan"], contoh: "Apakah sistem sedang terganggu?",
         kata: ["gangguan", "terganggu", "sistem mati", "tidak bisa dibuka", "accurate mati", "server mati", "cara manual", "lambat"] },
 ];

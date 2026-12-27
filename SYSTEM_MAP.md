@@ -299,6 +299,26 @@ Kartu `JawabKeberatan` di layar kunjungan (Stok sampai Check-out) menghitung sen
 - Izin (`IZIN_MANAJEMEN`): `manajemen.lihat`, `.catat` (petugas anggaran, tidak menerima angka laba), `.setuju`, `.atur`. Beranda: ubin `manajemen`. SuPer AI: keahlian `laba`; nama divisi disandikan dan rupiahnya tidak dikirim ke AI.
 - Uji: `lib/manajemen/{aturan,manajemen-pg}.test.ts`, `tests/fiori-manajemen.spec.ts` (API dipalsukan).
 
+### Tutup buku (27 Des 2026, owner Q552-Q586)
+`/tutup-buku` (`?bagian=`, `?masa=`, `?akun=`) -> `GET|POST /api/tutup-buku` -> `lib/buku/{lihat,db,jurnal}.ts` (aturan murni `aturan.ts`, `cocok.ts`, `syarat.ts`); unduhan `GET /api/tutup-buku/unduh` -> `lib/buku/berkas.ts`. Tabel 0083.
+- Accurate tetap satu-satunya pembukuan resmi (Q552). Tidak ada penulis ke Accurate: jurnal koreksi hanya dirancang dan disetujui di sini, dibuat orang di Accurate, lalu nomornya dicocokkan (`jurnal_rancang.nomor_jurnal`).
+- Salinannya: `akun_saldo` (saldo semua akun tiap hari, karena Accurate hanya memberi saldo hari ini), `jurnal_daftar` + `jurnal_isi` (jurnal yang tidak dibuat dari faktur dan pembayaran biasa, beserta barisnya), `jurnal_hari` (tanggal yang sudah terbaca), `cocok_buku` (sisa tiap toko dan pemasok yang berbeda dengan Accurate). Diisi `lib/buku/{cermin,isi,jadwal}.ts` lewat `instrumentation.ts`, di luar jam sinkron.
+- `jurnal_ubah` mencatat jurnal yang masuk, berubah, pindah tanggal, atau hilang pada bulan yang sudah ditutup, dengan nilai sebelum dan sesudahnya. Layar Tutup Buku dan Pemeriksaan membacanya.
+- Syarat (`muatSyarat`): yang bisa dihitung diisi sendiri, sisanya dinyatakan orang (`tutup_isi`). Pernyataan gugur bila angkanya berubah (`sidik`). Triwulan dan tahun hanya merangkum bulannya.
+- Nama pembuat jurnal tidak ada di jawaban Accurate, jadi tidak ditampilkan.
+- Izin (`IZIN_BUKU`): `buku.lihat`, `.catat`, `.setuju`, `.atur`. Beranda: ubin `tutupBuku`. SuPer AI: keahlian `buku`, tidak mengirim apa pun ke AI.
+- Uji: `lib/buku/{aturan,buku-pg}.test.ts`, `tests/fiori-tutup-buku.spec.ts` (API dipalsukan).
+
+### Pemeriksaan (27 Des 2026, owner Q587-Q633)
+`/pemeriksaan` (`?bagian=perlu|temuan|jadwal|risiko|laporan|telusuri|atur`, `?uji=`, `?id=`, `?q=`) -> `GET|POST /api/pemeriksaan` -> `lib/periksa/{lihat,db}.ts` (aturan murni `lib/periksa/aturan.ts`); foto bukti `GET /api/pemeriksaan/foto/[file]`. Tabel 0083.
+- 20 pemeriksaan otomatis (`lib/periksa/uji.ts`, dijadwalkan `jadwal.ts` lewat `instrumentation.ts`) membaca salinan Accurate dan data AccAPI, lalu mengisi `uji_hasil`. Tiap pemeriksaan menyimpan kenapa muncul, kapan itu wajar, dan cara memastikannya (`UJI`). Layarnya selalu menulis "perlu diperiksa".
+- Putusan (`uji_putusan`) berlaku selama isinya sama (`sidik`); bila datanya berubah, hasilnya muncul lagi. Batas dan pemeriksaan yang dimatikan ada di `app_setting('periksa')`, setiap perubahannya beralasan.
+- Temuan (`temuan`, `temuan_event`): bagian yang diperiksa tidak bisa menutup temuannya sendiri, dan nilai transaksi, selisih, kemungkinan rugi, rugi terbukti, serta yang sudah kembali dipisah. Temuan rahasia hanya terlihat oleh pembuatnya, pemegang `periksa.rahasia`, dan penanggung jawabnya sesudah terbukti; tidak ikut di laporan.
+- Pemeriksaan mendadak (`periksa`) hanya terlihat pemeriksa sampai dimulai. Laporan yang disahkan (`laporan_periksa`) disimpan apa adanya.
+- Izin (`IZIN_PERIKSA`): `periksa.lihat`, `.catat` (pemeriksa), `.tanggapi` (hanya menjawab temuan miliknya, layarnya cuma bagian Temuan), `.rahasia`, `.atur`. Beranda: ubin `temuan`. SuPer AI: keahlian `periksa`, tidak mengirim apa pun ke AI.
+- Foto bukti temuan dan pemeriksaan tidak ikut dihapus `cron/cleanup-uploads`.
+- Uji: `lib/periksa/{aturan,periksa-pg}.test.ts`, `tests/fiori-pemeriksaan.spec.ts` (API dipalsukan).
+
 ### Ruang Kerja (shell Fiori sejak S1a, Oktober 2026)
 ```
 DashboardLayout -> session + RBAC union -> SidebarLayout (identitas akun)

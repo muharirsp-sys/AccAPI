@@ -1,4 +1,4 @@
-/* Uji Postgres EVALUASI (AM040_DATABASE_URL, bukan produksi) Manajemen dan laba. SKEMA SEKALI-PAKAI (LIKE public.* + 0062, 0069, 0075, 0082; DROP di akhir), route ASLI, sesi Better Auth dan Accurate dipalsukan.
+/* Uji Postgres EVALUASI (AM040_DATABASE_URL, bukan produksi) Manajemen dan laba. SKEMA SEKALI-PAKAI (LIKE public.* + 0062, 0069, 0075, 0077, 0080, 0082, 0083; DROP di akhir), route ASLI, sesi Better Auth dan Accurate dipalsukan.
  * Yang dijaga: harga pokok dari nilai jurnal sama dengan rincian jurnalnya, pembagian ke barang tidak mengubah jumlah, dokumen yang gagal dibaca tidak menghapus salinan lama, laba tidak terlihat oleh petugas anggaran,
  * dan pemakaian anggaran tidak pernah terhitung dua kali. */
 import { after, before, test } from "node:test";
@@ -71,6 +71,7 @@ before(async () => {
     assert.equal((await pool.query(m.sudahAda)).rowCount, 1);
     const rapi = (s: string) => s.slice(s.indexOf("SET lock_timeout")).replace(/\s+/g, " ").trim();
     assert.equal(rapi(m.sql), rapi(ddl), "entri migrate-pg sama dengan berkas 0082");
+    for (const n of ["0080_kas_bank", "0083_tutup_buku"]) await pool.query(await baca(n)); // daftar jurnal sekaligus disalin untuk Tutup Buku
     for (const [id, ...izin] of [["lihat", "manajemen.lihat"], ["catat", "manajemen.catat"], ["setuju", "manajemen.setuju"], ["atur", "manajemen.atur"], ["luar", "gudang.lihat"]]) {
         await q(`INSERT INTO "user" (id, name, email, role) VALUES ($1, upper($1), $1 || '@uji.invalid', 'staff')`, [id]); await q(`INSERT INTO user_group (user_id, group_id) VALUES ($1, $1)`, [id]);
         for (const k of izin) await q(`INSERT INTO group_permission (group_id, permission_key) VALUES ($1, $2)`, [id, k]);
@@ -181,6 +182,9 @@ test("dokumen yang gagal dibaca tidak menghapus salinan lama; yang dihapus di Ac
     const nanti = new Date(Date.now() + 30 * 60_000); assert.ok(!(await cermin.hariBaca(HARI, 500)).includes(K), "ditunda sebentar"); assert.ok((await cermin.hariBaca(HARI, 3, nanti)).includes(K), "lalu dibaca lagi"); await tolakKepala();
     gagalDokumen.clear(); isiAccurate.set("journal-voucher", isiAccurate.get("journal-voucher")!.filter((j) => j !== baru)); await cermin.bacaHari(creds, K);
     assert.deepEqual(await biaya(), [["EXP/1", 250]]);
+    // Salinan jurnal untuk Tutup Buku yang gagal tetap disebut, tanpa menahan labanya; tanggalnya dibaca lagi.
+    const kapan = async () => String((await q(`SELECT dibaca_pada FROM laba_hari WHERE tanggal = $1`, [K]))[0].dibaca_pada), semula = await kapan(); await q(`DELETE FROM jurnal_hari WHERE tanggal = $1`, [K]); await q(`ALTER TABLE jurnal_daftar RENAME TO jurnal_daftar_x`);
+    await assert.rejects(cermin.bacaHari(creds, K), /salinan jurnal belum tersimpan/); await q(`ALTER TABLE jurnal_daftar_x RENAME TO jurnal_daftar`); assert.notEqual(await kapan(), semula); assert.ok((await cermin.hariBaca(HARI, 500, nanti)).includes(K)); await cermin.bacaHari(creds, K); assert.equal((await q(`SELECT count(*)::int AS n FROM jurnal_hari WHERE tanggal = $1`, [K]))[0].n, 1);
 });
 
 /** Hari yang belum terbaca seluruhnya dihitung belum selesai, dan petugas anggaran tidak menerima angka penjualan maupun harga pokok. */

@@ -62,7 +62,8 @@ test("all existing modules appear exactly once across six groups", () => {
     // 57 sejak Kas dan Bank (Q109, Q304): posisi uang, arus kas, mutasi bank, dan modal kerja.
     // 59 sejak Dana Marketing (Q241) dan Profil Principal (Q248).
     // 60 sejak Manajemen (Q267): laba, perkiraan penjualan, anggaran, dan keputusan.
-    assert.equal(items.length, 60);
+    // 62 sejak Tutup Buku dan Pemeriksaan (Q552-Q633).
+    assert.equal(items.length, 62);
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "settings")?.items.find(item => item.href === "/data-principal")?.name, "Data Principal");
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "operations")?.items.find(item => item.href === "/supervisor-review")?.name, "Supervisor Review");
     assert.ok(items.some(item => item.href === "/pelunasan"));

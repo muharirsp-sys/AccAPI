@@ -106,6 +106,19 @@ Penilaian principal, kondisi yang perlu ditindak, dan bahan negosiasi tidak disi
 
 Kondisi divisi, sisa anggaran, dan penyebab perubahan untung tidak disimpan sebagai status: dihitung saat dibaca dari `lib/manajemen/aturan.ts`.
 
+### Tutup buku dan pemeriksaan
+
+| Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
+|---|---|---|---|---|
+| Masa (bulan, triwulan, tahun) | `tutup_buku_event.jenis` (yang terakhir) | terbuka → diajukan → ditutup; diajukan → terbuka (dikembalikan); ditutup → terbuka (dibuka kembali) | satu | `lib/buku/aturan.ts` `statusMasa`, `lib/buku/db.ts`. Statusnya tidak disimpan sebagai kolom. Mengesahkan pengajuan sendiri harus beralasan. |
+| Rancangan jurnal koreksi | `jurnal_rancang.status` | usulan → disetujui / ditolak / batal; disetujui → dibukukan / batal | satu | `lib/buku/db.ts` + CHECK (0083). Dibukukan hanya bila nomor jurnalnya ditemukan di Accurate dan isinya sama. |
+| Akun yang diizinkan untuk satu jenis jurnal | `akun_aturan.status` | usulan → berlaku / ditolak | satu | `lib/buku/db.ts` + CHECK (0083). |
+| Temuan | `temuan.status` | indikasi → terbukti / bukan; terbukti → dijelaskan; dijelaskan → perbaikan / terbukti; perbaikan → diuji; diuji → selesai / perbaikan | satu | `lib/periksa/aturan.ts` `LANGKAH`, `periksaLangkah`; `lib/periksa/db.ts` `langkahkan`. Penanggung jawab tidak bisa menjalankan langkah pemeriksa pada temuannya sendiri. |
+| Sampel dan pemeriksaan | `periksa.status` | rencana → berjalan → selesai / batal; rencana → batal | satu | `lib/periksa/db.ts` `mulaiPeriksa`, `akhiriPeriksa` + CHECK (0083). Selesai hanya bila semua butirnya sudah diisi. |
+| Risiko, kewajiban | `risiko.status`, `kewajiban.status` | aktif ⇄ selesai | satu | `lib/periksa/db.ts`. Kewajiban berulang tetap aktif dan pindah ke jatuh tempo berikutnya. |
+
+Hasil syarat tutup buku, keadaan kewajiban, dan tingkat risiko tidak disimpan: dihitung saat dibaca dari `lib/buku/syarat.ts` dan `lib/periksa/aturan.ts`.
+
 ### Kamus KPI
 
 | Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
