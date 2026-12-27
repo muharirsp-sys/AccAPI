@@ -18,7 +18,7 @@ export type Ringkas = Record<string, string>;
 export const ISIAN: Record<JenisDokumen, readonly (readonly [kunci: string, label: string])[]> = {
     kontrak: [["wajib", "Kewajiban kedua pihak"], ["perpanjang", "Cara memperpanjang"], ["khusus", "Ketentuan khusus"]], izin: [["lokasi", "Lokasi usaha"], ["instansi", "Instansi penerbit"], ["perpanjang", "Cara memperpanjang"]],
     kendaraan: [["surat", "Jenis surat, misalnya STNK atau KIR"], ["perpanjang", "Cara memperpanjang"]], asuransi: [["tanggung", "Yang ditanggung"], ["klaim", "Cara mengajukan klaim"]],
-    langganan: [["pengguna", "Jumlah pengguna"], ["admin", "Yang memegang akun utamanya"], ["berhenti", "Cara berhenti berlangganan"]], masuk: [["isi", "Ringkasan isi"]], keluar: [["isi", "Ringkasan isi"]], kebijakan: [["isi", "Ringkasan isi"], ["untuk", "Berlaku untuk siapa"]], lain: [["isi", "Ringkasan isi"]],
+    langganan: [["pengguna", "Jumlah pengguna"], ["admin", "Yang memegang akun utamanya"], ["berhenti", "Cara berhenti berlangganan"]], masuk: [["lewat", "Diterima lewat"], ["isi", "Ringkasan isi"]], keluar: [["isi", "Ringkasan isi"]], kebijakan: [["isi", "Ringkasan isi"], ["untuk", "Berlaku untuk siapa"]], lain: [["isi", "Ringkasan isi"]],
 };
 export const uraiRingkas = (jenis: JenisDokumen, v: unknown): Ringkas => Object.fromEntries(ISIAN[jenis].flatMap(([k]) => { const t = (v as Record<string, unknown> | null)?.[k], s = typeof t === "string" ? t.replace(/\s+/g, " ").trim().slice(0, 600) : ""; return s ? [[k, s]] : []; }));
 

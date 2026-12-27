@@ -110,6 +110,7 @@ CREATE TABLE IF NOT EXISTS dokumen (
     tanggal     date NOT NULL,
     mulai       date,
     sampai      date,
+    tanpa_batas boolean NOT NULL DEFAULT false,
     bagian      text NOT NULL DEFAULT '',
     pic_id      uuid,
     rahasia     boolean NOT NULL DEFAULT false,
@@ -119,7 +120,6 @@ CREATE TABLE IF NOT EXISTS dokumen (
     ket         text NOT NULL DEFAULT '',
     pemasok_id  uuid REFERENCES pemasok(id),
     aset_id     uuid REFERENCES umum_aset(id),
-    principal   text NOT NULL DEFAULT '',
     simpan_di   text NOT NULL DEFAULT '',
     pinjam_id   uuid,
     pinjam_pada timestamptz,
@@ -135,7 +135,7 @@ CREATE TABLE IF NOT EXISTS dokumen (
     putus_id    text,
     putus_nama  text,
     putus_pada  timestamptz,
-    CONSTRAINT dokumen_isi CHECK (nomor ~ '^DK-[0-9]{4}-[0-9]{3,}$' AND versi > 0 AND btrim(judul) <> '' AND jenis IN ('kontrak', 'izin', 'kendaraan', 'asuransi', 'langganan', 'masuk', 'keluar', 'kebijakan', 'lain') AND (sampai IS NULL OR mulai IS NULL OR sampai >= mulai) AND (nilai IS NULL OR nilai >= 0)
+    CONSTRAINT dokumen_isi CHECK (nomor ~ '^DK-[0-9]{4}-[0-9]{3,}$' AND versi > 0 AND btrim(judul) <> '' AND jenis IN ('kontrak', 'izin', 'kendaraan', 'asuransi', 'langganan', 'masuk', 'keluar', 'kebijakan', 'lain') AND (sampai IS NULL OR mulai IS NULL OR sampai >= mulai) AND NOT (tanpa_batas AND sampai IS NOT NULL) AND (nilai IS NULL OR nilai >= 0)
         AND status IN ('diterima', 'berlaku', 'diganti', 'berakhir', 'ditolak', 'batal') AND (status NOT IN ('ditolak', 'batal', 'berakhir') OR btrim(status_ket) <> '') AND (pinjam_id IS NULL) = (pinjam_pada IS NULL) AND jsonb_typeof(ringkas) = 'object')
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_dokumen_versi ON dokumen (rangkai, versi);

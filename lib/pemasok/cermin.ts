@@ -17,8 +17,8 @@ export const MODUL_PEMASOK = "pemasok";
 export const OLEH_ACCURATE = { id: "accurate", nama: "Accurate" };
 const isi = (o: unknown, k: string) => { const v = (o as Obj | null)?.[k]; return v === null || v === undefined || typeof v === "object" ? "" : String(v).replace(/\s+/g, " ").trim(); };
 export async function kodeBaru(tx: Pick<Tx, "execute">): Promise<string> {
-    const [{ n }] = await baris<{ n: string }>(sql`SELECT lpad((coalesce(max(substr(kode, 4)::int), 0) + 1)::text, 4, '0') AS n FROM pemasok`, tx);
-    return `PM-${n}`;
+    const [{ n }] = await baris<{ n: number }>(sql`SELECT coalesce(max(substr(kode, 4)::int), 0) + 1 AS n FROM pemasok`, tx);
+    return `PM-${String(n).padStart(4, "0")}`;
 }
 export function uraiPemasok(d: Obj) {
     const bank = (Array.isArray(d.detailBank) ? d.detailBank as Obj[] : []).filter((b) => b.suspended !== true).map((b): BankAccurate => ({ bank: isi(b, "bankName"), nomor: isi(b, "bankAccount").replace(/\D/g, ""), atasNama: isi(b, "bankAccountName") })).filter((b) => b.nomor), hari = Number(isi(d.term, "netDays") || NaN);
