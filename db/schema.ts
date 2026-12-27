@@ -10,6 +10,9 @@ import { pgTable, text, integer, bigint, bigserial, smallint, numeric, date, dou
 import type { ChangeKind, ChangeSource, LineSnapshot } from "../lib/sales-invoice-change";
 import type { Ikatan, JamHari, JenisAjuan, JenisBerkas, JenisJanggal, JenisRangkaian, JenisSurat, JenisTugas, KategoriAduan, Pribadi, StatusAduan, StatusAjuan } from "../lib/hr/aturan";
 import type { Aturan, Baris, Cara, CaraBagi, Golongan, Kurang, Lingkup, Masalah, StatusGaji } from "../lib/gaji/aturan";
+import type { ButirNilai, JenisMasa, StatusNilai, Ukuran } from "../lib/kinerja/aturan";
+import type { Soal, StatusMateri } from "../lib/pelatihan/aturan";
+import type { NilaiUkuran, Putusan, StatusButuh, StatusKandidat, Tahap, Uraian } from "../lib/rekrutmen/aturan";
 // Tipe status (hanya tipe — tidak mengubah DDL): literal status yang salah ketik gagal di tsc.
 import type { OutboxState } from "../lib/accurate-invoice-write";
 import type { HasilGanti, Hubungan, StatusGanti, StatusSementara, StatusUsulan } from "../lib/pusat-barang/aturan";
@@ -4226,6 +4229,10 @@ export const superAiPanduan = pgTable("super_ai_panduan", {
     berlakuSampai: date("berlaku_sampai"),
     /** Penulis memastikan isinya tanpa nama, dokumen asli, dan nominal; tanpa ini SOP hanya ditampilkan, tidak pernah dikirim ke penyedia AI. */
     bolehAi: boolean("boleh_ai").notNull().default(false),
+    /** Q423: pemilik proses, pengecualian yang dibolehkan, dan dokumen pendukungnya. */
+    pemilik: text("pemilik").notNull().default(""),
+    pengecualian: text("pengecualian").notNull().default(""),
+    dokumen: text("dokumen").notNull().default(""),
     status: text("status").$type<"draf" | "terbit" | "dicabut">().notNull().default("draf"),
     dibuatNama: text("dibuat_nama").notNull(),
     dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull().defaultNow(),
@@ -4867,3 +4874,50 @@ export const hrInsentifHak = hrSkema.table("insentif_hak", {
     id: uuid("id").primaryKey(), salesCode: text("sales_code").notNull(), salesName: text("sales_name").notNull(), principle: text("principle").notNull(), branch: text("branch").notNull(), tahun: integer("tahun").notNull(), bulan: integer("bulan").notNull(), karyawanId: uuid("karyawan_id").notNull().references(() => hrKaryawan.id), periodeId: uuid("periode_id").notNull().references(() => hrGajiPeriode.id),
     bruto: rupiahKolom("bruto").notNull(), pph: rupiahKolom("pph").notNull(), cara: text("cara").$type<CaraBagi>().notNull(), alasan: text("alasan").notNull().default(""), status: text("status").$type<"gaji" | "dibayar" | "lepas">().notNull().default("gaji"), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(), lepasAlasan: text("lepas_alasan").notNull().default(""),
 }, (t) => [uniqueIndex("uq_hr_insentif_hak").on(t.salesCode, t.principle, t.tahun, t.bulan, t.karyawanId).where(sql`${t.status} <> 'lepas'`), index("idx_hr_insentif_hak_periode").on(t.periodeId, t.karyawanId)]);
+
+// 0086: Kinerja, rekrutmen, dan pelatihan (Q385-Q394, Q406-Q413, Q415-Q431, Q435, Q436, Q440, Q441).
+/** Ukuran, bobot, dan target satu jabatan sejak bulan `mulai`; perubahan membuat susunan baru (Q385, Q390). */
+export const hrKinerjaSusunan = hrSkema.table("kinerja_susunan", { id: uuid("id").primaryKey(), urut: bigserial("urut", { mode: "number" }).notNull(), jabatanId: uuid("jabatan_id").notNull().references(() => hrJabatan.id), mulai: date("mulai").notNull(), butir: jsonb("butir").$type<Ukuran[]>().notNull(), ...usulan() },
+    (t) => [uniqueIndex("uq_hr_kinerja_susunan_usul").on(t.jabatanId).where(sql`${t.status} = 'usul'`), index("idx_hr_kinerja_susunan").on(t.jabatanId, t.mulai)]);
+/** Penilaian satu orang untuk satu masa. Sejak dikirim, angkanya hanya berubah lewat jawaban keberatan (Q393). `bulanan` = nilai tiap bulan pembentuk kuartal atau tahun. */
+export const hrKinerjaNilai = hrSkema.table("kinerja_nilai", {
+    id: uuid("id").primaryKey(), karyawanId: uuid("karyawan_id").notNull().references(() => hrKaryawan.id), jenis: text("jenis").$type<JenisMasa>().notNull(), masa: text("masa").notNull(), jabatanId: uuid("jabatan_id").references(() => hrJabatan.id), jabatan: text("jabatan").notNull().default(""), susunanId: uuid("susunan_id").references(() => hrKinerjaSusunan.id), penilaiId: uuid("penilai_id").references(() => hrKaryawan.id),
+    butir: jsonb("butir").$type<ButirNilai[]>().notNull(), bulanan: jsonb("bulanan").$type<{ masa: string; nilai: number | null; terhitung: number }[]>().notNull().default([]), nilai: numeric("nilai", { precision: 6, scale: 1, mode: "number" }), terhitung: smallint("terhitung").notNull().default(0),
+    hasil: text("hasil").notNull().default(""), hambatan: text("hambatan").notNull().default(""), dukungan: text("dukungan").notNull().default(""), status: text("status").$type<StatusNilai>().notNull().default("draf"), tanggapan: text("tanggapan").notNull().default(""), ditanggapiPada: waktu("ditanggapi_pada"), alasan: text("alasan").notNull().default(""),
+    olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(), dikirimNama: text("dikirim_nama"), dikirimPada: waktu("dikirim_pada"), selesaiNama: text("selesai_nama"), selesaiPada: waktu("selesai_pada"), diubahPada: waktu("diubah_pada").notNull(),
+}, (t) => [uniqueIndex("uq_hr_kinerja_nilai").on(t.karyawanId, t.masa).where(sql`${t.status} <> 'batal'`), index("idx_hr_kinerja_nilai").on(t.masa, t.status)]);
+/** Keberatan atas satu ukuran. `lama` dan `baru` terisi bila angkanya dibetulkan. */
+export const hrKinerjaKeberatan = hrSkema.table("kinerja_keberatan", {
+    id: uuid("id").primaryKey(), nilaiId: uuid("nilai_id").notNull().references(() => hrKinerjaNilai.id), butir: text("butir").notNull(), nama: text("nama").notNull(), isi: text("isi").notNull(), pada: waktu("pada").notNull(),
+    jawab: text("jawab"), lama: numeric("lama", { precision: 18, scale: 2, mode: "number" }), baru: numeric("baru", { precision: 18, scale: 2, mode: "number" }), jawabId: text("jawab_id"), jawabNama: text("jawab_nama"), jawabPada: waktu("jawab_pada"),
+}, (t) => [uniqueIndex("uq_hr_kinerja_keberatan").on(t.nilaiId, t.butir).where(sql`${t.jawab} IS NULL`), index("idx_hr_kinerja_keberatan").on(t.nilaiId)]);
+/** Yang terakhir disahkan yang berlaku; satu susunan pertanyaan untuk semua kandidat jabatan itu (Q408, Q412). */
+export const hrUraianJabatan = hrSkema.table("uraian_jabatan", { id: uuid("id").primaryKey(), urut: bigserial("urut", { mode: "number" }).notNull(), jabatanId: uuid("jabatan_id").notNull().references(() => hrJabatan.id), isi: jsonb("isi").$type<Uraian>().notNull(), ...usulan() },
+    (t) => [uniqueIndex("uq_hr_uraian_jabatan_usul").on(t.jabatanId).where(sql`${t.status} = 'usul'`), index("idx_hr_uraian_jabatan").on(t.jabatanId, t.urut)]);
+/** Permintaan karyawan dari kepala bagian (Q407). `anggaran` = gaji per bulan yang disiapkan untuk satu orang. `uraianId` dikunci saat kandidat pertama masuk, supaya semuanya dinilai dengan ukuran yang sama (Q412). */
+export const hrButuh = hrSkema.table("butuh", {
+    id: uuid("id").primaryKey(), nomor: text("nomor").notNull().unique(), jabatanId: uuid("jabatan_id").notNull().references(() => hrJabatan.id), jumlah: smallint("jumlah").notNull(), alasan: text("alasan").notNull(), kemampuan: text("kemampuan").notNull(), sebelum: date("sebelum").notNull(), mendesak: boolean("mendesak").notNull().default(false), anggaran: rupiahKolom("anggaran"), uraianId: uuid("uraian_id").references(() => hrUraianJabatan.id),
+    status: text("status").$type<StatusButuh>().notNull().default("diajukan"), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(), putusId: text("putus_id"), putusNama: text("putus_nama"), putusPada: waktu("putus_pada"), putusAlasan: text("putus_alasan").notNull().default(""), ditutupPada: waktu("ditutup_pada"),
+}, (t) => [index("idx_hr_butuh").on(t.status, t.sebelum)]);
+/** Data pribadi pelamar: hanya HRD, yang menyetujui, dan kepala bagian yang meminta. Lamarannya tidak dikirim ke layanan mana pun (Q410). */
+export const hrKandidat = hrSkema.table("kandidat", {
+    id: uuid("id").primaryKey(), butuhId: uuid("butuh_id").notNull().references(() => hrButuh.id), nama: text("nama").notNull(), noHp: text("no_hp").notNull().default(""), email: text("email").notNull().default(""), asal: text("asal").notNull(), melamar: date("melamar").notNull(), biaya: rupiahKolom("biaya").notNull().default(0), berkasId: uuid("berkas_id").references(() => hrBerkasIsi.id),
+    tahap: text("tahap").$type<Tahap>().notNull().default("lamaran"), status: text("status").$type<StatusKandidat>().notNull().default("berjalan"), alasan: text("alasan").notNull().default(""), karyawanId: uuid("karyawan_id").references(() => hrKaryawan.id), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(), diubahPada: waktu("diubah_pada").notNull(),
+}, (t) => [index("idx_hr_kandidat").on(t.butuhId, t.status)]);
+export const hrKandidatTahap = hrSkema.table("kandidat_tahap", { id: uuid("id").primaryKey(), kandidatId: uuid("kandidat_id").notNull().references(() => hrKandidat.id), tahap: text("tahap").$type<Tahap>().notNull(), putusan: text("putusan").$type<Putusan>().notNull(), nilai: jsonb("nilai").$type<NilaiUkuran[]>().notNull().default([]), catatan: text("catatan").notNull().default(""), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull() }, (t) => [index("idx_hr_kandidat_tahap").on(t.kandidatId, t.pada)]);
+/** Materi per versi (Q415, Q428). `soal` memuat kunci jawabannya, jadi tidak pernah dikirim utuh ke yang belajar. `akses` = izin aplikasi yang mensyaratkan materi ini (Q419). `ulangi` = yang sudah lulus versi lama harus belajar lagi. */
+export const hrMateri = hrSkema.table("materi", {
+    id: uuid("id").primaryKey(), kode: text("kode").notNull(), versi: integer("versi").notNull(), judul: text("judul").notNull(), isi: text("isi").notNull().default(""), tautan: text("tautan").notNull().default(""), berkasId: uuid("berkas_id").references(() => hrBerkasIsi.id), sopKode: text("sop_kode").notNull().default(""), sopVersi: integer("sop_versi"),
+    jabatan: jsonb("jabatan").$type<string[]>().notNull().default([]), wajib: boolean("wajib").notNull().default(false), akses: jsonb("akses").$type<string[]>().notNull().default([]), soal: jsonb("soal").$type<Soal[]>().notNull().default([]), lulus: smallint("lulus").notNull().default(80), ulangBulan: smallint("ulang_bulan"), perubahan: text("perubahan").notNull().default(""), ulangi: boolean("ulangi").notNull().default(true), batasHari: smallint("batas_hari").notNull().default(14),
+    status: text("status").$type<StatusMateri>().notNull().default("draf"), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(), putusId: text("putus_id"), putusNama: text("putus_nama"), putusPada: waktu("putus_pada"), putusAlasan: text("putus_alasan").notNull().default(""),
+}, (t) => [unique("materi_kode_versi_key").on(t.kode, t.versi), uniqueIndex("uq_hr_materi_draf").on(t.kode).where(sql`${t.status} = 'draf'`), uniqueIndex("uq_hr_materi_terbit").on(t.kode).where(sql`${t.status} = 'terbit'`)]);
+export const hrBelajar = hrSkema.table("belajar", { id: uuid("id").primaryKey(), materiId: uuid("materi_id").notNull().references(() => hrMateri.id), karyawanId: uuid("karyawan_id").notNull().references(() => hrKaryawan.id), jawaban: jsonb("jawaban").$type<{ id: string; pilih: number; benar: boolean }[]>().notNull().default([]), nilai: smallint("nilai").notNull(), lulus: boolean("lulus").notNull(), pada: waktu("pada").notNull() }, (t) => [index("idx_hr_belajar").on(t.karyawanId, t.materiId, t.pada)]);
+/** `penting` = pekerjaan yang harus ada penggantinya (Q422). `perlu` = tingkat yang dibutuhkan per jabatan. */
+export const hrKemampuan = hrSkema.table("kemampuan", { id: uuid("id").primaryKey(), nama: text("nama").notNull(), bagianId: uuid("bagian_id").notNull().references(() => hrBagian.id), penting: boolean("penting").notNull().default(false), perlu: jsonb("perlu").$type<Record<string, number>>().notNull().default({}), aktif: boolean("aktif").notNull().default(true), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull() }, (t) => [uniqueIndex("uq_hr_kemampuan_nama").on(t.bagianId, sql`upper(${t.nama})`).where(sql`${t.aktif}`)]);
+/** Baris terakhir yang berlaku; `tingkat` 0 = dicabut. */
+export const hrKemampuanOrang = hrSkema.table("kemampuan_orang", { id: uuid("id").primaryKey(), urut: bigserial("urut", { mode: "number" }).notNull(), kemampuanId: uuid("kemampuan_id").notNull().references(() => hrKemampuan.id), karyawanId: uuid("karyawan_id").notNull().references(() => hrKaryawan.id), tingkat: smallint("tingkat").notNull(), mentor: boolean("mentor").notNull().default(false), bukti: text("bukti").notNull(), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull() }, (t) => [index("idx_hr_kemampuan_orang").on(t.karyawanId, t.kemampuanId, t.urut)]);
+/** Rencana pengembangan (Q435): satu kemampuan yang dituju, langkahnya, dan siapa yang membimbing. */
+export const hrRencana = hrSkema.table("rencana", {
+    id: uuid("id").primaryKey(), karyawanId: uuid("karyawan_id").notNull().references(() => hrKaryawan.id), kemampuanId: uuid("kemampuan_id").notNull().references(() => hrKemampuan.id), tingkat: smallint("tingkat").notNull(), langkah: text("langkah").notNull(), materiKode: text("materi_kode").notNull().default(""), mentorId: uuid("mentor_id").references(() => hrKaryawan.id), batas: date("batas").notNull(),
+    status: text("status").$type<"berjalan" | "selesai" | "batal">().notNull().default("berjalan"), hasil: text("hasil").notNull().default(""), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(), ditutupNama: text("ditutup_nama"), ditutupPada: waktu("ditutup_pada"),
+}, (t) => [uniqueIndex("uq_hr_rencana").on(t.karyawanId, t.kemampuanId).where(sql`${t.status} = 'berjalan'`)]);

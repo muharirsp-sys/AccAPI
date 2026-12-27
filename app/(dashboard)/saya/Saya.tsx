@@ -1,6 +1,6 @@
 /*
- * Tujuan: Halaman Saya (owner Q356, Q360, Q432, Q433, Q438): absen lebih dulu, lalu satu bagian pada satu waktu. Bagian yang tidak ada isinya tidak ditawarkan.
- * Caller: ./page.tsx. Dependensi: GET|POST /api/saya, ./Absen, ./Aduan, ./Penghasilan, ../karyawan/Pengajuan, form-kontrol/luring (siapkanLuring). Main Functions: Saya (default). Side Effects: HTTP, alamat halaman, halaman disimpan di ponsel supaya absen bisa dibuka tanpa sinyal (datanya tidak ikut disimpan).
+ * Tujuan: Halaman Saya (owner Q356, Q360, Q391, Q393, Q418, Q432, Q433, Q438): absen lebih dulu, lalu satu bagian pada satu waktu. Bagian yang tidak ada isinya tidak ditawarkan.
+ * Caller: ./page.tsx. Dependensi: GET|POST /api/saya, ./Absen, ./Aduan, ./Belajar, ./Kinerja, ./Penghasilan, ../karyawan/Pengajuan, form-kontrol/luring (siapkanLuring). Main Functions: Saya (default). Side Effects: HTTP, alamat halaman, halaman disimpan di ponsel supaya absen bisa dibuka tanpa sinyal (datanya tidak ikut disimpan).
  */
 "use client";
 
@@ -20,11 +20,13 @@ import type { isiSaya } from "@/lib/hr/saya";
 import { hariIniWita, tanggalWita } from "@/lib/tampil";
 import Absen from "./Absen";
 import Aduan from "./Aduan";
+import Belajar from "./Belajar";
+import Kinerja, { TimKinerja } from "./Kinerja";
 import Penghasilan from "./Penghasilan";
 
 type Semua = Awaited<ReturnType<typeof isiSaya>> & { hariIni: string; terimaAduan: boolean };
 export type IsiSaya = Extract<Semua, { saldo: unknown }>;
-const BAGIAN = { hadir: "Kehadiran", ajuan: "Pengajuan", tim: "Tim saya", tugas: "Pekerjaan untuk saya", penghasilan: "Penghasilan", data: "Data dan dokumen", aduan: "Pengaduan" } as const;
+const BAGIAN = { hadir: "Kehadiran", ajuan: "Pengajuan", tim: "Tim saya", tugas: "Pekerjaan untuk saya", kinerja: "Penilaian", belajar: "Belajar", penghasilan: "Penghasilan", data: "Data dan dokumen", aduan: "Pengaduan" } as const;
 type Bagian = keyof typeof BAGIAN;
 const kirim = kirimHr("/api/saya");
 
@@ -33,7 +35,7 @@ export default function Saya({ akun, terimaAduan, awal }: { akun: string; terima
     const [hariPonsel, setHariPonsel] = useState(hariIniWita), [load, ulang] = useLoad(useCallback(() => baca("/api/saya", (j) => ({ ...j, dimuat: hariPonsel }) as unknown as Semua & { dimuat: string }, "Data Anda gagal dimuat."), [hariPonsel]), { pertahankan: true }), d = load.data, s = d?.karyawan ? d as IsiSaya : null, hariIni = d?.dimuat === hariPonsel ? d.hariIni : hariPonsel;
     // Sinyal yang macet tidak menjawab sama sekali: sesudah 5 detik absen ditawarkan tanpa menunggu datanya.
     const [lama, setLama] = useState(false); useEffect(() => { const t = setTimeout(() => setLama(true), 5_000); return () => clearTimeout(t); }, []);
-    const [pilih, setPilih] = useState(awal === "insentif" ? "penghasilan" : awal), [teks, setTeks] = useState(""), [ajuan, setAjuan] = useState<JenisAjuan | "" | null>(null), [lanjut, setLanjut] = useState<(() => void) | null>(null);
+    const [pilih, setPilih] = useState(awal === "insentif" ? "penghasilan" : awal), [teks, setTeks] = useState(""), [ajuan, setAjuan] = useState<JenisAjuan | "" | null>(null), [lanjut, setLanjut] = useState<(() => void) | null>(null), [materi, setMateri] = useState("");
     const terisi = useRef(false), jaga = useMemo<Jaga>(() => ({ isian: (x) => { terisi.current = x; }, tanya: (f) => { if (terisi.current) setLanjut(() => f); else f(); } }), []);
     useEffect(() => { siapkanLuring(["/saya"]); }, []);
     useEffect(() => {
@@ -41,9 +43,9 @@ export default function Saya({ akun, terimaAduan, awal }: { akun: string; terima
         window.addEventListener("focus", cek); document.addEventListener("visibilitychange", cek);
         return () => { clearInterval(t); window.removeEventListener("focus", cek); document.removeEventListener("visibilitychange", cek); };
     }, []);
-    const isi: Partial<Record<Bagian, number>> = { ...(s ? { hadir: 0, ajuan: 0, ...(s.tim.length || s.menunggu.length ? { tim: s.menunggu.length } : {}) } : {}), ...(d?.pekerjaan.length ? { tugas: d.pekerjaan.reduce((n, r) => n + r.butir.filter((b) => !b.hasil).length, 0) } : {}), ...(s ? { penghasilan: 0, data: 0, aduan: 0 } : terimaAduan ? { aduan: 0 } : {}) };
+    const isi: Partial<Record<Bagian, number>> = { ...(s ? { hadir: 0, ajuan: 0, ...(s.tim.length || s.menunggu.length || s.tunggu.nilaiTim ? { tim: s.menunggu.length + s.tunggu.nilaiTim } : {}) } : {}), ...(d?.pekerjaan.length ? { tugas: d.pekerjaan.reduce((n, r) => n + r.butir.filter((b) => !b.hasil).length, 0) } : {}), ...(s ? { kinerja: s.tunggu.nilai, belajar: s.tunggu.materi, penghasilan: 0, data: 0, aduan: 0 } : terimaAduan ? { aduan: 0 } : {}) };
     const daftar = (Object.keys(BAGIAN) as Bagian[]).filter((b) => b in isi), kini = daftar.includes(pilih as Bagian) ? pilih as Bagian : daftar[0], nama = (b: Bagian) => `${BAGIAN[b]}${isi[b] ? ` (${isi[b]})` : ""}`;
-    const pindah = (b: string) => jaga.tanya(() => { setPilih(b); setTeks(""); window.history.replaceState(null, "", `/saya?bagian=${b}`); }), selesai = (x: string) => { setAjuan(null); setTeks(x); ulang(); };
+    const pindah = (b: string, materiId = "") => jaga.tanya(() => { setPilih(b); setMateri(materiId); setTeks(""); window.history.replaceState(null, "", `/saya?bagian=${b}`); }), selesai = (x: string) => { setAjuan(null); setTeks(x); ulang(); };
     return (
         <div className="fi-page" style={{ maxWidth: 960 }}>
             <header className="fi-page-head"><div className="fi-page-bar"><h1>Halaman Saya</h1></div>{s && <p>{[s.karyawan!.nama, s.karyawan!.jabatan].filter(Boolean).join(", ")}</p>}</header>
@@ -60,6 +62,8 @@ export default function Saya({ akun, terimaAduan, awal }: { akun: string; terima
             {s && kini === "ajuan" && <Ajuan d={s} jaga={jaga} onBuat={() => setAjuan("")} onSelesai={selesai} />}
             {s && kini === "tim" && <Tim d={s} jaga={jaga} onSelesai={selesai} />}
             {d && kini === "tugas" && <Pekerjaan rows={d.pekerjaan} hariIni={d.hariIni} jaga={jaga} onSelesai={selesai} />}
+            {s && kini === "kinerja" && <Kinerja jaga={jaga} kirim={kirim} onSelesai={selesai} onBelajar={(id) => pindah("belajar", id)} />}
+            {s && kini === "belajar" && <Belajar awal={materi} jaga={jaga} kirim={kirim} onSelesai={selesai} />}
             {s && kini === "data" && <Data d={s} onAjukan={setAjuan} />}
             {s && kini === "penghasilan" && <Penghasilan lama={s.insentif} jaga={jaga} kirim={kirim} onSelesai={setTeks} />}
             {d && kini === "aduan" && <Aduan milik={s?.aduan} penerima={s?.penerima ?? []} terima={terimaAduan} jaga={jaga} kirim={kirim} onSelesai={selesai} />}
@@ -89,9 +93,13 @@ function Ajuan({ d, jaga, onBuat, onSelesai }: { d: IsiSaya; jaga: Jaga; onBuat:
         </div>
     );
 }
+const TIM = [["hadir", "Pengajuan dan kehadiran"], ["nilai", "Penilaian"], ["kemampuan", "Kemampuan"]] as const;
 function Tim({ d, jaga, onSelesai }: { d: IsiSaya; jaga: Jaga; onSelesai: (t: string) => void }) {
+    const [lihat, setLihat] = useState<(typeof TIM)[number][0]>("hadir"), pilih = <div className="fi-segs" role="group" aria-label="Tentang tim" style={{ justifySelf: "start" }}>{TIM.map(([k, n]) => <button key={k} type="button" aria-pressed={lihat === k} onClick={() => jaga.tanya(() => setLihat(k))}>{n}{k === "nilai" && d.tunggu.nilaiTim ? ` (${d.tunggu.nilaiTim})` : ""}</button>)}</div>;
+    if (lihat !== "hadir") return <div className="grid gap-4">{pilih}<TimKinerja key={lihat} lihat={lihat} jaga={jaga} onSelesai={onSelesai} /></div>;
     return (
         <div className="grid gap-4">
+            {pilih}
             <Section title="Menunggu keputusan Anda" subtitle={d.menunggu.length ? `${d.menunggu.length} pengajuan` : undefined}>{!d.menunggu.length ? <EmptyState title="Tidak ada pengajuan yang menunggu" message="Pengajuan anggota tim yang perlu Anda putuskan tampil di sini." /> : <DaftarAjuan rows={d.menunggu} pihak={() => ({ pemohon: false, atasan: true, hrd: false })} dampak={d.dampak} hariIni={d.hariIni} jaga={jaga} kirim={kirim} onSelesai={onSelesai} />}</Section>
             <Section title="Tim hari ini" subtitle={tanggalWita(d.hariIni)}>{!d.tim.length ? <EmptyState title="Belum ada anggota tim" message="HRD mengaturnya di susunan karyawan." /> : <ul style={POLOS}>{d.tim.map((t) => <Baris key={t.id} judul={t.nama} ket={[t.jabatan, jamHadir(t)].filter(Boolean).join(". ")} lencana={<LencanaHari h={t} />} />)}</ul>}</Section>
         </div>

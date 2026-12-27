@@ -5,16 +5,16 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import pg from "pg";
+import { buangPeran, buatPeran, migrasiUji } from "./uji-peran.ts";
 import * as XLSX from "xlsx";
 import { hariKerja } from "../kalender-kerja.ts";
 import { geser } from "./aturan.ts";
 import type { Karyawan } from "./dasar.ts";
 
 const PG_URL = process.env.AM040_DATABASE_URL ?? "", skip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
-const acak = randomUUID().slice(0, 8), skema = `uji_hrd_${acak}`, HR = `uji_hr_${acak}`;
-const TABEL = ["user", "session", "user_group", "group_permission", "branch", "kontrol_audit_log", "permission_audit_log", "app_setting", "accurate_employee", "sales_profile", "sales_invoice", "incentive_payments", "ao_control_daily", "jks_master", "customer", "kasus", "kalender_kerja", "kirim_perjalanan"];
+const acak = randomUUID().slice(0, 8), skema = `uji_hrd_${acak}`, HR = `uji_hr_${acak}`, PERAN = `uji_peran_${acak}`;
+const TABEL = ["user", "session", "user_group", "group_permission", "branch", "kontrol_audit_log", "permission_audit_log", "app_setting", "accurate_employee", "sales_profile", "sales_invoice", "incentive_payments", "ao_control_daily", "jks_master", "customer", "kasus", "kalender_kerja", "kirim_perjalanan", "super_ai_panduan"];
 // Kode aplikasi menyebut skema `hr` apa adanya; di sini namanya diarahkan ke skema sekali pakai.
 const arah = (t: string) => t.replace(/"hr"\./g, `"${HR}".`).replace(/\bhr\./g, `${HR}.`).replace(/\bSCHEMA (IF NOT EXISTS )?hr\b/g, `SCHEMA $1${HR}`), asli = pg.Client.prototype.query as (...a: unknown[]) => unknown;
 pg.Client.prototype.query = function (this: pg.Client, q: unknown, ...sisa: unknown[]) { return asli.call(this, typeof q === "string" ? arah(q) : q && typeof (q as { text?: unknown }).text === "string" ? Object.assign(q, { text: arah((q as { text: string }).text) }) : q, ...sisa); } as typeof pg.Client.prototype.query;
@@ -49,8 +49,9 @@ before(async () => {
         for (const { k } of (await admin.query(`SELECT column_name k FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND is_nullable = 'NO' AND column_default IS NULL`, [skema, t])).rows) await admin.query(`ALTER TABLE ${skema}."${t}" ALTER COLUMN "${k}" DROP NOT NULL`).catch(() => {});
     }
     const w = new URL(PG_URL); w.searchParams.set("options", `-c search_path=${skema}`);
+    await buatPeran(admin, skema, PERAN); const wa = new URL(PG_URL); wa.searchParams.set("options", `-c search_path=${skema} -c role=${PERAN}`); // rute berjalan dengan hak aplikasi
     pool = new pg.Pool({ connectionString: w.toString(), max: 3 });
-    for (const f of ["0084_karyawan", "0084_karyawan", "0085_gaji"]) await pool.query(await readFile(new URL(`../../db/migrations/${f}.sql`, import.meta.url), "utf8")); // 0084 dua kali: bisa diulang. 0085: Halaman Saya membaca bagian insentifnya
+    for (const f of ["0084_karyawan", "0084_karyawan", "0085_gaji", "0086_kinerja_rekrutmen_pelatihan"]) await pool.query(await migrasiUji(f, PERAN)); // 0084 dua kali: bisa diulang. 0085 dan 0086: Halaman Saya membaca insentif, penilaian, dan materi belajarnya
     await q(`INSERT INTO branch (id, name, default_branch, suspended) VALUES (1, 'Divisi A', false, false), (2, 'Divisi B', false, false)`);
     for (const [u, ...izin] of [["hrd", "karyawan.kelola", "karyawan.atur"], ["hrdpribadi", "karyawan.kelola", "karyawan.pribadi"], ["lihat", "karyawan.lihat"], ["absensi", "karyawan.hadir"], ["absensi2", "karyawan.hadir"], ["terima", "karyawan.aduan"], ["terima2", "karyawan.aduan"], ["spv"], ["sales"], ["luar", "order.view"]]) {
         await q(`INSERT INTO "user" (id, name, email, role, "createdAt") VALUES ($1, upper($1), $1 || '@uji.invalid', 'staff', now())`, [u]); await q(`INSERT INTO user_group (user_id, group_id) VALUES ($1, $1)`, [u]);
@@ -58,14 +59,14 @@ before(async () => {
     }
     await q(`INSERT INTO accurate_employee (id, number, name, suspended, branch_id) VALUES (1, 'S-01', 'SARI CONTOH_ S-01', false, 1), (2, 'S-02', 'SARI CONTOH_ S-02', false, 2), (3, 'S-03', 'BUDI UJI', true, 1), (4, 'OFF-1', 'OFFICE_ OFF-1', false, 1), (5, 'K-09', 'SUPRI CONTOH', false, 1)`);
     await q(`INSERT INTO sales_profile (id, user_id, sales_code) VALUES ('p1', 'sales', 'S-01'), ('p2', 'spv', 'K-09')`);
-    Object.assign(process.env, { DATABASE_URL: w.toString(), NODE_ENV: "development" });
+    Object.assign(process.env, { DATABASE_URL: wa.toString(), NODE_ENV: "development" });
     (globalThis as Record<string, unknown>).AsyncLocalStorage ??= AsyncLocalStorage;
     const { auth } = await import("../auth.ts");
     Object.defineProperty(auth.api, "getSession", { configurable: true, value: async () => (sesi ? { user: { ...sesi, role: "staff", email: `${sesi.id}@uji.invalid` }, session: { id: "s" } } : null) });
     globalThis.fetch = (async (u: string | URL) => { throw new Error(`uji tidak boleh keluar: ${String(u)}`); }) as typeof fetch;
     [hrd, saya, berkas, surat, rekap, absen, hitung] = [await import("../../app/api/karyawan/route.ts"), await import("../../app/api/saya/route.ts"), await import("../../app/api/karyawan/berkas/[id]/route.ts"), await import("../../app/api/karyawan/surat/[id]/route.ts"), await import("../../app/api/karyawan/rekap/route.ts"), await import("./absen.ts"), await import("./hitung.ts")];
 });
-after(async () => { if (!PG_URL) return; await (await import("../db.ts")).pool?.end?.(); await pool.end(); await admin.query(`DROP SCHEMA ${skema} CASCADE`); await admin.query(`DROP SCHEMA IF EXISTS ${HR} CASCADE`); await admin.end(); });
+after(async () => { if (!PG_URL) return; await (await import("../db.ts")).pool?.end?.(); await pool.end(); await admin.query(`DROP SCHEMA ${skema} CASCADE`); await admin.query(`DROP SCHEMA IF EXISTS ${HR} CASCADE`); await buangPeran(admin, PERAN); await admin.end(); });
 
 test("izin: tanpa izin HRD layar Karyawan tertutup, Halaman Saya tetap terbuka, dan tiap petugas hanya punya tindakannya", { skip }, async () => {
     await tolak(get("luar", "bagian=karyawan"), 403, /belum diberi izin/); await tolak(get("terima", "bagian=karyawan"), 403, /belum diberi izin melihat/);

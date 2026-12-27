@@ -14,7 +14,7 @@ import { HARI, STATUS_HARI, urutHari, type StatusHari } from "@/lib/hr/aturan";
 import { sebabHttp, tanggalWita, waktuWita } from "@/lib/tampil";
 
 const URL_K = "/api/karyawan";
-export const BAGIAN = { karyawan: "Karyawan", cocokkan: "Cocokkan kode", susunan: "Susunan", hadir: "Kehadiran", ajuan: "Pengajuan", rangkaian: "Masuk, pindah, keluar", surat: "Surat", atur: "Pengaturan" } as const;
+export const BAGIAN = { karyawan: "Karyawan", ringkasan: "Ringkasan", cocokkan: "Cocokkan kode", susunan: "Susunan", hadir: "Kehadiran", ajuan: "Pengajuan", rangkaian: "Masuk, pindah, keluar", surat: "Surat", atur: "Pengaturan" } as const;
 export type Bagian = keyof typeof BAGIAN;
 /** `karyawanId` = karyawan milik akun ini, bila sudah dihubungkan. */
 export type Hak = { id: string; karyawanId: string | null; kelola: boolean; pribadi: boolean; hadir: boolean; atur: boolean };
@@ -46,8 +46,9 @@ export const jamHadir = (h: { masuk: string | null; pulang: string | null; dari:
 export const ketSusulan = (c: { susulan: string | null }) => (c.susulan ? `ditekan tanpa sinyal, sampai ${waktuWita(c.susulan)} WITA` : "");
 
 type Bidang = { label: string; nilai: string; onUbah: (v: string) => void; wajib?: boolean; help?: string };
-export const Pilih = ({ label, nilai, onUbah, wajib = true, help, isi, kosong = "Pilih" }: Bidang & { isi: readonly (readonly [string, string])[]; kosong?: string }) => <FormField label={label} required={wajib} help={help}>{(a) => <select {...a} className="fi-input" value={nilai} onChange={(e) => onUbah(e.target.value)}><option value="">{kosong}</option>{isi.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>}</FormField>;
-export const Tulis = ({ label, nilai, onUbah, wajib = true, help, maks = 80, mode, tipe = "text" }: Bidang & { maks?: number; mode?: "numeric" | "tel"; tipe?: "text" | "time" }) => <FormField label={label} required={wajib} help={help}>{(a) => <input {...a} type={tipe} inputMode={mode} autoComplete="off" className="fi-input" maxLength={maks} value={nilai} onChange={(e) => onUbah(e.target.value)} />}</FormField>;
+/** `kosong=""` = selalu ada yang terpilih, jadi tidak ada baris kosongnya. */
+export const Pilih = ({ label, nilai, onUbah, wajib = true, help, isi, kosong = "Pilih" }: Bidang & { isi: readonly (readonly [string, string])[]; kosong?: string }) => <FormField label={label} required={wajib} help={help}>{(a) => <select {...a} className="fi-input" value={nilai} onChange={(e) => onUbah(e.target.value)}>{kosong && <option value="">{kosong}</option>}{isi.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>}</FormField>;
+export const Tulis = ({ label, nilai, onUbah, wajib = true, help, maks = 80, mode, tipe = "text" }: Bidang & { maks?: number; mode?: "numeric" | "decimal" | "tel"; tipe?: "text" | "time" }) => <FormField label={label} required={wajib} help={help}>{(a) => <input {...a} type={tipe} inputMode={mode} autoComplete="off" className="fi-input" maxLength={maks} value={nilai} onChange={(e) => onUbah(e.target.value)} />}</FormField>;
 export const Tanggal = ({ label, nilai, onUbah, wajib = true, help, dari, sampai }: Bidang & { dari?: string; sampai?: string }) => <FormField label={label} required={wajib} help={help}>{(a) => <input {...a} type="date" min={dari} max={sampai} className="fi-input" value={nilai} onChange={(e) => onUbah(e.target.value)} />}</FormField>;
 export const daftarIsi = (o: Readonly<Record<string, string>>) => Object.entries(o);
 /** Bilangan bulat dari isian; kosong atau bukan angka = null. */

@@ -1,4 +1,4 @@
-/* Uji Postgres EVALUASI (AM040_DATABASE_URL, bukan produksi) SuPer AI. SKEMA SEKALI-PAKAI (LIKE public.* + 0063; DROP di akhir). Yang dijaga: riwayat dan preferensi terpisah per akun
+/* Uji Postgres EVALUASI (AM040_DATABASE_URL, bukan produksi) SuPer AI. SKEMA SEKALI-PAKAI (LIKE public.* + 0063 dan kolom SOP dari 0086; DROP di akhir). Yang dijaga: riwayat dan preferensi terpisah per akun
  * dan peran, jawaban lama tertutup sesudah izin atau cakupan dicabut, penghapusan, percakapan sementara tidak tersimpan, kuota dan batas akun, catatan token hanya bertambah, versi SOP dan
  * pengesahan serentak, laporan jawaban, cakupan data per akun, sumber yang bertentangan, data basi, dan sumber yang gagal. */
 import { after, before, beforeEach, test } from "node:test";
@@ -32,6 +32,7 @@ before(async () => {
     pool = new Pool({ connectionString: u.toString(), max: 3 });
     const ddl = await readFile(new URL("../../db/migrations/0063_super_ai.sql", import.meta.url), "utf8");
     await pool.query(ddl); await pool.query(ddl); // idempoten
+    for (const x of (await readFile(new URL("../../db/migrations/0086_kinerja_rekrutmen_pelatihan.sql", import.meta.url), "utf8")).match(/^ALTER TABLE super_ai_panduan .+;/gm)!) await pool.query(x); // keterangan SOP
     Object.assign(process.env, { DATABASE_URL: u.toString(), NODE_ENV: "development", LOCAL_AUTH_BYPASS: "true" });
     delete process.env.ARIASETA_API_KEY; // uji ini tidak pernah memanggil layanan berbayar
     (globalThis as Record<string, unknown>).AsyncLocalStorage ??= AsyncLocalStorage;

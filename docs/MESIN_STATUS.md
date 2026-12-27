@@ -140,6 +140,19 @@ Status kehadiran sehari dan sisa cuti tidak disimpan: dihitung saat dibaca dari 
 
 Keadaan satu periode (`statusPeriode`) dan keadaan insentif yang tampil (`statusHak`) tidak disimpan: dihitung saat dibaca dari `lib/gaji/aturan.ts`.
 
+### Penilaian, rekrutmen, dan pelatihan
+
+| Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
+|---|---|---|---|---|
+| Usulan susunan penilaian dan uraian jabatan | `hr.kinerja_susunan.status`, `hr.uraian_jabatan.status` | usul → sah / tolak / batal | satu | `lib/hr/usulan.ts` `periksaPutusan` + CHECK (0086). Mengesahkan usulan sendiri harus beralasan. Batal = ditarik petugas yang berizin `kelola`. Yang ditolak tetap tampil beserta alasannya sampai ada usulan berikutnya. |
+| Penilaian satu orang satu masa | `hr.kinerja_nilai.status` | draf → dikirim → selesai; draf / dikirim → batal | satu | `lib/kinerja/aturan.ts` `LANGKAH_NILAI`, `alurNilai` + CHECK (0086). Selesai hanya bila semua keberatan sudah dijawab dan karyawannya sudah menanggapi, atau sudah lewat `TUNGGU_TANGGAPAN` hari. Sejak dikirim angkanya hanya berubah lewat jawaban keberatan. Pemiliknya tidak bisa menjalankan langkah apa pun. |
+| Permintaan karyawan | `hr.butuh.status` | diajukan → disetujui → terpenuhi; diajukan → ditolak; diajukan / disetujui → batal | satu | `lib/rekrutmen/aturan.ts` `LANGKAH_BUTUH`, `alurButuh` + CHECK (0086). Terpenuhi ditulis `terima` saat jumlahnya sudah cukup. Batal ditolak selama masih ada kandidat yang diproses. |
+| Kandidat | `hr.kandidat.status`, `hr.kandidat.tahap` | berjalan → diterima / berhenti / mundur; tahap hanya maju satu per satu | satu | `lib/rekrutmen/aturan.ts` `URUTAN`, `alurKandidat` + CHECK (0086). Tidak ada yang gugur otomatis; berhenti wajib beralasan minimal 15 huruf. Diterima hanya lewat `terima`, dalam satu transaksi dengan data karyawannya. |
+| Materi pelatihan, per versi | `hr.materi.status` | draf → terbit → diganti / dicabut; draf → dicabut | satu | `lib/pelatihan/db.ts` `putusMateri` + CHECK (0086). Mengesahkan versi baru mengganti versi yang berlaku. |
+| Rencana pengembangan | `hr.rencana.status` | berjalan → selesai / batal | satu | `lib/pelatihan/db.ts` `tutupRencana` + CHECK (0086). |
+
+Lulus, perlu diulang, dan lewat batas waktu tidak disimpan: dihitung saat dibaca dari `lib/pelatihan/aturan.ts` (`keadaanBelajar`) memakai jawaban yang tersimpan di `hr.belajar`.
+
 ### Kamus KPI
 
 | Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |

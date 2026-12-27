@@ -167,6 +167,12 @@ export const PERMISSION_REGISTRY = {
     // Gaji (owner Q372-Q384, Q395-Q404): lihat = nominal semua orang; kelola = penyusun; periksa = pemeriksa dan yang memasukkan insentif; sahkan = pengesah cara hitung, nilai, dan gaji; unduh = Excel bernominal; bayar = mencatat
     //   pembayaran. Semuanya kunci kapabilitas. Slip milik sendiri terbuka di Halaman Saya tanpa izin ini. Aturan lengkap: lib/gaji/aturan.ts.
     gaji: ["lihat", "kelola", "periksa", "sahkan", "unduh", "bayar"],
+    // Penilaian (owner Q385-Q394): lihat = nilai semua orang; kelola = petugas penilaian; sahkan = pengesah susunan ukuran. Atasan menilai timnya dan karyawan menanggapi lewat Halaman Saya tanpa izin ini. Aturan: lib/kinerja/aturan.ts.
+    kinerja: ["lihat", "kelola", "sahkan"],
+    // Rekrutmen (owner Q406-Q414): ajukan = kepala bagian, hanya melihat permintaannya sendiri; kelola = petugas rekrutmen; sahkan = menyetujui permintaan, uraian jabatan, dan kandidat. Aturan: lib/rekrutmen/aturan.ts.
+    rekrutmen: ["ajukan", "kelola", "sahkan"],
+    // Pelatihan (owner Q415-Q431, Q435, Q436): kelola = materi, soal, dan kemampuan; sahkan = materi berlaku. Belajar terbuka untuk semua akun lewat Halaman Saya. Aturan: lib/pelatihan/aturan.ts.
+    pelatihan: ["kelola", "sahkan"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;

@@ -59,7 +59,9 @@ test("BL-41 Admin Incaso: tidak pasti + gagal dari ringkasan; jawaban tanpa angk
     // Pengiriman dan retur: driver melihat notanya sendiri, gudang melihat barang kembali dan SRB; yang tidak bertugas di sana tidak mendapat tile.
     assert.deepEqual([tilesFor("driver", new Set(["pengiriman.driver"])), tilesFor("gudang", new Set(["pengiriman.gudang"])), tilesFor("fakturist", new Set(["pengiriman.driver"]))], [["jalan"], ["pengiriman", "retur"], []]);
     // Penutupan Hari (P0.4 4B): hanya akun yang bisa punya pekerjaan di sana; yang cuma melihat (kasir.view) tidak mendapat tile.
-    assert.deepEqual([tilesFor("om", new Set(["kasir.view", "kasir.buka"])), tilesFor("finance", new Set(["finance.view"])), tilesFor(undefined, new Set(["kasir.tutup_accounting"]))], [["tutupHari"], [], ["tutupHari"]]);
+    assert.deepEqual([tilesFor("om", new Set(["kasir.view", "kasir.buka"])), tilesFor("finance", new Set(["finance.view"])), tilesFor(undefined, new Set(["kasir.tutup_accounting"]))], [["tutupHari", "saya"], [], ["tutupHari"]]);
+    // Ubin yang tujuannya memakai parameter dinilai dari izin halamannya, bukan dari izin Beranda.
+    assert.deepEqual(tilesFor("hrd", new Set(["karyawan.kelola", "rekrutmen.ajukan", "kinerja.sahkan", "pelatihan.kelola"])), ["hrd", "rekrutmen", "kinerja", "latih", "saya"]);
     assert.deepEqual([sourceValid("tutupHari", { ok: true }), TILES.tutupHari.pick({ jumlah: 2 }).value], [false, 2]);
     assert.deepEqual(tilesFor("incaso", new Set()), []);
     assert.deepEqual(linksFor("incaso", new Set(["pelunasan.kirim"])).map((l) => l.title), ["Unggah pelunasan", "Cek incaso"]);
@@ -98,7 +100,7 @@ test("tiles and cards never appear without the endpoint permission", () => {
     assert.ok(tilesFor(undefined, new Set(["order.view", "rekapan_nota.view", "off_program_control.view", "claim_workflow.view"])).length <= 6);
     // S7-3: profil baru (grup utama) tidak jatuh ke gabungan tugas peran lain — OM pemegang OPC tidak melihat "Persetujuan OFF" milik SM.
     for (const id of ["spv", "om"]) {
-        assert.deepEqual(tilesFor(id, new Set(["off_program_control.view", "kasir.view", "claim_workflow.view", "order.view"])), [], id);
+        assert.deepEqual(tilesFor(id, new Set(["off_program_control.view", "kasir.view", "claim_workflow.view", "order.view"])), ["saya"], id);
         assert.equal(cardFor(id, new Set(["off_program_control.view"])), undefined, id);
     }
     assert.equal(cardFor("kasir", new Set(["off_program_control.view", "kasir.view"])), undefined, "profil Kasir tanpa kartu Pantauan");
