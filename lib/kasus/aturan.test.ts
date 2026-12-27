@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkLine, type LineInput } from "../principal-validation.ts";
-import { AKSI_SAH, eskalasi, izinDivisi, IZIN_ATUR, menitKerja, menggantikan, periksaAksi, petugasUntuk, prioritasMasalah, rencanaSapuan, tambahKerja, type Aktor, type KasusAda, type KasusAksi, type Masalah, type Petugas } from "./aturan.ts";
+import { AKSI_SAH, eskalasi, izinDivisi, IZIN_ATUR, menitKerja, menggantikan, periksaAksi, petugasUntuk, prioritasMasalah, rencanaSapuan, susunHambatan, tambahKerja, type Aktor, type KasusAda, type KasusAksi, type Masalah, type Petugas } from "./aturan.ts";
 import { kelompokFaktur, kelompokKasir, kelompokOrder, kelompokPelunasan, kelompokRute, kelompokTanpaFaktur, orderBelumBerfaktur, type BarisTahan, type OrderKunjungan } from "./kelompok.ts";
 
 const KAL = { ubahan: [], principal: "" };
@@ -134,6 +134,13 @@ test("order tanpa faktur: toko di luar JKS dan faktur susulan ikut dicocokkan; y
     const mati = (ditutupPada: string | null) => [{ id: 1, jenis: "accurate" as const, mulai: "2026-12-18T01:00:00Z", pulih: "2026-12-18T09:00:00Z", ditutupPada }];
     assert.deepEqual(nilai([o("2026-12-18")], [], mati(null)), [[], ["2026-12-18"]], "gangguannya belum ditutup");
     assert.deepEqual(nilai([o("2026-12-17")], [], mati("2026-12-19T01:00:00Z")), [["2026-12-17"], []], "di luar hari gangguan");
+});
+
+test("hambatan: dihitung per pasangan bagian, yang masih menunggu paling banyak di atas (Q763)", () => {
+    const t = (kasusId: number, ke: "order" | "luar", menit: number, buka = false) => ({ kasusId, nomor: `KA-${kasusId}`, selesai: !buka, dari: "master" as const, ke, menit, buka });
+    assert.deepEqual(susunHambatan([]), []);
+    assert.deepEqual(susunHambatan([t(1, "order", 60), t(1, "order", 180), t(2, "order", 30), t(3, "luar", 20, true)]).map((h) => [h.ke, h.kasus, h.buka, h.rataTeks, h.lama.nomor, h.lama.teks, h.lama.selesai]),
+        [["luar", 1, 1, "20 menit", "KA-3", "20 menit", false], ["order", 2, 0, "1 jam kerja", "KA-1", "3 jam kerja", true]]);
 });
 
 test("sapuan: ulang = tidak ada perubahan; sebagian beres = tetap terbuka; kambuh = dibuka lagi; yang dikecualikan diam (Q38, Q53)", () => {

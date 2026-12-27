@@ -18,7 +18,7 @@ const M1 = orang("m1", izinDivisi("master")), M2 = orang("m2", izinDivisi("maste
 /** Waktu WITA. 21 Des 2026 = Senin; 25 Des libur. */
 const w = (hari: number, jam: string) => new Date(`2026-12-${String(hari).padStart(2, "0")}T${jam}:00+08:00`);
 const TABEL = ["principal_order_batch", "principal_order_line", "principal_mapping", "invoice_outbox", "idempotency_log", "kasir_kasus", "kasir_kasus_event", "jks_master", "customer", "branch", "sales_profile", "accurate_employee", "item",
-    "ao_control_daily", "sales_invoice", "kalender_kerja", "kontrol_audit_log", "user", "user_group", "group_permission", "tawaran_item_super", "toko_koordinat", "pengajuan_lokasi", "insiden_gangguan", "sales_code_merge"];
+    "ao_control_daily", "sales_invoice", "kalender_kerja", "kontrol_audit_log", "user", "user_group", "group_permission", "tawaran_item_super", "toko_koordinat", "pengajuan_lokasi", "insiden_gangguan", "sales_code_merge", "super_ai_panduan"];
 
 before(async () => {
     if (!PG_URL) return;
@@ -38,7 +38,7 @@ after(async () => { if (!PG_URL) return; await pool.end(); await admin.query(`DR
 beforeEach(async () => {
     if (!PG_URL) return;
     // Riwayat menolak TRUNCATE; peran replika hanya untuk membersihkan antar uji.
-    await pool.query(`BEGIN; SET LOCAL session_replication_role = replica; TRUNCATE kasus, kasus_dokumen, kasus_event, kasus_bantuan, kasus_petugas, kasus_sapuan, "user", user_group, group_permission, principal_order_batch, principal_order_line, principal_mapping, invoice_outbox, idempotency_log, kasir_kasus, kasir_kasus_event, jks_master, sales_profile, ao_control_daily, sales_invoice, item, customer, accurate_employee, insiden_gangguan RESTART IDENTITY; COMMIT`);
+    await pool.query(`BEGIN; SET LOCAL session_replication_role = replica; TRUNCATE kasus, kasus_dokumen, kasus_event, kasus_bantuan, kasus_petugas, kasus_sapuan, "user", user_group, group_permission, principal_order_batch, principal_order_line, principal_mapping, invoice_outbox, idempotency_log, kasir_kasus, kasir_kasus_event, jks_master, sales_profile, ao_control_daily, sales_invoice, item, customer, accurate_employee, insiden_gangguan, super_ai_panduan RESTART IDENTITY; COMMIT`);
     for (const [id, izin] of [["m1", "master"], ["m2", "master"], ["o1", "order"]]) {
         await pool.query(`INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt") VALUES ($1, upper($1), $1 || '@uji.invalid', true, now(), now())`, [id]);
         await pool.query("INSERT INTO user_group (user_id, group_id, assigned_at) VALUES ($1, $1, now())", [id]);
@@ -217,6 +217,27 @@ test("PG kasus: serah terima, bantuan, menunggu, dan izin", { skip }, async () =
     assert.equal(kode(await buat(1, "catatan", A)), 404, "sesudah berpindah divisi lama tidak lagi memegangnya");
 });
 
+test("PG kasus: hambatan antar bagian dihitung dari bantuan, penyerahan, dan pihak luar (Q763)", { skip }, async () => {
+    await sapu([m("a", ["d1"]), m("b", ["d2"])], w(21, "09:00")); for (const n of [1, 2]) assert.equal(kode(await buat(n, "ambil", M1)), "ok");
+    assert.deepEqual(await k.hambatan(w(21, "11:00")), []);
+    assert.equal(kode(await buat(1, "minta_bantuan", M1, { divisi: "order" }, w(21, "10:00"))), "ok"); const r = await k.rincianKasus(1, O1, w(21, "11:00")); assert.ok(!("galat" in r));
+    assert.equal(kode(await buat(1, "jawab_bantuan", O1, { bantuanId: r.bantuan[0].id }, w(21, "12:00"))), "ok"); assert.equal(kode(await buat(2, "minta_bantuan", M1, { divisi: "order" }, w(21, "12:00"))), "ok");
+    assert.equal(kode(await buat(1, "tunggu", M1, { pihak: "eksternal", siapa: "Principal A", tindakLanjut: "2026-12-23" }, w(21, "13:00"))), "ok"); assert.equal(kode(await buat(2, "serahkan", M1, { divisi: "finance" }, w(21, "15:00"))), "ok");
+    const h = (x: Awaited<ReturnType<typeof k.hambatan>>) => x.map((y) => [y.dari, y.ke, y.kasus, y.buka, y.rata, y.lama.nomor]);
+    assert.deepEqual(h(await k.hambatan(w(21, "16:00"))), [["master", "order", 2, 1, 180, "KA-2026-00002"], ["master", "luar", 1, 1, 180, "KA-2026-00001"], ["master", "finance", 1, 1, 60, "KA-2026-00002"]]);
+    // Kasus yang selesai sebelum bantuannya dijawab tidak dihitung sebagai jawaban yang cepat atau lambat.
+    await sapu([m("a", ["d1"])], w(21, "16:30")); assert.deepEqual(h(await k.hambatan(w(22, "10:00"))), [["master", "luar", 1, 1, 360, "KA-2026-00001"], ["master", "order", 1, 0, 120, "KA-2026-00001"]]);
+    assert.deepEqual(h(await k.hambatan(new Date("2027-05-03T10:00:00+08:00"))).map((x) => [x[1], x[3]]), [["luar", 1]], "yang masih ditunggu tetap tampil walau sudah lama");
+});
+
+test("PG kasus: panduan diusulkan sekali dari kasus yang selesai, tersimpan sebagai rancangan (Q745)", { skip }, async () => {
+    await sapu([m("a", ["d1"])], w(21, "09:00")); const usul = (a: typeof M1, x: object = {}) => k.usulPanduan(1, { judul: "Kode barang baru", isi: "Petakan kodenya di Mapping, lalu periksa ulang.", ...x }, a, w(22, "09:00")), panduan = async (a: typeof M1) => { const r = await k.rincianKasus(1, a); assert.ok(!("galat" in r)); return r.panduan; };
+    assert.deepEqual([kode(await usul(M1)), await panduan(M1)], [409, null], "belum selesai"); await sapu([], w(21, "10:00"));
+    assert.deepEqual([kode(await usul(O1)), await panduan(M1), await panduan(BOS)], [404, "bisa", "bisa"]); assert.equal(kode(await usul(M1, { isi: "pendek" })), 400);
+    assert.deepEqual((await Promise.all([usul(M1), usul(BOS)])).map(kode).sort(), [409, "ok"], "dua usulan bersamaan: satu yang tersimpan"); assert.equal(await panduan(M1), "sudah");
+    assert.deepEqual((await pool.query("SELECT kode, versi, status, bagian, boleh_ai, berlaku_mulai::text AS mulai, dokumen, disahkan_nama FROM super_ai_panduan")).rows, [{ kode: "KA-2026-00001", versi: 1, status: "draf", bagian: "Admin Master", boleh_ai: false, mulai: "2026-12-22", dokumen: "Kasus KA-2026-00001", disahkan_nama: null }]);
+});
+
 test("PG kasus: kepala bagian menugaskan, mengecualikan, membatalkan; eskalasi dicatat sekali per tingkat", { skip }, async () => {
     await sapu([m("a", ["d1", "d2"])], w(21, "09:00"));
     assert.equal(await k.catatEskalasi(w(21, "09:10")), 0);
@@ -351,6 +372,7 @@ test("PG kasus: route menolak isian ngawur, pemeriksaan mati sampai dinyalakan, 
     assert.deepEqual(await k.putaranKasus(w(22, "09:16")), []);
     for (const isi of [{}, { id: "1", aksi: "ambil" }, { id: 1, aksi: "hapus" }, { id: 1.5, aksi: "ambil" }]) assert.equal((await minta(rute.POST, "", isi)).status, 400);
     assert.deepEqual([(await minta(rute.POST, "", { id: 99, aksi: "ambil" })).status, (await minta(rute.GET, "?id=99")).status, (await minta(rute.GET, "?id=x")).status, (await minta(rute.GET)).body.rows], [404, 404, 400, []]);
+    assert.deepEqual([(await minta(rute.GET, "?hambatan=1")).body.rows, (await minta(rute.POST, "", { id: 99, aksi: "panduan" })).status], [[], 404]);
     assert.deepEqual([(await minta(rute.GET, "?jumlah=1")).body.jumlah, (await minta(atur.GET, "/atur?pratinjau=zz")).status, (await minta(atur.GET, "/atur?pratinjau=selisih_kasir")).body.baru], [0, 400, 0]);
     const data = (await minta(atur.GET, "/atur")).body as Awaited<ReturnType<typeof k.dataAtur>>;
     assert.deepEqual([data.sapuan.length, data.calon.master.map((x) => x.id)], [8, ["m1", "m2"]]);

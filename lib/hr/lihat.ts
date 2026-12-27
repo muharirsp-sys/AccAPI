@@ -41,13 +41,16 @@ const daftarTugas = (hanya: ReturnType<typeof sql>) => baris<{ id: string; karya
     FROM hr.tugas t JOIN hr.jabatan j ON j.id = t.jabatan_id JOIN hr.bagian b ON b.id = j.bagian_id LEFT JOIN hr.karyawan s ON s.id = t.atasan_id WHERE ${hanya} ORDER BY t.mulai DESC, t.pada DESC`);
 export const daftarBerkas = (karyawanId: string) => baris<{ id: string; jenis: JenisBerkas; judul: string; nomor: string; berlakuSampai: string | null; status: string; alasan: string; ada: boolean; oleh: string }>(sql`SELECT id, jenis, judul, nomor, ${iso("berlaku_sampai")} AS "berlakuSampai", status, alasan, isi_id IS NOT NULL AS ada, oleh_nama AS oleh FROM hr.berkas WHERE karyawan_id = ${karyawanId}::uuid ORDER BY status = 'aktif' DESC, pada DESC`);
 
-/** Yang harus diserahterimakan bila orang ini pindah atau keluar (Q359), dibaca dari data yang sedang berjalan. */
+/** Yang harus diserahterimakan bila orang ini pindah atau keluar (Q359, Q752), dibaca dari data yang sedang berjalan. Jumlahnya saja: isi rapat dan kasus tetap mengikuti hak bacanya. */
 export async function sisaPekerjaan(karyawanId: string) {
-    const [r] = await baris<{ toko: number; nota: number; nilai: number; kasus: number; jalan: number; insentif: number; barang: number }>(sql`WITH k AS (SELECT id, user_id FROM hr.karyawan WHERE id = ${karyawanId}::uuid), h AS (SELECT kode FROM hr.kode WHERE karyawan_id = ${karyawanId}::uuid)
+    const [r] = await baris<{ toko: number; nota: number; nilai: number; kasus: number; jalan: number; insentif: number; barang: number; rapat: number; pimpin: number; dokumen: number; cek: number; rutin: number; rusak: number }>(sql`WITH k AS (SELECT id, user_id FROM hr.karyawan WHERE id = ${karyawanId}::uuid), h AS (SELECT kode FROM hr.kode WHERE karyawan_id = ${karyawanId}::uuid)
         SELECT (SELECT count(DISTINCT cust_code)::int FROM jks_master WHERE is_active AND sales_code IN (SELECT kode FROM h)) AS toko, n.nota, n.nilai,
             (SELECT count(*)::int FROM kasus WHERE pic_id = (SELECT user_id FROM k) AND status <> 'selesai') AS kasus, (SELECT count(*)::int FROM kirim_perjalanan WHERE driver_id = (SELECT user_id FROM k) AND ditutup_pada IS NULL) AS jalan,
             (SELECT count(*)::int FROM incentive_payments WHERE payment_status <> 'lunas' AND total_incentive > 0 AND sales_code IN (SELECT kode FROM h)) AS insentif,
-            (SELECT count(*)::int FROM (SELECT DISTINCT ON (aset_id) aset_id, ke_id FROM umum_pegang WHERE status = 'diterima' ORDER BY aset_id, urut DESC) p JOIN umum_aset s ON s.id = p.aset_id WHERE p.ke_id = ${karyawanId}::uuid AND s.kondisi NOT IN ('hilang', 'dilepas')) AS barang
+            (SELECT count(*)::int FROM (SELECT DISTINCT ON (aset_id) aset_id, ke_id FROM umum_pegang WHERE status = 'diterima' ORDER BY aset_id, urut DESC) p JOIN umum_aset s ON s.id = p.aset_id WHERE p.ke_id = ${karyawanId}::uuid AND s.kondisi NOT IN ('hilang', 'dilepas')) AS barang,
+            (SELECT count(*)::int FROM rapat_keputusan WHERE pic_id = (SELECT user_id FROM k) AND status IN ('jalan', 'lapor')) AS rapat, (SELECT count(*)::int FROM rapat WHERE status = 'jadwal' AND (SELECT user_id FROM k) IN (ketua_id, notulis_id)) AS pimpin,
+            (SELECT count(*)::int FROM dokumen WHERE pic_id = ${karyawanId}::uuid AND status = 'berlaku') AS dokumen, (SELECT count(*)::int FROM umum_cek WHERE pic_id = ${karyawanId}::uuid AND aktif) + (SELECT count(*)::int FROM umum_ruang WHERE pic_id = ${karyawanId}::uuid AND aktif) AS cek,
+            (SELECT count(*)::int FROM umum_rutin WHERE pic_id = ${karyawanId}::uuid AND aktif) AS rutin, (SELECT count(*)::int FROM umum_rusak WHERE pic_id = (SELECT user_id FROM k) AND status IN ('dilapor', 'ditangani')) AS rusak
         FROM (SELECT count(*)::int AS nota, coalesce(sum(outstanding), 0)::float AS nilai FROM sales_invoice WHERE outstanding > 0 AND salesman_id IN (SELECT id FROM accurate_employee WHERE number IN (SELECT kode FROM h))) n`);
     return r;
 }

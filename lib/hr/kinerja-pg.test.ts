@@ -48,7 +48,7 @@ before(async () => {
     const w = new URL(PG_URL); w.searchParams.set("options", `-c search_path=${skema}`);
     await buatPeran(admin, skema, PERAN); const wa = new URL(PG_URL); wa.searchParams.set("options", `-c search_path=${skema} -c role=${PERAN}`); // rute berjalan dengan hak aplikasi
     pool = new pg.Pool({ connectionString: w.toString(), max: 4 });
-    for (const f of ["0084_karyawan", "0085_gaji", "0086_kinerja_rekrutmen_pelatihan", "0086_kinerja_rekrutmen_pelatihan", "0087_urusan_umum", "0088_pemasok_dokumen_ruangan"]) await pool.query(await migrasiUji(f, PERAN)); // dua kali: bisa diulang
+    for (const f of ["0084_karyawan", "0085_gaji", "0086_kinerja_rekrutmen_pelatihan", "0086_kinerja_rekrutmen_pelatihan", "0087_urusan_umum", "0088_pemasok_dokumen_ruangan", "0089_persetujuan_rapat"]) await pool.query(await migrasiUji(f, PERAN)); // dua kali: bisa diulang
     await q(`INSERT INTO branch (id, name, default_branch, suspended) VALUES (1, 'Divisi A', false, false)`);
     const semua = (...m: string[]) => m.flatMap((x) => [`${x}.kelola`]);
     for (const [u, ...izin] of [["hrd", ...semua("kinerja", "rekrutmen", "pelatihan", "karyawan")], ["sah", "kinerja.sahkan", "rekrutmen.sahkan", "pelatihan.sahkan"], ["bos", "kinerja.kelola", "kinerja.sahkan"], ["lihat", "kinerja.lihat"], ["rekrut", "rekrutmen.kelola"], ["kepala", "rekrutmen.ajukan"], ["lain", "rekrutmen.ajukan"], ["gaji", "karyawan.lihat", "gaji.lihat"], ["admin", "users.manage"], ["ani"], ["budi"], ["cici"], ["luar"]]) {

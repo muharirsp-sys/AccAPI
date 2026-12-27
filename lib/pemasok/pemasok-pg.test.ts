@@ -52,7 +52,7 @@ before(async () => {
     const w = new URL(PG_URL); w.searchParams.set("options", `-c search_path=${skema}`);
     await buatPeran(admin, skema, PERAN); const wa = new URL(PG_URL); wa.searchParams.set("options", `-c search_path=${skema} -c role=${PERAN}`);
     pool = new pg.Pool({ connectionString: w.toString(), max: 4 });
-    for (const f of ["0084_karyawan", "0085_gaji", "0086_kinerja_rekrutmen_pelatihan", "0087_urusan_umum", "0088_pemasok_dokumen_ruangan", "0088_pemasok_dokumen_ruangan"]) await pool.query(await migrasiUji(f, PERAN)); // 0088 dua kali: bisa diulang
+    for (const f of ["0084_karyawan", "0085_gaji", "0086_kinerja_rekrutmen_pelatihan", "0087_urusan_umum", "0088_pemasok_dokumen_ruangan", "0088_pemasok_dokumen_ruangan", "0089_persetujuan_rapat"]) await pool.query(await migrasiUji(f, PERAN)); // 0088 dua kali: bisa diulang
     for (const [u, ...izin] of [["beli", "pemasok.kelola"], ["beli2", "pemasok.kelola", "pemasok.sahkan"], ["sah", "pemasok.sahkan", "dokumen.sahkan"], ["lihat", "pemasok.lihat", "dokumen.lihat"], ["arsip", "dokumen.kelola"], ["arsip2", "dokumen.kelola", "dokumen.sahkan"], ["direksi", "dokumen.rahasia"], ["ga", "umum.kelola"], ["setuju", "umum.setuju"], ["atas", "umum.setuju_atas"], ["atur", "umum.atur", "umum.kelola"], ["ani"], ["budi"], ["luar"]]) {
         await q(`INSERT INTO "user" (id, name, email, role, "createdAt") VALUES ($1, upper($1), $1 || '@uji.invalid', 'staff', now())`, [u]); await q(`INSERT INTO user_group (user_id, group_id) VALUES ($1, $1)`, [u]);
         for (const k of izin) await q(`INSERT INTO group_permission (group_id, permission_key) VALUES ($1, $2)`, [u, k]);

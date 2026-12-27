@@ -13,6 +13,8 @@ import { akunHr, karyawanAkun, tolak, type Aktor, type Isian, type Karyawan } fr
 import type { BerkasMasuk } from "@/lib/hr/orang";
 import { isiButir } from "@/lib/hr/rangkaian";
 import { bacaKiriman, galat, jawab } from "@/lib/hr/rute";
+import { jumlahTanya } from "@/lib/persetujuan/lihat";
+import { jumlahRapat } from "@/lib/rapat/lihat";
 import { isiSaya, jumlahSaya } from "@/lib/hr/saya";
 import { akunKinerja, keberatan, kinerjaSaya, rinciNilai, tanggapi } from "@/lib/kinerja/db";
 import { akunLatih, belajar, bukaMateri, materiSaya } from "@/lib/pelatihan/db";
@@ -29,6 +31,8 @@ import { cekJatuh, isiCek, pesan, tempatSaya, tutupPesan } from "@/lib/umum/temp
 export const runtime = "nodejs";
 /** Pemeriksaan tempat yang jatuh waktunya dan dokumen yang perlu diurus olehnya. */
 const jumlahRuang = async (k: Karyawan | null, hariIni: string) => { if (!k) return 0; const [cek, dokumen] = await Promise.all([cekJatuh(k.id, hariIni), dokumenHabis(k.id, hariIni)]); return cek + dokumen; };
+/** Tugas dari rapat (Q770) dan pertanyaan tentang pengajuannya (Q796); dikerjakan di layarnya masing-masing. */
+const jumlahLuar = async (id: string, hariIni: string) => { const [rapat, tanya] = await Promise.all([jumlahRapat(id, hariIni), jumlahTanya(id, hariIni)]); return { rapat, tanya }; };
 const BELUM = tolak(409, "Akun Anda belum dihubungkan ke data karyawan. Hubungi HRD.");
 export async function GET(req: Request) {
     try {
@@ -58,9 +62,9 @@ export async function GET(req: Request) {
             return r ? jawab({ hariIni, petugas: Object.values(u.hak).some(Boolean), ...r }) : galat(404, `${kode} bukan barang yang tercatat Anda pegang atau pakai.`);
         }
         if (q.get("bagian") === "ruang") { if (!k) return galat(409, BELUM.galat.error); const [tempat, dokumen] = await Promise.all([akunUmum(gate.session, gate.perms).then((u) => tempatSaya(u, hariIni)), dokumenSaya(k.id)]); return jawab({ hariIni, ...tempat, dokumen }); }
-        if (q.get("jumlah") === "1") { const [n, barang, ruang] = await Promise.all([jumlahSaya(a, k, hariIni), akunUmum(gate.session, gate.perms).then(jumlahBarangSaya), jumlahRuang(k, hariIni)]); return jawab({ terdaftar: Boolean(k), jumlah: n.ajuan + n.pekerjaan + n.aduan + n.nilai + n.materi + barang + ruang, ...n, barang, ruang }); }
-        const [saya, barang, ruang] = await Promise.all([isiSaya(a, k, hariIni), akunUmum(gate.session, gate.perms).then(jumlahBarangSaya), jumlahRuang(k, hariIni)]);
-        return jawab({ hariIni, kini: new Date().toISOString(), terimaAduan: a.aduan, barang, ruang, ...saya });
+        if (q.get("jumlah") === "1") { const [n, barang, ruang, luar] = await Promise.all([jumlahSaya(a, k, hariIni), akunUmum(gate.session, gate.perms).then(jumlahBarangSaya), jumlahRuang(k, hariIni), jumlahLuar(a.id, hariIni)]); return jawab({ terdaftar: Boolean(k), jumlah: n.ajuan + n.pekerjaan + n.aduan + n.nilai + n.materi + barang + ruang + luar.rapat + luar.tanya, ...n, barang, ruang, ...luar }); }
+        const [saya, barang, ruang, luar] = await Promise.all([isiSaya(a, k, hariIni), akunUmum(gate.session, gate.perms).then(jumlahBarangSaya), jumlahRuang(k, hariIni), jumlahLuar(a.id, hariIni)]);
+        return jawab({ hariIni, kini: new Date().toISOString(), terimaAduan: a.aduan, barang, ruang, ...luar, ...saya });
     } catch (e) { console.error("[saya] baca", sebabGalat(e)); return galat(500, "Data Anda gagal dibaca."); }
 }
 

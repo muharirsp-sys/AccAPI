@@ -1,6 +1,6 @@
 /*
  * Tujuan: layar Kasus Antarbagian (/kasus, P1.5 owner Q37-Q53): yang perlu ditindak tampil dulu, tombol hanya yang dikirim server, penolakan server tetap di
- *   dialog, periksa ulang, pengecualian per dokumen; pengaturan: menyalakan lewat pratinjau, petugas dan pengganti; kosong/galat; ponsel tanpa gulir menyamping.
+ *   dialog, periksa ulang, pengecualian per dokumen; usulan panduan dari kasus selesai dan bagian yang saling menunggu (Q745, Q763); pengaturan: menyalakan lewat pratinjau, petugas dan pengganti; kosong/galat; ponsel tanpa gulir menyamping.
  * Caller: Playwright lokal (LOCAL_AUTH_BYPASS=true). Dependensi: endpoint di-mock page.route (tanpa DB, tanpa Accurate). Data contoh generik.
  * Side Effects: tangkapan di test-results/.
  */
@@ -14,7 +14,8 @@ const LAIN = baris({ id: 8, nomor: "KA-2026-00008", judul: "Toko rute PRINCIPLE 
 const dok = (i: number, o: object = {}) => ({ ref: `SO-${i}`, label: `SO ${i} · TOKO CONTOH`, rincian: "", tautan: "/principal-order?batch=b1", status: "bermasalah", kali: 1, munculPada: PADA, pengecualian: null, ...o });
 const rinci = (o: Record<string, unknown> = {}, k: object = {}) => ({ ok: true, kasus: { ...baris(k), tungguPihak: null, tindakLanjut: null, serah: null, umur: "3 jam kerja", menungguInternal: "0 menit", menungguEksternal: "2 jam kerja" },
     dokumen: [...Array.from({ length: 25 }, (_, i) => dok(i + 1)), dok(99, { status: "beres" })], riwayat: [{ id: 1, jenis: "dibuat", isi: "30 dokumen terdampak.", nama: "Sistem", pada: PADA }],
-    bantuan: [{ id: 3, divisi: "order", permintaan: "Mohon cek harga lama", pemintaNama: "PETUGAS A", status: "diminta", jawaban: null, penjawabNama: null, dimintaPada: PADA, bisaJawab: false }], aksi: ["catatan", "minta_bantuan", "serahkan", "tunggu"], calon: [], pemeriksaan: { aktif: true, okPada: PADA, galat: null }, ...o });
+    bantuan: [{ id: 3, divisi: "order", permintaan: "Mohon cek harga lama", pemintaNama: "PETUGAS A", status: "diminta", jawaban: null, penjawabNama: null, dimintaPada: PADA, bisaJawab: false }], aksi: ["catatan", "minta_bantuan", "serahkan", "tunggu"], calon: [], pemeriksaan: { aktif: true, okPada: PADA, galat: null }, panduan: null, ...o });
+const HAMBATAN = [{ dari: "master", ke: "order", kasus: 18, buka: 3, rata: 120, rataTeks: "2 jam kerja", lama: { id: 7, nomor: "KA-2026-00007", selesai: false, teks: "1 hari kerja" } }, { dari: "distribusi", ke: "luar", kasus: 7, buka: 0, rata: 1620, rataTeks: "3 hari kerja", lama: { id: 8, nomor: "KA-2026-00008", selesai: true, teks: "6 hari kerja" } }];
 const ATUR = { ok: true, petugas: [{ id: 1, divisi: "master", principal: "", userId: "u1", nama: "PETUGAS A", penggantiId: null, penggantiNama: null, penggantiDari: null, penggantiSampai: null }],
     calon: { jks: [], master: [{ id: "u1", nama: "PETUGAS A" }, { id: "u2", nama: "PETUGAS B" }], order: [], promo: [], incaso: [], finance: [], distribusi: [], sales: [], pembelian: [] }, principal: ["PRINCIPLE A"], beban: [{ nama: "PETUGAS A", terbuka: 4, lewat: 1, menunggu: 0 }],
     sapuan: [{ jenis: "order_ditahan", aktif: false, okPada: null, galat: null, ubah: null }, { jenis: "toko_rute", aktif: true, okPada: PADA, galat: "sumber mati", ubah: null }] };
@@ -24,6 +25,7 @@ async function pasang(page: Page, o: { daftar?: object[]; atur?: boolean; rincia
         const u = new URL(r.request().url()), atur = u.pathname.endsWith("/atur");
         if (r.request().method() === "POST") { const b = r.request().postDataJSON(); kirim.push(b); const h = o.post?.(b) ?? { status: 200, body: { ok: true } }; return r.fulfill(json(h.body, h.status)); }
         if (atur) return r.fulfill(json(u.searchParams.get("pratinjau") ? { ok: true, baru: 2, dokumen: 101, selesai: 0, dibukaLagi: 0, contoh: [{ judul: "Kode barang P-1 belum dipetakan", divisi: "master", prioritas: "tinggi", dokumen: 100 }] } : ATUR));
+        if (u.searchParams.get("hambatan")) return r.fulfill(json({ ok: true, rows: HAMBATAN }));
         return r.fulfill(json(u.searchParams.get("id") ? o.rincian?.() ?? rinci() : { ok: true, rows: o.daftar ?? [baris(), LAIN], atur: o.atur ?? false }));
     });
     return kirim;
@@ -151,4 +153,17 @@ test("ponsel, kosong, dan galat", async ({ page }) => {
     await page.route((u) => u.pathname === "/api/kasus", (r) => r.fulfill(json({ error: "Kasus gagal dibaca." }, 500)));
     await page.goto("/kasus", NAV);
     await expect(page.getByRole("alert").filter({ hasText: "Daftar kasus belum bisa ditampilkan" })).toBeVisible(NAV);
+});
+
+test("kepala bagian: bagian yang saling menunggu terbaca dan membuka kasus terlamanya; petugas biasa tidak melihat pilihannya", async ({ page }) => {
+    await pasang(page, { atur: true }); await page.setViewportSize({ width: 1366, height: 900 }); await page.goto("/kasus", NAV); const main = page.locator("main"), tampilkan = main.getByLabel("Tampilkan");
+    await tampilkan.selectOption("hambatan"); const tabel = main.getByRole("table"); await expect(tabel.getByRole("row").nth(1)).toContainText("Admin MasterAdmin Order183 masih menunggu2 jam kerja"); await expect(tabel.getByRole("row").nth(2)).toContainText("Pihak luar"); await page.screenshot({ path: `${process.env.SHOT_DIR ?? "test-results"}/kasus-hambatan.png` });
+    await tabel.getByRole("button", { name: "Buka KA-2026-00007" }).click(); await expect(page).toHaveURL(/\?id=7$/); await expect(main.getByRole("heading", { level: 2, name: "Kode barang P-1 BARANG CONTOH belum dipetakan" })).toBeVisible();
+    await page.unrouteAll(); await pasang(page); await page.goto("/kasus", NAV); await expect(tampilkan.getByRole("option", { name: "Bagian yang saling menunggu" })).toHaveCount(0);
+});
+
+test("kasus selesai: panduan disusun dari catatannya, diusulkan sekali, dan muat di ponsel", async ({ page }) => {
+    let sudah = false; const selesai = { status: "selesai", selesaiPada: PADA, untuk: null }, kirim = await pasang(page, { daftar: [baris(selesai)], rincian: () => rinci({ aksi: [], panduan: sudah ? "sudah" : "bisa", riwayat: [{ id: 3, jenis: "selesai", isi: "Tidak ditemukan lagi.", nama: "Sistem", pada: PADA }, { id: 2, jenis: "catatan", isi: "Kode dipetakan di Mapping", nama: "PETUGAS A", pada: PADA }] }, selesai), post: () => { sudah = true; return { status: 200, body: { ok: true } }; } });
+    await page.setViewportSize({ width: 344, height: 780 }); await page.goto("/kasus?id=7", NAV); const main = page.locator("main"), dialog = page.getByRole("dialog"); await main.getByRole("button", { name: "Usulkan panduan…" }).click(NAV); const isi = dialog.getByLabel(/^Isi panduan/); await expect(isi).toHaveValue(/Masalah: Kode barang P-1[^]*Cara menyelesaikan:\n1\. Kode dipetakan di Mapping$/); expect(await menyamping(page)).toBeLessThanOrEqual(1); await page.screenshot({ path: `${process.env.SHOT_DIR ?? "test-results"}/kasus-panduan-344.png` });
+    await isi.fill("pendek"); await expect(dialog.getByRole("button", { name: "Kirim usulan" })).toHaveAttribute("aria-disabled", "true"); await isi.fill("Petakan kodenya di Mapping, lalu periksa ulang."); await dialog.getByRole("button", { name: "Kirim usulan" }).click(); await expect.poll(() => kirim[0]).toEqual({ id: 7, aksi: "panduan", judul: "Kode barang P-1 BARANG CONTOH belum dipetakan", isi: "Petakan kodenya di Mapping, lalu periksa ulang." }); await expect(main.getByText("Sudah diusulkan.", { exact: false })).toBeVisible(); await expect(main.getByRole("button", { name: "Usulkan panduan…" })).toHaveCount(0);
 });

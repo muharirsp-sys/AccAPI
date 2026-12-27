@@ -186,6 +186,20 @@ export function periksaAksi(k: KasusAksi, aksi: Aksi, a: Aktor, mengganti: Reado
     }
 }
 
+// ---- hambatan antar bagian (Q763)
+/** Satu penantian: bantuan yang diminta, penyerahan yang belum diterima, atau pihak luar (`ke` = "luar"). `buka` = masih ditunggu sekarang. */
+export type Tunggu = { kasusId: number; nomor: string; selesai: boolean; dari: Divisi; ke: Divisi | "luar"; menit: number; buka: boolean };
+export const HARI_HAMBATAN = 90;
+/** Per pasangan bagian: yang masih ditunggu paling banyak dulu, lalu yang rata-ratanya paling lama. */
+export function susunHambatan(tunggu: readonly Tunggu[]) {
+    const per = new Map<string, Tunggu[]>();
+    for (const t of tunggu) per.set(`${t.dari}:${t.ke}`, [...(per.get(`${t.dari}:${t.ke}`) ?? []), t]);
+    return [...per.values()].map((x) => { const lama = x.reduce((a, b) => (b.menit > a.menit ? b : a)), rata = Math.round(x.reduce((n, t) => n + t.menit, 0) / x.length);
+        return { dari: x[0].dari, ke: x[0].ke, kasus: new Set(x.map((t) => t.kasusId)).size, buka: x.filter((t) => t.buka).length, rata, rataTeks: durasi(rata), lama: { id: lama.kasusId, nomor: lama.nomor, selesai: lama.selesai, teks: durasi(lama.menit) } }; })
+        .sort((a, b) => b.buka - a.buka || b.rata - a.rata || a.dari.localeCompare(b.dari));
+}
+export type Hambatan = ReturnType<typeof susunHambatan>[number];
+
 // ---- sapuan
 export type KasusAda = { id: number; kunci: string; status: StatusKasus; prioritas: Prioritas; prioritasManual: boolean; dokumen: ReadonlyMap<string, StatusDokumen> };
 export type Ubahan = { kasus: KasusAda; masalah: Masalah | null; tambah: DokumenMasalah[]; kambuh: DokumenMasalah[]; beres: string[]; sisa: number; jadi: "tetap" | "selesai" | "dibuka_lagi"; prioritas: Prioritas };

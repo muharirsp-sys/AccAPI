@@ -189,6 +189,8 @@ export const permissionActions = [
     "angka",
     // Pemeriksaan (Q587-Q633): label saja (registry periksa; bukan AppModule). `lihat`, `catat`, dan `atur` dipakai bersama modul lain.
     "tanggapi", "rahasia",
+    // Rapat (Q764-Q773): label saja (registry rapat; bukan AppModule).
+    "buat", "semua",
     // Karyawan (Q343-Q371): label saja (registry karyawan; bukan AppModule). `lihat`, `kelola`, dan `atur` dipakai bersama modul lain.
     "pribadi", "hadir", "aduan",
     // Gaji (Q372-Q384): label saja (registry gaji; bukan AppModule). `lihat`, `kelola`, `periksa`, dan `sahkan` dipakai bersama modul lain.
@@ -298,6 +300,8 @@ export const actionLabels: Record<PermissionAction, string> = {
     pribadi: "Lihat dan Ubah Data Pribadi serta Dokumen Karyawan",
     hadir: "Petugas Kehadiran: Laporan Mesin, Pembetulan, dan Jam Kerja",
     aduan: "Terima Pengaduan Karyawan (hanya yang ditunjuk)",
+    buat: "Buat Jadwal Rapat",
+    semua: "Lihat Semua Rapat, termasuk Direksi (hanya yang ditunjuk)",
     unduh: "Unduh Excel Gaji",
     bayar: "Catat Pembayaran (Gaji: gaji karyawan; Urusan Umum: penggantian uang karyawan)",
     ajukan: "Ajukan Permintaan Karyawan (Kepala Bagian)",
@@ -337,6 +341,7 @@ export const permissionModuleLabels: Record<PermissionModule, string> = {
     umum: "Urusan Umum",
     pemasok: "Pemasok",
     dokumen: "Dokumen",
+    rapat: "Rapat",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -714,8 +719,8 @@ export function canAccess(module: AppModule, action: PermissionAction, roleValue
     return Boolean(permissions[module]?.includes(action));
 }
 
-/** Terbuka untuk setiap akun yang masuk: cara kerja manual (Q1142), arti resmi indikator (Q287), SuPer AI (Q31), dan Halaman Saya (Q432). Tindakan dan datanya tetap dijaga API. */
-export const HALAMAN_SEMUA_AKUN = ["/pemulihan", "/kamus-kpi", "/super-ai", "/saya"] as const;
+/** Terbuka untuk setiap akun yang masuk: cara kerja manual (Q1142), arti resmi indikator (Q287), SuPer AI (Q31), Halaman Saya (Q432), Pusat Persetujuan (Q794; pengaju menjawab pertanyaan di sana), dan Rapat (Q764). Tindakan dan datanya tetap dijaga API. */
+export const HALAMAN_SEMUA_AKUN = ["/pemulihan", "/kamus-kpi", "/super-ai", "/saya", "/persetujuan", "/rapat"] as const;
 
 export function getPagePermission(pathname: string) {
     const path = pathname || "/";

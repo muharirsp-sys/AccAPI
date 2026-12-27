@@ -1,7 +1,7 @@
 /*
  * Tujuan: Daftar dan rincian kasus antarbagian (P1.5, owner Q37-Q53): yang perlu ditindak akun ini dulu, dokumen terdampak dengan tautan ke layarnya,
  *   tindakan petugas, bantuan antar divisi, dan riwayat. Tidak ada tombol "selesai": pemeriksaan ulang yang menutup kasus.
- * Caller: ./page.tsx. Dependensi: GET|POST /api/kasus, ./Pengaturan (kepala bagian), components/fiori.
+ * Caller: ./page.tsx. Dependensi: GET|POST /api/kasus, ./Pengaturan dan ./Hambatan (kepala bagian), ./Panduan, components/fiori.
  * Main Functions: Kasus (default), Rincian, DialogAksi, kirim. Side Effects: HTTP. Tombol mengikuti `aksi` dari server; server memeriksa ulang.
  */
 "use client";
@@ -14,9 +14,11 @@ import { baca } from "@/app/(dashboard)/principal-order/bersama";
 import type { BarisKasus, RincianKasus } from "@/lib/kasus/db";
 import { AKSI, DIVISI, DIVISI_SAH, JENIS, PRIORITAS, PRIORITAS_SAH, STATUS, TEKS_MAKS, TEKS_MIN, masihBuka, perluDilihat, type Aksi, type Divisi } from "@/lib/kasus/aturan";
 import { hariIniWita, sebabHttp, waktuWita } from "@/lib/tampil";
+import Hambatan from "./Hambatan";
+import Panduan from "./Panduan";
 import Pengaturan from "./Pengaturan";
 
-const SARING = { saya: "Perlu tindakan saya", terbuka: "Semua yang terbuka", selesai: "Sudah selesai" } as const;
+const SARING = { saya: "Perlu tindakan saya", terbuka: "Semua yang terbuka", selesai: "Sudah selesai", hambatan: "Bagian yang saling menunggu" } as const;
 type Saring = keyof typeof SARING;
 type Daftar = { rows: BarisKasus[]; atur: boolean };
 type Dokumen = RincianKasus["dokumen"][number];
@@ -53,12 +55,13 @@ export default function Kasus({ idAwal, aturAwal }: { idAwal: number | null; atu
             <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Operasional Sales</span></li><li><span aria-current="page">Kasus Antar Bagian</span></li></ol></nav>
             <div className="fi-page-bar"><h1>Kasus Antar Bagian</h1>{(d?.atur || atur) && <Button onClick={() => alamat(null, !atur)}>{atur ? "Kembali ke daftar" : "Petugas dan pemeriksaan"}</Button>}</div>
             <p>{atur ? "Tentukan siapa yang mengerjakan tiap divisi, siapa penggantinya saat cuti, dan pemeriksaan mana yang berjalan." : "Satu kasus untuk satu sebab, lengkap dengan dokumen yang terdampak. Kasus selesai sendiri begitu pemeriksaan ulang tidak menemukan masalahnya lagi."}</p>
-            {!atur && <FormField label="Tampilkan">{(a) => <select {...a} className="fi-input" value={pakai} onChange={(e) => { setSaring(e.target.value as Saring); setPilih(null); }}>{Object.entries(SARING).map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>}</FormField>}
+            {!atur && <FormField label="Tampilkan">{(a) => <select {...a} className="fi-input" value={pakai} onChange={(e) => { setSaring(e.target.value as Saring); setPilih(null); }}>{Object.entries(SARING).filter(([v]) => v !== "hambatan" || d?.atur).map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>}</FormField>}
         </header>
     );
     const strip = kabar && <MessageStrip tone="pos" onClose={() => setKabar("")}>{kabar}</MessageStrip>;
     if (atur) return <div className="fi-page">{kepala}{strip}<Pengaturan onBerubah={berubah} /></div>;
     if (!d) return <div className="fi-page">{kepala}{load.status === "galat" ? <ErrorState title="Daftar kasus belum bisa ditampilkan" message={load.error} onRetry={ulang} /> : <Skeleton rows={6} label="Memuat kasus" />}</div>;
+    if (pakai === "hambatan") return <div className="fi-page">{kepala}{strip}<Hambatan onBuka={(id, tutup) => { setSaring(tutup ? "selesai" : "terbuka"); alamat(id, false); }} /></div>;
     const daftar = (
         <Section title="Daftar kasus" subtitle={`${rows.length} kasus${selesai ? " terakhir" : ""}`}>
             {rows.length === 0 ? <EmptyState title={pakai === "saya" ? "Tidak ada yang menunggu Anda" : selesai ? "Belum ada kasus selesai" : "Tidak ada kasus terbuka"}
@@ -82,7 +85,7 @@ export default function Kasus({ idAwal, aturAwal }: { idAwal: number | null; atu
 function Rincian({ id, putaran, onBerubah }: { id: number; putaran: number; onBerubah: (teks: string) => void }) {
     // `putaran` masuk kunci loader: sesudah tindakan, rinciannya dibaca ulang tanpa membuang yang tampil.
     const [load, ulang] = useLoad(useCallback(() => { void putaran; return baca(`/api/kasus?id=${id}`, (j) => j as unknown as RincianKasus, "Rincian kasus gagal dimuat."); }, [id, putaran]), { pertahankan: true });
-    const [aksi, setAksi] = useState<{ aksi: Aksi; dokumen?: Dokumen; bantuanId?: number } | null>(null), [semua, setSemua] = useState(false), [periksa, setPeriksa] = useState<{ sibuk?: boolean; galat?: string }>({});
+    const [aksi, setAksi] = useState<{ aksi: Aksi; dokumen?: Dokumen; bantuanId?: number } | null>(null), [semua, setSemua] = useState(false), [usul, setUsul] = useState(false), [periksa, setPeriksa] = useState<{ sibuk?: boolean; galat?: string }>({});
     const r = load.data;
     if (!r) return <div className="px-3">{load.status === "galat" ? <ErrorState title="Kasus belum bisa ditampilkan" message={load.error} onRetry={ulang} /> : <Skeleton rows={6} label="Memuat rincian kasus" />}</div>;
     const k = r.kasus, dok = semua ? r.dokumen : r.dokumen.slice(0, DOKUMEN_AWAL), boleh = (a: Aksi) => r.aksi.includes(a), bantuanSaya = r.bantuan.filter((b) => b.status === "diminta");
@@ -138,6 +141,7 @@ function Rincian({ id, putaran, onBerubah }: { id: number; putaran: number; onBe
                         {semua && k.dokumen > r.dokumen.length && <p className="fi-small fi-muted" style={{ margin: 0 }}>{r.dokumen.length} dari {k.dokumen} dokumen ditampilkan, yang bermasalah dulu.</p>}
                     </div>
                 </Section>
+                {r.panduan && <Section id="panduan" title="Panduan dari kasus ini"><div className="fi-sect-in">{r.panduan === "sudah" ? <p style={{ margin: 0 }}>Sudah diusulkan. Penanggung jawab panduan yang memeriksa dan mengesahkannya.</p> : <><p style={{ margin: 0 }}>Kalau cara menyelesaikannya berguna lagi, usulkan menjadi panduan supaya kasus serupa lebih cepat ditangani.</p><span><Button onClick={() => setUsul(true)}>Usulkan panduan…</Button></span></>}</div></Section>}
                 {r.bantuan.length > 0 && (
                     <Section id="bantuan" title="Bantuan divisi lain" subtitle={bantuanSaya.length ? `${bantuanSaya.length} menunggu jawaban` : "Semua sudah dijawab"}>
                         <div className="fi-sect-in"><ul aria-label="Bantuan divisi lain" className="grid gap-2" style={UL}>{r.bantuan.map((b) => (
@@ -151,6 +155,7 @@ function Rincian({ id, putaran, onBerubah }: { id: number; putaran: number; onBe
                         <li key={x.id} className="fi-small" style={{ overflowWrap: "anywhere" }}><span><b>{JEJAK[x.jenis] ?? x.jenis}</b>, {x.nama}, {waktuWita(x.pada)}{x.isi ? `. ${x.isi}` : ""}</span></li>))}</ul></div>
                 </Section>
             </div>
+            {usul && <Panduan r={r} onTutup={() => setUsul(false)} onSelesai={(t) => { setUsul(false); onBerubah(t); }} />}
             {aksi && <DialogAksi r={r} {...aksi} onTutup={() => setAksi(null)} onSelesai={onBerubah} />}
         </div>
     );
