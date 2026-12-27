@@ -251,7 +251,7 @@ test("kilometer dan catatan yang salah ketik bisa dibetulkan petugas, dan nota y
     // Dibandingkan juga dengan catatan lain pada hari yang sama, menurut urutan dicatatnya.
     await tolak(post("ga", "umum", "betulkanKm", { untuk: "catat", id: buruk.i, km: 12_039, ket: "x" }), 409, /lebih kecil/); await tolak(post("ga", "umum", "betulkanKm", { untuk: "catat", id: buruk.i, km: 120_411, ket: "x" }), 409, /lebih besar/);
     // Kilometer yang salah saat ban dilepas.
-    await ok(post("ga", "umum", "ban", { asetId: ban.id, indukId: null, km: 1_204_100 })); assert.equal(await nyata("SELECT km_total FROM umum_aset WHERE id = $1", [ban.id]), 1_083_950); await ok(post("ga", "umum", "betulkanKm", { untuk: "ban", id: ban.id, km: 260, ket: "Kelebihan nol" })); assert.equal(await nyata("SELECT km_total FROM umum_aset WHERE id = $1", [ban.id]), 260); await tolak(post("ga", "umum", "betulkanKm", { untuk: "ban", id: x.id, km: 1, ket: "x" }), 404, /./);
+    await ok(post("ga", "umum", "ban", { asetId: ban.id, indukId: null, km: 1_204_100 })); assert.equal(await nyata("SELECT km_total FROM umum_aset WHERE id = $1", [ban.id]), 1_083_950); await tolak(post("ga", "umum", "betulkanKm", { untuk: "ban", id: ban.id, km: 120_150, ket: "Layar lama" }), 409, /baru saja berubah/); await ok(post("ga", "umum", "betulkanKm", { untuk: "tempuh", id: ban.id, km: 260, ket: "Kelebihan nol" })); assert.equal(await nyata("SELECT km_total FROM umum_aset WHERE id = $1", [ban.id]), 260); await tolak(post("ga", "umum", "betulkanKm", { untuk: "tempuh", id: x.id, km: 1, ket: "x" }), 404, /./);
 });
 
 test("kiriman ulang dengan isi berbeda ditolak, dan nomor sesudah 999 tidak terpotong", { skip }, async () => {

@@ -105,7 +105,7 @@ export async function serahkanTx(tx: Tx, v: { id: string; asetId: string; keId: 
     // Unit dari satu permintaan yang diserahkan belakangan, diserahkan ulang sesudah ditolak, atau menggantikan unit sejenis yang ditolak, tetap menutup permintaannya.
     const [m] = v.mintaId || !v.keId ? [] : await baris<{ id: string }>(sql`SELECT m.id FROM umum_minta m WHERE m.jenis = 'aset' AND m.status = 'diserahkan' AND m.karyawan_id = ${v.keId}::uuid 
         AND (m.id IN (SELECT minta_id FROM umum_aset WHERE id = ${x.id}::uuid UNION ALL SELECT minta_id FROM umum_pegang WHERE aset_id = ${x.id}::uuid) OR (EXISTS (SELECT 1 FROM umum_pegang g JOIN umum_aset s ON s.id = g.aset_id WHERE g.minta_id = m.id AND g.status IN ('ditolak', 'batal') AND s.kelompok = ${x.kelompok})
-            AND (SELECT count(DISTINCT g.aset_id) FROM umum_pegang g WHERE g.minta_id = m.id AND g.status IN ('menunggu', 'diterima')) < ${butuh})) ORDER BY m.pada LIMIT 1`, tx);
+            AND (SELECT count(DISTINCT g.aset_id) FROM umum_pegang g WHERE g.minta_id = m.id AND g.status IN ('menunggu', 'diterima')) < ${butuh})) ORDER BY m.id IN (SELECT minta_id FROM umum_aset WHERE id = ${x.id}::uuid UNION ALL SELECT minta_id FROM umum_pegang WHERE aset_id = ${x.id}::uuid) DESC, m.pada LIMIT 1`, tx);
     // Kembali ke petugas umum: yang mencatatnya petugas itu sendiri, jadi langsung diterima.
     const pada = new Date(), langsung = !v.keId;
     await tx.insert(umumPegang).values({ id: v.id, asetId: x.id, dariId: dari?.id ?? null, keId: v.keId, kondisi: v.kondisi ?? x.kondisi, kelengkapan: v.kelengkapan ?? x.kelengkapan, ket: v.ket, lokasi: v.lokasi ?? "", km: v.km ?? null, bbm: v.bbm ?? "", fotoId: v.fotoId ?? null, kembali: v.kembali ?? null, mintaId: v.mintaId ?? m?.id ?? null, status: langsung ? "diterima" : "menunggu", olehId: a.id, olehNama: a.nama, pada, ...(langsung ? { diterimaNama: a.nama, diterimaPada: pada } : {}) });
@@ -176,18 +176,19 @@ export async function pasangBan(v: Isian, a: AktorUmum): Promise<object | Tolak>
     });
 }
 
-/** Salah ketik kilometer dibetulkan petugas; angka lamanya tetap di riwayat. Tanpa ini satu angka yang terlalu besar menolak semua catatan sesudahnya. `untuk` = catatan kendaraan, serah terima, atau ban: kilometer saat dipasang, atau jarak tempuhnya bila sudah dilepas. */
+/** Salah ketik kilometer dibetulkan petugas; angka lamanya tetap di riwayat. Tanpa ini satu angka yang terlalu besar menolak semua catatan sesudahnya. `untuk` = catatan kendaraan, serah terima, ban yang terpasang, atau jarak tempuh ban yang sudah dilepas. */
 export async function betulkanKm(v: Isian, a: AktorUmum): Promise<object | Tolak> {
     const id = idSah(v.id), untuk = teks(v.untuk, 10), km = kmAda(v.km), ket = teks(v.ket, 300), angka = (n: number) => n.toLocaleString("id-ID");
-    if (!id || !["catat", "serah", "ban"].includes(untuk)) return ASING;
+    if (!id || !["catat", "serah", "ban", "tempuh"].includes(untuk)) return ASING;
     if (km === null || Number.isNaN(km)) return tolak(400, "Isi kilometer yang benar.");
     if (!ket) return tolak(400, "Tulis alasan membetulkannya.");
     return jalankan(async (tx) => {
         await kunci(tx);
-        if (untuk === "ban") {
+        if (untuk === "ban" || untuk === "tempuh") {
             const x = await muatAset(tx, id), akhir = x?.indukId ? (await kmTerdekat(tx, x.indukId, "9999-12-31")).akhir : null;
             if (!x || x.kelompok !== "ban") return TIADA;
-            if (x.kmPasang === null) { // sudah dilepas: yang salah jarak tempuhnya
+            if ((x.kmPasang === null) !== (untuk === "tempuh")) return BERUBAH;
+            if (x.kmPasang === null) {
                 if (x.kmTotal === km) return { id };
                 await tx.update(umumAset).set({ kmTotal: km, diubahPada: new Date() }).where(eq(umumAset.id, id));
                 await catat(tx, id, `Jarak tempuhnya dibetulkan dari ${angka(x.kmTotal)} km menjadi ${angka(km)} km. ${ket}`, a);
