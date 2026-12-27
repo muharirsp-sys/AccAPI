@@ -49,17 +49,17 @@ export function FormDokumen({ d, ganti, hariIni, jaga, onTutup, onJadi }: Omit<B
                 <IsianPanjang label="Catatan" maks={1000} nilai={f.ket} onUbah={(ket) => ada({ ket })} />
             </div></details>
             <Centang label="Rahasia: hanya penanggung jawab, pencatat, dan yang diberi izin dokumen rahasia" nilai={f.rahasia} onUbah={(rahasia) => ada({ rahasia })} />
-            {d && d.rahasia !== f.rahasia && <Catatan>{SEMUA_VERSI}</Catatan>}
+            {d && d.rahasia !== f.rahasia && d.versi + (ganti ? 1 : 0) > 1 && <Catatan>Versi lamanya, termasuk berkasnya, {f.rahasia ? "ikut menjadi rahasia" : "ikut terbuka"} begitu versi ini disahkan.</Catatan>}
             {mirip && <IsianPanjang label="Bedanya dengan dokumen yang mirip" maks={300} help="Kosongkan bila suratnya memang sama." nilai={f.beda} onUbah={(x) => ada({ beda: x })} />}
         </DialogIsian>
     );
 }
 const LANGKAH: Record<LangkahDokumen, { tombol: string; jadi: string; ket?: string }> = { sah: { tombol: "Sahkan", jadi: "berlaku" }, tolak: { tombol: "Tolak", jadi: "ditolak" }, batal: { tombol: "Batalkan catatan", jadi: "dibatalkan" }, akhiri: { tombol: "Akhiri", jadi: "diakhiri", ket: "Untuk dokumen yang tidak dipakai lagi. Yang diperpanjang dicatat sebagai versi baru." } };
-export function FormLangkah({ d, langkah, sendiri, lama, hariIni, jaga, onTutup, onJadi }: Bentuk & { d: D; langkah: LangkahDokumen; sendiri: boolean; /** Versi yang berhenti berlaku bila ini disahkan. */ lama?: number; hariIni: string }) {
+export function FormLangkah({ d, langkah, sendiri, lama, hariIni, jaga, onTutup, onJadi }: Bentuk & { d: D; langkah: LangkahDokumen; sendiri: boolean; /** Versi yang berhenti berlaku bila ini disahkan. */ lama?: D; hariIni: string }) {
     const [ket, setKet] = useState(""), x = LANGKAH[langkah], lewat = d.sampai !== null && d.sampai < hariIni, perlu = langkah !== "sah" || sendiri || lewat;
     return (
         <DialogIsian jaga={jaga} terisi={ket !== ""} open onClose={onTutup} title={`${x.tombol} ${d.nomor}${d.versi > 1 ? ` versi ${d.versi}` : ""}?`} cancelLabel="Kembali" tone={langkah === "sah" ? "primary" : "negative"} confirmLabel={x.tombol} confirmDisabled={perlu && !ket.trim() ? "Tulis alasannya" : undefined}
-            description={langkah === "sah" ? [d.judul, d.sampai ? `berlaku sampai ${tanggalWita(d.sampai)}` : d.tanpaBatas && "tanpa batas waktu", lama && `versi ${lama} berhenti berlaku`].filter(Boolean).join(", ") : x.ket} onConfirm={async () => { await tindak("langkah", { id: d.id, langkah, ket, versi: d.diubah }); onJadi(`${d.nomor} ${x.jadi}.`); }}>
+            description={langkah === "sah" ? [d.judul, d.sampai ? `berlaku sampai ${tanggalWita(d.sampai)}` : d.tanpaBatas && "tanpa batas waktu", lama && `versi ${lama.versi} berhenti berlaku`, lama && lama.rahasia !== d.rahasia && `semua versinya ${d.rahasia ? "menjadi rahasia" : "terbuka untuk umum"}`].filter(Boolean).join(", ") : x.ket} onConfirm={async () => { await tindak("langkah", { id: d.id, langkah, ket, versi: d.diubah }); onJadi(`${d.nomor} ${x.jadi}.`); }}>
             <IsianPanjang label={langkah !== "sah" ? "Alasan" : lewat ? "Kenapa disahkan walau masa berlakunya sudah lewat" : sendiri ? "Anda yang mencatatnya. Kenapa disahkan sendiri" : "Catatan"} required={perlu} nilai={ket} onUbah={setKet} />
         </DialogIsian>
     );

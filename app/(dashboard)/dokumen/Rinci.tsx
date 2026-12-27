@@ -56,7 +56,7 @@ export default function Rinci({ id, di: tujuan, kabar, jaga, buka, onKembali }: 
             {di === "atur" && <FormAtur d={d} {...form} />}
             {di === "pinjam" && <FormPinjam d={d} {...form} />}
             {di === "lagi" && <FormLagi d={d} hariIni={hariIni} {...form} />}
-            {di !== null && typeof di === "object" && <FormLangkah d={d} langkah={di.langkah} sendiri={sendiri} lama={di.langkah === "sah" ? pakai?.versi : undefined} hariIni={hariIni} {...form} />}
+            {di !== null && typeof di === "object" && <FormLangkah d={d} langkah={di.langkah} sendiri={sendiri} lama={di.langkah === "sah" ? pakai : undefined} hariIni={hariIni} {...form} />}
         </div>
     );
 }

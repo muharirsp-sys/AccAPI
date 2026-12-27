@@ -9,13 +9,13 @@ import { baris } from "@/lib/hr/dasar";
 import { kirimPesanan } from "@/lib/pembelian/db";
 import type { Tawaran } from "@/lib/umum/aturan";
 import { dugaanSama, nilaiHarga, samarRekening, syaratPemasok, type BankAccurate, type Bentuk, type IsiUsul, type JenisUsul, type KelompokPemasok, type StatusPemasok, type StatusUsul, type TitikHarga, type Ukuran } from "./aturan";
-import { muatCiri, type AktorPemasok } from "./db";
+import { PIHAK, muatCiri, type AktorPemasok } from "./db";
 
 const iso = (k: SQL) => sql`to_char(${k}, 'YYYY-MM-DD')`, jam = (k: SQL) => sql`to_char(${k} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 /** Riwayat harga setahun; salinan LPB sendiri baru ada sejak akhir September 2026. */
 const HARI_RIWAYAT = 365;
-type BarisUsul = { id: string; pemasokId: string; kode: string; nama: string; jenis: JenisUsul; isi: IsiUsul; alasan: string; berkasId: string | null; status: StatusUsul; olehId: string; oleh: string; pada: string; putus: string | null; putusPada: string | null; putusKet: string };
-const daftarUsul = (hanya: SQL) => baris<BarisUsul>(sql`SELECT u.id, u.pemasok_id AS "pemasokId", p.kode, p.nama, u.jenis, u.isi, u.alasan, u.berkas_id AS "berkasId", u.status, u.oleh_id AS "olehId", u.oleh_nama AS oleh, ${jam(sql`u.pada`)} AS pada, u.putus_nama AS putus, ${jam(sql`u.putus_pada`)} AS "putusPada", u.putus_ket AS "putusKet" FROM pemasok_usul u JOIN pemasok p ON p.id = u.pemasok_id WHERE ${hanya} ORDER BY u.status = 'menunggu' DESC, u.pada DESC LIMIT 200`);
+type BarisUsul = { id: string; pemasokId: string; kode: string; nama: string; jenis: JenisUsul; isi: IsiUsul; alasan: string; berkasId: string | null; status: StatusUsul; /** Yang tidak boleh mengesahkannya. */ pihak: string[]; oleh: string; pada: string; putus: string | null; putusPada: string | null; putusKet: string };
+const daftarUsul = (hanya: SQL) => baris<BarisUsul>(sql`SELECT u.id, u.pemasok_id AS "pemasokId", p.kode, p.nama, u.jenis, u.isi, u.alasan, u.berkas_id AS "berkasId", u.status, ${PIHAK} AS pihak, u.oleh_nama AS oleh, ${jam(sql`u.pada`)} AS pada, u.putus_nama AS putus, ${jam(sql`u.putus_pada`)} AS "putusPada", u.putus_ket AS "putusKet" FROM pemasok_usul u JOIN pemasok p ON p.id = u.pemasok_id WHERE ${hanya} ORDER BY u.status = 'menunggu' DESC, u.pada DESC LIMIT 200`);
 /** Rekening penuh hanya untuk yang mengurus atau mengesahkan. */
 const samarkan = (u: BarisUsul, penuh: boolean): BarisUsul => (penuh || !u.isi.rekening ? u : { ...u, isi: { rekening: { ...u.isi.rekening, nomor: samarRekening(u.isi.rekening.nomor), pastikan: "" } } });
 
@@ -31,7 +31,7 @@ export async function isiPemasok(a: AktorPemasok, hariIni: string) {
     const sudah = new Set(putus.flatMap((x) => [`${x.a}|${x.b}`, `${x.b}|${x.a}`])), nama = new Map(ciri.map((c) => [c.id, `${c.kode} ${c.nama}`]));
     return { rows, usul: usul.map((u) => samarkan(u, penuh)), dugaan: dugaanSama(ciri).filter((d) => !sudah.has(`${d.a}|${d.b}`)).map((d) => ({ ...d, namaA: nama.get(d.a)!, namaB: nama.get(d.b)! })), tunggal, dibaca: baca?.pada ?? null };
 }
-export const jumlahPemasok = async (a: AktorPemasok) => { const [r] = await baris<{ n: number }>(sql`SELECT count(*)::int AS n FROM pemasok_usul u WHERE u.status = 'menunggu' AND u.oleh_id <> ${a.id}`); return { jumlah: a.hak.sahkan ? r.n : 0 }; };
+export const jumlahPemasok = async (a: AktorPemasok) => { const [r] = await baris<{ n: number }>(sql`SELECT count(*)::int AS n FROM pemasok_usul u WHERE u.status = 'menunggu' AND NOT ${a.id} = ANY(${PIHAK})`); return { jumlah: a.hak.sahkan ? r.n : 0 }; };
 export type PilihPemasok = { id: string; kode: string; nama: string; kelompok: KelompokPemasok; status: StatusPemasok };
 export const pilihanPemasok = () => baris<PilihPemasok>(sql`SELECT id, kode, nama, kelompok, status FROM pemasok WHERE gabung_ke IS NULL AND status <> 'mati' ORDER BY upper(nama)`);
 

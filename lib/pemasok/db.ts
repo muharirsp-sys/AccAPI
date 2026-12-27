@@ -15,10 +15,13 @@ import { catat, kunci } from "@/lib/umum/dasar";
 import { BENTUK, IZIN_PEMASOK, KELOMPOK_PEMASOK, STATUS_PEMASOK, alurUsul, cariNama, dugaanSama, lebihKetat, normaNama, perluPeriksa, syaratKurang, syaratPemasok, tahanBeli, type Bentuk, type Ciri, type HakPemasok, type IsiGabung, type IsiRekening, type JenisUsul, type KelompokPemasok, type LangkahUsul, type StatusPemasok } from "./aturan";
 import { kodeBaru } from "./cermin";
 
+const DIUBAH = "Data pemasok diubah";
 export type AktorPemasok = { id: string; nama: string; hak: HakPemasok };
 export const hakPemasok = (izin: ReadonlySet<string>): HakPemasok => ({ lihat: izin.has(IZIN_PEMASOK.lihat), kelola: izin.has(IZIN_PEMASOK.kelola), sahkan: izin.has(IZIN_PEMASOK.sahkan) });
 export const akunPemasok = (session: { user: { id: string; name?: string | null } }, izin: ReadonlySet<string>): AktorPemasok => ({ id: session.user.id, nama: session.user.name ?? session.user.id, hak: hakPemasok(izin) });
 
+/** Akun yang tidak boleh mengesahkan usulan `u`: pengusulnya. Untuk pendaftaran juga setiap orang yang pernah mengajukannya atau mengubah datanya sesudah diajukan, supaya selalu ada orang kedua (Q482). */
+export const PIHAK = sql`(CASE WHEN u.jenis = 'periksa' THEN ARRAY(SELECT s.oleh_id FROM pemasok_usul s WHERE s.pemasok_id = u.pemasok_id AND s.jenis = 'periksa' UNION SELECT j.oleh_id FROM umum_jejak j WHERE j.ref_id = u.pemasok_id AND j.pada >= u.pada AND j.ket = ${DIUBAH}) ELSE ARRAY[u.oleh_id] END)`;
 /** Ciri tiap pemasok yang masih berdiri sendiri, untuk mencari yang sama. */
 export async function muatCiri(x?: Pick<Tx, "execute">): Promise<(Ciri & { kode: string })[]> {
     return baris<Ciri & { kode: string }>(sql`SELECT p.id, p.kode, p.nama, coalesce(nullif(p.npwp, ''), (SELECT max(npwp) FROM pemasok_accurate a WHERE a.pemasok_id = p.id), '') AS npwp, coalesce(nullif(p.telepon, ''), (SELECT max(telepon) FROM pemasok_accurate a WHERE a.pemasok_id = p.id), '') AS telepon,
@@ -42,13 +45,15 @@ export async function simpanPemasok(v: Isian, a: AktorPemasok): Promise<object |
         if (!baru && (!ada || ada.gabungKe)) return ada ? BERUBAH : TIADA;
         if (ada && ada.diubahPada.toISOString() !== v.versi) return BERUBAH;
         if (ada && ada.nama !== isi.nama && (await tx.select({ id: pemasokAccurate.id }).from(pemasokAccurate).where(eq(pemasokAccurate.pemasokId, id))).length) return tolak(409, "Nama pemasok yang ada di Accurate mengikuti Accurate. Ubah di sana, lalu tunggu paling lama tiga jam.");
+        // Penahanan dan pembatasan mengikuti namanya saat pembelian diketik, jadi yang tidak bisa melepasnya juga tidak bisa mengganti namanya.
+        if (ada && ada.nama !== isi.nama && (ada.status === "terbatas" || tahanBeli(ada.status)) && !a.hak.sahkan) return tolak(403, `Pemasok ini berstatus ${STATUS_PEMASOK[ada.status].toLowerCase()}. Namanya hanya bisa diganti oleh yang mengesahkan pemasok.`);
         const semua = (await muatCiri(tx)).filter((c) => c.id !== id), [kembar] = semua.filter((c) => c.nama.toUpperCase() === isi.nama.toUpperCase());
         if (kembar) return tolak(409, `${isi.nama} sudah terdaftar sebagai ${kembar.kode}.`);
         const mirip = dugaanSama([{ id, nama: isi.nama, npwp: isi.npwp, telepon: isi.telepon, rekening: [] }, ...semua]).filter((d) => d.a === id || d.b === id).map((d) => { const c = semua.find((s) => s.id === (d.a === id ? d.b : d.a))!; return `${c.kode} ${c.nama} (${d.sebab.join(" dan ")} sama)`; });
         if (baru && mirip.length && !beda) return tolak(409, `Mirip dengan ${mirip.slice(0, 3).join(", ")}. Pakai yang sudah ada, atau tulis bedanya untuk tetap mendaftarkan.`);
         if (ada) {
             await tx.update(pemasok).set({ ...isi, diubahNama: a.nama, diubahPada: pada }).where(eq(pemasok.id, id));
-            await catat(tx, id, "Data pemasok diubah", a, { lama: Object.fromEntries(Object.keys(isi).map((k) => [k, ada[k as keyof typeof isi]])), baru: isi });
+            await catat(tx, id, DIUBAH, a, { lama: Object.fromEntries(Object.keys(isi).map((k) => [k, ada[k as keyof typeof isi]])), baru: isi });
             return { id, kode: ada.kode };
         }
         const kode = await kodeBaru(tx), kurang = syaratKurang(kelompok, bentuk, syarat);
@@ -163,7 +168,8 @@ export async function putusUsul(v: Isian, a: AktorPemasok, hariIni: string): Pro
         await kunci(tx);
         const [u] = await tx.select().from(pemasokUsul).where(eq(pemasokUsul.id, id)), p = u ? await muat(tx, u.pemasokId) : null, pada = new Date();
         if (!u || !p) return TIADA;
-        const salah = alurUsul(u.status, langkah, { pengusul: u.olehId === a.id, kelola: a.hak.kelola, sahkan: a.hak.sahkan }, ket);
+        const [{ pihak }] = await baris<{ pihak: string[] }>(sql`SELECT ${PIHAK} AS pihak FROM pemasok_usul u WHERE u.id = ${id}::uuid`, tx);
+        const salah = alurUsul(u.status, langkah, { pengusul: pihak.includes(a.id), kelola: a.hak.kelola, sahkan: a.hak.sahkan }, ket);
         if (salah) return tolak(409, salah);
         if (langkah === "sah" && u.jenis === "periksa") {
             const kurang = syaratKurang(p.kelompok, p.bentuk, p.syarat);

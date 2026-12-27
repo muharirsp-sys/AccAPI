@@ -82,12 +82,12 @@ export type IsiRekening = { bank: string; nomor: string; atasNama: string; mulai
 export type IsiGabung = { keId: string; keNama: string };
 export type IsiUsul = { periksa?: { kurang: string[] }; rekening?: IsiRekening; gabung?: IsiGabung };
 export type LangkahUsul = "sah" | "ditolak" | "batal";
-/** null = boleh. Pengusul tidak bisa mengesahkan usulannya sendiri, juga dengan alasan (Q482). */
+/** null = boleh. Pengusul tidak bisa mengesahkan usulannya sendiri, juga dengan alasan (Q482). Siapa saja yang dianggap pengusul: PIHAK di ./db. */
 export function alurUsul(status: StatusUsul, l: LangkahUsul, p: { pengusul: boolean; kelola: boolean; sahkan: boolean }, ket: string): string | null {
     if (status !== "menunggu") return `Usulan ini sudah berstatus ${STATUS_USUL[status].toLowerCase()}. Muat ulang layar.`;
     if (l === "batal") return !p.pengusul && !p.kelola ? "Hanya pengusul atau petugas pemasok yang bisa membatalkan." : ket ? null : "Tulis alasan pembatalannya.";
     if (!p.sahkan) return "Akun Anda belum diberi izin mengesahkan usulan pemasok.";
-    if (l === "sah" && p.pengusul) return "Usulan Anda sendiri harus diperiksa orang lain.";
+    if (l === "sah" && p.pengusul) return "Yang Anda ajukan atau ubah sendiri harus diperiksa orang lain.";
     return l === "ditolak" && !ket ? "Tulis alasan menolaknya." : null;
 }
 /** Empat angka terakhir saja, untuk yang tidak mengurus rekening. */
