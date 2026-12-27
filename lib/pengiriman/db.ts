@@ -15,6 +15,7 @@ import { kodeDasar } from "@/lib/form-kontrol/peluang-db";
 import { waktuFoto } from "@/lib/form-kontrol/luring";
 import { tambahHari } from "@/lib/form-kontrol/saran-stok";
 import { bacaKalender } from "@/lib/kpi-sales-db";
+import { kesiapanKendaraan } from "@/lib/umum/kesiapan";
 import { ALASAN_TOLAK, IZIN_COD, IZIN_KIRIM, IZIN_NOTA_INCASO, batasKirim, bolehNota, halanganTutup, kembaliBarang, type Halangan, type IsianHasil, type NotaAsli, type StatusJalan } from "./aturan";
 
 export type Aktor = { id: string; nama: string; izin: ReadonlySet<string> };
@@ -42,8 +43,8 @@ const TIDAK_ADA = tolak(404, "TIDAK_ADA", "Data pengiriman ini tidak ada lagi. M
 export const pemegangIzin = (kunci: string) => db.selectDistinct({ id: user.id, nama: user.name }).from(user).innerJoin(userGroup, eq(userGroup.userId, user.id)).innerJoin(groupPermission, eq(groupPermission.groupId, userGroup.groupId))
     .where(and(eq(groupPermission.permissionKey, kunci), sql`${user.banned} IS NOT TRUE`)).orderBy(user.name);
 export async function dataSusun() {
-    const [driver, kendaraan] = await Promise.all([pemegangIzin(IZIN_KIRIM.driver), db.select().from(K).orderBy(K.plat)]);
-    return { driver, kendaraan };
+    const [driver, kendaraan, siap] = await Promise.all([pemegangIzin(IZIN_KIRIM.driver), db.select().from(K).orderBy(K.plat), kesiapanKendaraan()]);
+    return { driver, kendaraan: kendaraan.map((k) => ({ ...k, halangan: siap.get(k.id)?.halangan ?? null, cek: siap.get(k.id)?.cek ?? null, terdaftar: siap.has(k.id) })) };
 }
 
 export type FakturKirim = { id: number; nomor: string; tanggal: string; customerNo: string; toko: string; alamat: string; area: string; divisi: string; nilai: number; barang: number | null; keadaan: "bebas" | "ulang" | "terpakai"; perjalananId: number | null; driver: string | null; hasil: string | null };
@@ -86,6 +87,8 @@ export async function simpanPerjalanan(b: Record<string, unknown>, a: Aktor, har
     return db.transaction(async (tx) => {
         const [k] = await tx.select().from(K).where(and(eq(K.id, Number(b.kendaraanId) || 0), eq(K.aktif, true)));
         if (!k) return tolak(400, "KENDARAAN_TIDAK_SAH", "Pilih kendaraan yang masih aktif.");
+        const halangan = (await kesiapanKendaraan(tx, k.id)).get(k.id)?.halangan;
+        if (halangan) return tolak(409, "KENDARAAN_DITAHAN", halangan);
         const nilai = { tanggal, kendaraanId: k.id, driverId: driver.id, driverNama: driver.nama, kernet: teks(b.kernet, 100) };
         if (id !== null) {
             const p = await kunciJalan(tx, id);
@@ -190,6 +193,8 @@ export async function berangkat(id: number, a: Aktor, kini = new Date()): Promis
         if (!p || (p.driverId !== a.id && !a.izin.has(IZIN_KIRIM.atur))) return TIDAK_ADA;
         if (p.status !== "disusun") return tolak(409, "SUDAH_BERANGKAT", "Perjalanan ini sudah berangkat atau dibatalkan.");
         if (p.tanggal > wita(kini)) return tolak(409, "BELUM_WAKTUNYA", "Perjalanan ini dijadwalkan untuk hari berikutnya. Ganti tanggalnya bila memang berangkat sekarang.");
+        const halangan = (await kesiapanKendaraan(tx, p.kendaraanId)).get(p.kendaraanId)?.halangan;
+        if (halangan) return tolak(409, "KENDARAAN_DITAHAN", halangan);
         const nota = await baris<{ nomor: string; ada: boolean }>(sql`SELECT n.nomor, f.id IS NOT NULL AS ada FROM kirim_nota n LEFT JOIN sales_invoice f ON f.id = n.faktur_id WHERE n.perjalanan_id = ${id} ORDER BY n.nomor`, tx);
         const [ada] = await tx.select({ id: srb.id }).from(srb).where(eq(srb.perjalananId, id)).limit(1);
         if (!nota.length && !ada) return tolak(409, "KOSONG", "Belum ada faktur atau SRB di perjalanan ini.");
@@ -432,14 +437,15 @@ export const daftarPerjalanan = (hariIni: string) => baris<PerjalananRingkas>(sq
     WHERE p.status IN ('disusun', 'berangkat', 'kembali') OR (p.status = 'ditutup' AND p.tanggal >= ${tambahHari(hariIni, -7)}::date)
     GROUP BY p.id, k.plat ORDER BY (p.status = 'ditutup'), p.tanggal DESC, p.id DESC LIMIT 300`);
 
-export type PerjalananDriver = Pick<PerjalananRinci, "id" | "tanggal" | "status" | "plat" | "kernet" | "berangkatPada" | "kembaliPada" | "nota" | "srb">;
+export type PerjalananDriver = Pick<PerjalananRinci, "id" | "tanggal" | "status" | "plat" | "kernet" | "berangkatPada" | "kembaliPada" | "nota" | "srb"> & { siap: { halangan: string | null; cek: string | null } | null };
 /** Perjalanan milik driver ini: yang disusun sampai besok, yang sedang di jalan, dan yang kembali tetapi belum ditutup. */
 export async function perjalananDriver(userId: string, hariIni: string): Promise<PerjalananDriver[]> {
     const p = await db.select({ p: P, plat: K.plat }).from(P).innerJoin(K, eq(K.id, P.kendaraanId)).where(and(eq(P.driverId, userId), sql`(${P.status} IN ('berangkat', 'kembali') OR (${P.status} = 'disusun' AND ${P.tanggal} <= ${tambahHari(hariIni, 1)}))`)).orderBy(P.tanggal, P.id).limit(10);
     return Promise.all(p.map(async ({ p: x, plat }) => {
         await isiRincian(db, x.id);
-        const [nota, retur] = await Promise.all([notaRinci(db, x.id), srbJalan(x.id)]);
-        return { id: x.id, tanggal: x.tanggal, status: x.status, plat, kernet: x.kernet, berangkatPada: jam(x.berangkatPada), kembaliPada: jam(x.kembaliPada), nota, srb: retur };
+        // Pemeriksaan kendaraan hanya berarti sebelum berangkat (Q513); null = kendaraannya belum terdaftar sebagai aset.
+        const [nota, retur, siap] = await Promise.all([notaRinci(db, x.id), srbJalan(x.id), x.status === "disusun" ? kesiapanKendaraan(db, x.kendaraanId).then((m) => m.get(x.kendaraanId) ?? null) : null]);
+        return { id: x.id, siap: siap && { halangan: siap.halangan, cek: siap.cek }, tanggal: x.tanggal, status: x.status, plat, kernet: x.kernet, berangkatPada: jam(x.berangkatPada), kembaliPada: jam(x.kembaliPada), nota, srb: retur };
     }));
 }
 

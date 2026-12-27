@@ -356,6 +356,18 @@ Petugas: `/penilaian` -> `/api/penilaian` -> `lib/kinerja/db.ts`; `/rekrutmen` -
 - Izin: `kinerja.lihat`, `.kelola`, `.sahkan`; `rekrutmen.ajukan`, `.kelola`, `.sahkan`; `pelatihan.kelola`, `.sahkan`. Atasan menilai timnya tanpa izin tambahan. SuPer AI tidak membaca datanya.
 - Uji: `lib/{kinerja,rekrutmen,pelatihan}/aturan.test.ts`, `lib/hr/{ringkasan,kinerja-pg}.test.ts`, `tests/fiori-{penilaian,rekrutmen,pelatihan,saya-kinerja}.spec.ts` (API dipalsukan, alat bantu `tests/helpers/hr.ts`).
 
+### Urusan umum: permintaan, barang kantor, aset, kendaraan, perbaikan (28 Des 2026, owner Q468-Q477, Q492-Q534)
+Petugas: `/umum` -> `/api/umum` -> `lib/umum/{beli,aset,kendaraan,lihat}.ts`. Karyawan: `/saya?bagian=barang` -> `/api/saya` -> `lib/umum/saya.ts`, tulisannya lewat fungsi yang sama. Aturan murni di `lib/umum/aturan.ts`. Tabel `umum_*` 0087; `kirim_kendaraan` tetap daftar kendaraannya, dan asetnya menunjuk ke situ.
+- Aplikasi tidak membeli, tidak membayar, dan tidak menulis ke Accurate. Nomor faktur, bukti bayar, dan nomor aset tetap di Accurate hanya dicatat. Nilai buku dan penyusutan tidak ditampilkan karena belum terbaca dari Accurate. Barang hilang atau rusak tidak memotong gaji siapa pun (Q501).
+- Persetujuan pembelian: sampai batas di Pengaturan oleh `umum.setuju`, di atasnya (atau bila batas kosong) oleh `umum.setuju_atas`. Pembelian 14 hari terakhir dengan pemohon atau barang yang sama dijumlahkan (`serupa`) supaya tidak terpecah di bawah batas. Yang datang lebih mahal kembali menunggu persetujuan.
+- Sisa barang kantor = jumlah `umum_gerak`, yang hanya bisa ditambah. Saran beli memakai pemakaian 90 hari dan baru dihitung sesudah catatannya 14 hari; sebelum itu hanya batas paling sedikit yang dipakai (`saranBeli`). Tidak pernah menjadi permintaan sendiri.
+- Aset yang dibeli lewat permintaan langsung terdaftar per unit dan menunggu pemohonnya menekan Terima. Pemegang diambil dari serah terima terakhir yang diterima.
+- Kendaraan ditahan (`lib/umum/kesiapan.ts`) bila kondisinya rusak, pemeriksaan terakhirnya tidak layak, atau sedang diperbaiki; `lib/pengiriman/db.ts` menolak menyusun dan memberangkatkannya. Kendaraan yang belum didaftarkan sebagai aset tidak ditahan. BBM yang menyimpang hanya ditandai untuk diperiksa. Kilometer yang salah ketik dibetulkan petugas (`betulkanKm`: catatan, serah terima, atau ban) dan catatan yang keliru dibatalkan (`batalCatat`); keduanya beralasan dan tertulis di riwayat.
+- Label QR (`/api/umum/label?kode=`) dibuat `lib/umum/label.ts` tanpa layanan luar; isinya alamat `/saya?bagian=barang&kode=`, dan yang terlihat tetap menurut akun yang membukanya.
+- Foto dan nota disimpan di `umum_berkas`, dibuka lewat `/api/umum/berkas/[id]` (pemegang izin, pengunggah, atau penerima asetnya).
+- Izin (`IZIN_UMUM`): `umum.kelola`, `.setuju`, `.setuju_atas`, `.bayar`, `.atur`. Meminta, melapor, dan menerima barang tidak perlu izin. Beranda: ubin Urusan Umum (`?jumlah=1`).
+- Uji: `lib/umum/{aturan,label,umum-pg}.test.ts`, `tests/fiori-umum.spec.ts`, kendaraan ditahan di `tests/fiori-pengiriman.spec.ts` (API dipalsukan).
+
 ### Ruang Kerja (shell Fiori sejak S1a, Oktober 2026)
 ```
 DashboardLayout -> session + RBAC union -> SidebarLayout (identitas akun)

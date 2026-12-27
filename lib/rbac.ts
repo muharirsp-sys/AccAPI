@@ -28,6 +28,7 @@ import { IZIN_PERIKSA_SEMUA } from "./periksa/aturan";
 import { IZIN_HR_SEMUA } from "./hr/aturan";
 import { IZIN_GAJI_SEMUA } from "./gaji/aturan";
 import { IZIN_KINERJA_SEMUA } from "./kinerja/aturan";
+import { IZIN_UMUM_SEMUA } from "./umum/aturan";
 import { IZIN_REKRUT_SEMUA } from "./rekrutmen/aturan";
 import { IZIN_LATIH_SEMUA } from "./pelatihan/aturan";
 import { IZIN_LIHAT_PROMO } from "./promo-persetujuan";
@@ -192,6 +193,8 @@ export const permissionActions = [
     "unduh", "bayar",
     // Rekrutmen (Q407): label saja (registry rekrutmen; bukan AppModule). `kelola` dan `sahkan` dipakai bersama modul lain, juga oleh Penilaian dan Pelatihan.
     "ajukan",
+    // Urusan Umum (Q473): label saja (registry umum; bukan AppModule). `kelola`, `setuju`, `bayar`, dan `atur` dipakai bersama modul lain.
+    "setuju_atas",
 ] as const;
 export type PermissionAction = (typeof permissionActions)[number];
 
@@ -264,13 +267,13 @@ export const actionLabels: Record<PermissionAction, string> = {
     pantau_sales: "Pantau Pengajuan (Salesman)",
     isi: "Cetak Bernomor dan Catat Formulir",
     periksa: "Periksa (Pusat Pemulihan: formulir; Program Toko: bukti dari toko; Gaji: hitungan gaji dan memasukkan insentif)",
-    kelola: "Kelola (Karyawan: petugas HRD; Gaji: penyusun gaji; Penilaian, Rekrutmen, dan Pelatihan: petugasnya; Pusat Pemulihan: gangguan; SuPer AI: kuota dan nyala/mati; Program Toko: buat program dan pesertanya; Toko NKA: jaringan, gudang, outlet, dan urusan kantor pusat)",
+    kelola: "Kelola (Karyawan: petugas HRD; Gaji: penyusun gaji; Penilaian, Rekrutmen, dan Pelatihan: petugasnya; Pusat Pemulihan: gangguan; SuPer AI: kuota dan nyala/mati; Program Toko: buat program dan pesertanya; Toko NKA: jaringan, gudang, outlet, dan urusan kantor pusat; Urusan Umum: petugas umum)",
     sm: "Setujui sebagai Sales Manager",
     accounting: "Setujui sebagai Accounting dan Berlakukan",
     tutup_accounting: "Selesaikan Bagian Accounting di Penutupan Hari",
     tax_review: "Setujui atau Kembalikan Pajak Klaim (hanya tim Tax)",
     ...DIVISI,
-    atur: "Kepala Bagian: bagi tugas, petugas, dan pemeriksaan (Gudang: rak, barang bermasalah, dan jadwal hitung; Pembelian: aturan beli, stok pengaman, dan target)",
+    atur: "Kepala Bagian: bagi tugas, petugas, dan pemeriksaan (Gudang: rak, barang bermasalah, dan jadwal hitung; Pembelian: aturan beli, stok pengaman, dan target; Urusan Umum: batas nilai persetujuan dan daftar pemeriksaan kendaraan)",
     lihat: "Lihat (Gaji: nominal semua orang; Penilaian: nilai semua orang; Kamus KPI: angka seluruh perusahaan; Pelanggan 360 dan Toko NKA: divisi sesuai tugas; Gudang: jumlah stok dan tanggal kedaluwarsa; Pembelian: saran beli dan pesanan)",
     sahkan_finance: "Setujui Definisi Nilai Uang dan Terbitkan Laporan",
     sahkan_sales: "Setujui Definisi Distribusi dan Aktivitas",
@@ -286,7 +289,7 @@ export const actionLabels: Record<PermissionAction, string> = {
     driver: "Driver: Bukti dari Toko",
     periksa_bukti: "Periksa Bukti Bayar (Admin Collection)",
     putus: "Credit Control: Putuskan Pengajuan dan Beri Pengecualian",
-    setuju: "Setujui Pengajuan Orang Lain (Gudang: selisih hitung stok; Dana Marketing, Manajemen, dan Tutup Buku: usulan dan pengesahan)",
+    setuju: "Setujui Pengajuan Orang Lain (Gudang: selisih hitung stok; Dana Marketing, Manajemen, dan Tutup Buku: usulan dan pengesahan; Urusan Umum: pembelian sampai batas nilai)",
     tanggapi: "Jawab Temuan yang Ditugaskan kepadanya",
     rahasia: "Lihat Temuan Sensitif (hanya pengawas yang ditunjuk)",
     harga: "Lihat Harga Beli, Nilai Pesanan, dan Margin",
@@ -294,8 +297,9 @@ export const actionLabels: Record<PermissionAction, string> = {
     hadir: "Petugas Kehadiran: Laporan Mesin, Pembetulan, dan Jam Kerja",
     aduan: "Terima Pengaduan Karyawan (hanya yang ditunjuk)",
     unduh: "Unduh Excel Gaji",
-    bayar: "Catat Pembayaran Gaji",
+    bayar: "Catat Pembayaran (Gaji: gaji karyawan; Urusan Umum: penggantian uang karyawan)",
     ajukan: "Ajukan Permintaan Karyawan (Kepala Bagian)",
+    setuju_atas: "Setujui Pembelian di Atas Batas Nilai dan Pelepasan Aset",
 };
 
 /** SATU sumber label modul untuk layar grup/izin (S7a): semua modul registry, termasuk `form_kontrol` dan `pemulihan` yang bukan AppModule. */
@@ -328,6 +332,7 @@ export const permissionModuleLabels: Record<PermissionModule, string> = {
     kinerja: "Penilaian Kinerja",
     rekrutmen: "Rekrutmen",
     pelatihan: "Pelatihan",
+    umum: "Urusan Umum",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -603,6 +608,8 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     { prefix: "/penilaian", module: "users", action: "manage", anyOf: IZIN_KINERJA_SEMUA },
     { prefix: "/rekrutmen", module: "users", action: "manage", anyOf: IZIN_REKRUT_SEMUA },
     { prefix: "/pelatihan", module: "users", action: "manage", anyOf: IZIN_LATIH_SEMUA },
+    // Urusan Umum (Q468-Q534): tindakannya menurut izin akun (API); permintaan dan laporan rusak dari karyawan ada di Halaman Saya.
+    { prefix: "/umum", module: "users", action: "manage", anyOf: IZIN_UMUM_SEMUA },
     { prefix: "/persetujuan-promo", module: "summary", action: "view", anyOf: IZIN_LIHAT_PROMO },
     { prefix: "/rekap-promo", module: "summary", action: "view" },
     { prefix: "/normalisasi-diskon", module: "summary", action: "view" },

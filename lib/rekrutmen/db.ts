@@ -76,7 +76,7 @@ export async function simpanButuh(v: Isian, a: AktorRekrut, hariIni: string): Pr
         const isi = { jabatanId, jumlah, alasan, kemampuan, sebelum, mendesak, anggaran }, [ada] = await tx.select().from(hrButuh).where(eq(hrButuh.id, id)), [j] = await tx.select().from(hrJabatan).where(eq(hrJabatan.id, jabatanId));
         if (ada) return ada.olehId === a.id && isiSama(ada, isi) ? { id, nomor: ada.nomor } : SUDAH_ADA;
         if (!j?.aktif) return BERUBAH;
-        const awal = `PK-${hariIni.slice(0, 4)}-`, [{ n }] = await baris<{ n: string }>(sql`SELECT lpad((coalesce(max(substr(nomor, 9)::int), 0) + 1)::text, 3, '0') AS n FROM hr.butuh WHERE nomor LIKE ${`${awal}%`}`, tx), nomor = `${awal}${n}`;
+        const awal = `PK-${hariIni.slice(0, 4)}-`, [{ n }] = await baris<{ n: number }>(sql`SELECT coalesce(max(substr(nomor, 9)::int), 0) + 1 AS n FROM hr.butuh WHERE nomor LIKE ${`${awal}%`}`, tx), nomor = `${awal}${String(n).padStart(3, "0")}`;
         await tx.insert(hrButuh).values({ id, nomor, ...isi, olehId: a.id, olehNama: a.nama, pada: new Date() });
         await catat(tx, null, "butuh", `Permintaan ${nomor}: ${jumlah} ${j.nama} sebelum ${tanggalWita(sebelum)}`, a, { isi: { butuhId: id } });
         return { id, nomor };

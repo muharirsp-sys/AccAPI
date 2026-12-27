@@ -110,8 +110,9 @@ function Jalan({ p, hariIni, dicatat, onSimpan, onBerubah }: { p: PerjalananDriv
                 <span className="flex flex-wrap items-center justify-between gap-2"><h2 style={{ margin: 0 }}>{judul}</h2><LencanaJalan s={p.status} /></span>
                 <span>{selesai.length} dari {toko.length} toko selesai</span>
                 <progress className="fi-progress" style={{ maxWidth: "none" }} value={selesai.length} max={Math.max(1, toko.length)} aria-label="Toko yang sudah selesai" />
+                {p.siap?.halangan ? <MessageStrip tone="warn" title="Belum boleh dipakai.">{p.siap.halangan}</MessageStrip> : p.siap && p.tanggal === hariIni && p.siap.cek !== hariIni && <MessageStrip tone="info" title="Kendaraan belum diperiksa hari ini."><a href="/saya?bagian=barang">Periksa sebelum berangkat</a></MessageStrip>}
                 <span className="fi-btnrow">
-                    {disusun && <Button variant="primary" disabled={p.tanggal > hariIni || toko.length === 0} disabledReason={toko.length === 0 ? "Muatannya belum disusun petugas" : "Berangkatnya baru besok"} onClick={() => setTanya("berangkat")}>Berangkat</Button>}
+                    {disusun && <Button variant="primary" disabled={p.tanggal > hariIni || toko.length === 0 || Boolean(p.siap?.halangan)} disabledReason={toko.length === 0 ? "Muatannya belum disusun petugas" : p.tanggal > hariIni ? "Berangkatnya baru besok" : "Kendaraannya belum boleh dipakai"} onClick={() => setTanya("berangkat")}>Berangkat</Button>}
                     {jalan && <Button variant={sisa.length ? "secondary" : "primary"} onClick={() => setTanya("kembali")}>Sudah kembali di gudang</Button>}
                     <a className="fi-btn fi-btn--tertiary" href={`/api/pengiriman/cetak?perjalanan=${p.id}`} target="_blank" rel="noopener noreferrer">Daftar muatan</a>
                 </span>

@@ -1,7 +1,7 @@
 /*
- * Tujuan: Halaman Saya (owner Q356, Q360, Q368-Q370, Q432, Q433, Q438). GET = data milik akun ini; ?jumlah=1 untuk Beranda; ?bagian=aduan = pengaduan yang ditujukan kepadanya; ?bagian=penghasilan = slip dan insentif milik sendiri (Q381, Q400); ?bagian=kinerja = angka berjalan dan penilaiannya, ?bagian=nilai&id= satu penilaian (Q391, Q393); ?bagian=pelatihan = materi dan kemampuannya, ?bagian=materi&id= satu materi (Q415). POST { aksi, ... }; lampiran pengajuan dikirim sebagai form-data (data = JSON, berkas).
+ * Tujuan: Halaman Saya (owner Q356, Q360, Q368-Q370, Q432, Q433, Q438). GET = data milik akun ini; ?jumlah=1 untuk Beranda; ?bagian=aduan = pengaduan yang ditujukan kepadanya; ?bagian=penghasilan = slip dan insentif milik sendiri (Q381, Q400); ?bagian=barang (&kode= satu aset dari label QR) = barang, permintaan, dan laporan rusaknya (Q468, Q498, Q524), ?bagian=kinerja = angka berjalan dan penilaiannya, ?bagian=nilai&id= satu penilaian (Q391, Q393); ?bagian=pelatihan = materi dan kemampuannya, ?bagian=materi&id= satu materi (Q415). POST { aksi, ... }; lampiran pengajuan dikirim sebagai form-data (data = JSON, berkas).
  * Caller: app/(dashboard)/saya, app/(dashboard)/page.tsx (ubin). Dependensi: lib/hr/*, lib/gaji/saya, lib/{kinerja,pelatihan}/db, lib/rbac/resolve. Izin: semua akun yang masuk; tiap tindakan hanya untuk dirinya, timnya, atau pekerjaan yang ditugaskan kepadanya.
- * Main Functions: GET, POST. Side Effects: tulis hr.hadir, hr.ajuan, hr.rangkaian_butir, hr.aduan, hr.gaji_tanya, hr.kinerja_nilai, hr.kinerja_keberatan, hr.belajar. Tidak memanggil Accurate.
+ * Main Functions: GET, POST. Side Effects: tulis hr.hadir, hr.ajuan, hr.rangkaian_butir, hr.aduan, hr.gaji_tanya, hr.kinerja_nilai, hr.kinerja_keberatan, hr.belajar, dan umum_* lewat lib/umum. Tidak memanggil Accurate.
  */
 import { witaToday } from "@/lib/beranda";
 import { isiPenghasilan, tanyaSlip } from "@/lib/gaji/saya";
@@ -15,9 +15,14 @@ import { bacaKiriman, galat, jawab } from "@/lib/hr/rute";
 import { isiSaya, jumlahSaya } from "@/lib/hr/saya";
 import { akunKinerja, keberatan, kinerjaSaya, rinciNilai, tanggapi } from "@/lib/kinerja/db";
 import { akunLatih, belajar, bukaMateri, materiSaya } from "@/lib/pelatihan/db";
-import { id } from "@/lib/gudang/aturan";
+import { id, teks } from "@/lib/gudang/aturan";
 import { resolveRequestPermissions } from "@/lib/rbac/resolve";
 import { sebabGalat } from "@/lib/sebab-galat";
+import { jawabSerah, langkahRusak, laporRusak } from "@/lib/umum/aset";
+import { ajukanGanti, langkahMinta, simpanMinta } from "@/lib/umum/beli";
+import { akunUmum } from "@/lib/umum/dasar";
+import { catatKendaraan } from "@/lib/umum/kendaraan";
+import { asetSaya, barangSaya, jumlahBarangSaya } from "@/lib/umum/saya";
 
 export const runtime = "nodejs";
 const BELUM = tolak(409, "Akun Anda belum dihubungkan ke data karyawan. Hubungi HRD.");
@@ -42,8 +47,15 @@ export async function GET(req: Request) {
             const r = q.get("bagian") === "pelatihan" ? await materiSaya(k, hariIni) : await bukaMateri(id(q.get("id")), k, hariIni);
             return r ? jawab({ hariIni, ...r }) : galat(404, "Materi itu tidak ditemukan atau sudah berganti versi.");
         }
-        if (q.get("jumlah") === "1") { const n = await jumlahSaya(a, k, hariIni); return jawab({ terdaftar: Boolean(k), jumlah: n.ajuan + n.pekerjaan + n.aduan + n.nilai + n.materi, ...n }); }
-        return jawab({ hariIni, kini: new Date().toISOString(), terimaAduan: a.aduan, ...await isiSaya(a, k, hariIni) });
+        if (q.get("bagian") === "barang") {
+            const u = await akunUmum(gate.session, gate.perms), kode = teks(q.get("kode"), 20).toUpperCase();
+            if (!kode) return jawab({ hariIni, ...await barangSaya(u, hariIni) });
+            const r = await asetSaya(kode, u, hariIni);
+            return r ? jawab({ hariIni, petugas: Object.values(u.hak).some(Boolean), ...r }) : galat(404, `${kode} bukan barang yang tercatat Anda pegang atau pakai.`);
+        }
+        if (q.get("jumlah") === "1") { const [n, barang] = await Promise.all([jumlahSaya(a, k, hariIni), akunUmum(gate.session, gate.perms).then(jumlahBarangSaya)]); return jawab({ terdaftar: Boolean(k), jumlah: n.ajuan + n.pekerjaan + n.aduan + n.nilai + n.materi + barang, ...n, barang }); }
+        const [saya, barang] = await Promise.all([isiSaya(a, k, hariIni), akunUmum(gate.session, gate.perms).then(jumlahBarangSaya)]);
+        return jawab({ hariIni, kini: new Date().toISOString(), terimaAduan: a.aduan, barang, ...saya });
     } catch (e) { console.error("[saya] baca", sebabGalat(e)); return galat(500, "Data Anda gagal dibaca."); }
 }
 
@@ -54,6 +66,9 @@ const TINDAKAN: Record<string, Tindakan> = {
     butir: { jalan: (b, a) => isiButir(b, a) }, aduan: { jalan: async (b, a, k, h) => (k ? buatAduan(b, k, a, h) : BELUM) }, tulisAduan: { jalan: (b, a) => tulisAduan(b, a) }, alihkanAduan: { jalan: (b, a) => alihkanAduan(b, a) },
     tanyaSlip: { jalan: async (b, _a, k) => (k ? tanyaSlip(b, k) : BELUM) },
     tanggapi: { jalan: async (b, _a, _k, _h, _f, g) => tanggapi(b, await akunKinerja(g.session, g.perms)) }, keberatan: { jalan: async (b, _a, _k, _h, _f, g) => keberatan(b, await akunKinerja(g.session, g.perms)) }, belajar: { jalan: async (b, _a, _k, h, _f, g) => belajar(b, await akunLatih(g.session, g.perms), h) },
+    minta: { jalan: async (b, _a, _k, h, _f, g) => simpanMinta(b, await akunUmum(g.session, g.perms), h) }, langkahMinta: { jalan: async (b, _a, _k, h, _f, g) => langkahMinta(b, await akunUmum(g.session, g.perms), h) }, ganti: { berkas: true, jalan: async (b, _a, _k, h, f, g) => ajukanGanti(b, f, await akunUmum(g.session, g.perms), h) },
+    jawabSerah: { jalan: async (b, _a, _k, _h, _f, g) => jawabSerah(b, await akunUmum(g.session, g.perms)) }, lapor: { berkas: true, jalan: async (b, _a, _k, h, f, g) => laporRusak(b, f, await akunUmum(g.session, g.perms), h) }, langkahRusak: { jalan: async (b, _a, _k, h, _f, g) => langkahRusak(b, await akunUmum(g.session, g.perms), h) },
+    kendaraan: { berkas: true, jalan: async (b, _a, _k, h, f, g) => catatKendaraan(b, f, await akunUmum(g.session, g.perms), h) },
 };
 export async function POST(req: Request) {
     try {

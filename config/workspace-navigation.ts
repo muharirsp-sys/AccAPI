@@ -7,7 +7,7 @@
  */
 import {
     FileSpreadsheet, Home, TrendingUp, Tags, PackageCheck, Wallet, Users, Settings2, ReceiptText, History, CalendarCheck2, Percent, ClipboardCheck, DollarSign, FileText, GitCompareArrows, Trophy, Send, Database, Shield, ShieldCheck, Smartphone, MapPinned, PackageSearch, HandCoins, Banknote, ChartColumn,
-    Inbox, LockKeyhole, FileCheck2, FileWarning, ChartPie, ListTodo, ShoppingBasket, Store, BadgePercent, ListChecks, MessageSquareText, MessageSquareWarning, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, Stamp, BookOpenText, Barcode, MessageCircleQuestionMark, Contact, Truck, Route, Undo2, Boxes, ShieldAlert, Megaphone, MessageCircleReply, ShoppingCart, Landmark, PiggyBank, Handshake, Scale, BookCheck, IdCard, CalendarClock, Coins, Award, UserPlus, GraduationCap, type LucideIcon } from "lucide-react";
+    Inbox, LockKeyhole, FileCheck2, FileWarning, ChartPie, ListTodo, ShoppingBasket, Store, BadgePercent, ListChecks, MessageSquareText, MessageSquareWarning, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, Stamp, BookOpenText, Barcode, MessageCircleQuestionMark, Contact, Truck, Route, Undo2, Boxes, ShieldAlert, Megaphone, MessageCircleReply, ShoppingCart, Landmark, PiggyBank, Handshake, Scale, BookCheck, IdCard, CalendarClock, Coins, Award, UserPlus, GraduationCap, Wrench, Building, type LucideIcon } from "lucide-react";
 
 /** `short` = label navigasi bawah ponsel (≤ 10 huruf, unik di katalog); bawaan kata pertama `name`. */
 export type WorkspaceItem = { name: string; href: string; icon: LucideIcon; short?: string };
@@ -101,6 +101,10 @@ export const WORKSPACE_GROUPS: WorkspaceGroup[] = [
         { name: "Rekrutmen", href: "/rekrutmen", icon: UserPlus, short: "Rekrutmen" },
         { name: "Pelatihan", href: "/pelatihan", icon: GraduationCap, short: "Pelatihan" },
     ] },
+    { id: "kantor", name: "Kantor", description: "Permintaan barang, aset, kendaraan, dan perbaikan.", icon: Building, items: [
+        // Urusan Umum (owner Q468-Q534): permintaan, pembelian, barang kantor, aset, dan perbaikan; dibuka IZIN_UMUM_SEMUA (lib/umum/aturan).
+        { name: "Urusan Umum", href: "/umum", icon: Wrench, short: "Umum" },
+    ] },
     { id: "operations", name: "Operasional Sales", description: "Pantau aktivitas tim, insentif, dan laporan harian.", icon: Users, items: [
         { name: "Form Kontrol", href: "/form-kontrol", icon: ListChecks, short: "Kontrol" },
         // Pelanggan 360 (P1.6, owner Q63-Q67): seluruh riwayat satu toko, toko yang perlu ditindaklanjuti, dan pengesahan kelompok toko; dibuka IZIN_PEL_SEMUA (lib/pelanggan/aturan).
@@ -155,6 +159,7 @@ export const ROLE_PROFILES: Array<{ id: string; label: string; when?: string; sh
     { id: "gudang", label: "Admin Gudang", when: "rekapan_nota.manage", shortcuts: ["/rekapan-nota", "/gudang", "/pengiriman", "/retur"] },
     { id: "pembelian", label: "Pembelian", when: "pembelian.catat", shortcuts: ["/pembelian", "/gudang", "/stok"] },
     { id: "hrd", label: "HRD", when: "karyawan.kelola", shortcuts: ["/karyawan", "/gaji", "/rekrutmen", "/penilaian"] },
+    { id: "umum", label: "Urusan Umum", when: "umum.kelola", shortcuts: ["/umum", "/saya"] },
     { id: "driver", label: "Driver", when: "pengiriman.driver", shortcuts: ["/pengiriman/jalan"] },
     // TERAKHIR (susulan S6e, tinjauan 2b): pelunasan.kirim juga diberikan ke Finance (owner #1) dan bisa ke peran lain; profil
     // utama mereka menang, Admin Incaso hanya bila tidak ada peran lain yang cocok.
