@@ -21,13 +21,17 @@ const obj = (v: unknown): Record<string, unknown> =>
 //     Tanpa offset eksplisit, nilainya ikut zona server (UTC di container) dan geser 7 jam.
 export const ACCURATE_UTC_OFFSET = "+07:00";
 
-export const parseAccurateDateTime = (value: unknown): Date | null => {
+/** `lastUpdate` di list.do dokumen (jurnal, faktur) justru WITA, padahal `createDate` baris yang sama WIB: 26 Des 2026 faktur dari Form Order yang dibuat 15.18 WITA tertulis createDate 14:18:51 dan lastUpdate 15:18:52,
+ *  dan di semua jurnal keduanya selalu berselisih minimal satu jam. Filter `filter.lastUpdate.val` tetap WIB (dibuktikan dengan jumlah barisnya), dan di pelanggan keduanya terbalik (lastUpdate WIB). */
+export const ZONA_DIUBAH_DOKUMEN = "+08:00";
+export const parseDiubahDokumen = (value: unknown): Date | null => parseAccurateDateTime(value, ZONA_DIUBAH_DOKUMEN);
+export const parseAccurateDateTime = (value: unknown, zona = ACCURATE_UTC_OFFSET): Date | null => {
     const raw = typeof value === "string" ? value.trim() : "";
     if (!raw) return null;
     const m = raw.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
     if (m) {
         const [, d, mo, y, h = "00", mi = "00", sec = "00"] = m;
-        const parsed = new Date(`${y}-${mo}-${d}T${h}:${mi}:${sec}${ACCURATE_UTC_OFFSET}`);
+        const parsed = new Date(`${y}-${mo}-${d}T${h}:${mi}:${sec}${zona}`);
         return Number.isNaN(parsed.getTime()) ? null : parsed;
     }
     // Fallback ISO (nilai lama yang ditulis lib/sync.ts sendiri saat Accurate tidak kirim lastUpdate).
@@ -35,7 +39,7 @@ export const parseAccurateDateTime = (value: unknown): Date | null => {
     return Number.isNaN(iso.getTime()) ? null : iso;
 };
 
-/** "dd/MM/yyyy HH:mm:ss" pada UTC+7, zona lastUpdate Accurate. */
+/** "dd/MM/yyyy HH:mm:ss" pada UTC+7, zona nilai `filter.lastUpdate.val` Accurate. */
 export function keWaktuAccurate(at: Date): string {
     const wib = new Date(at.getTime() + 7 * 3_600_000).toISOString();
     return `${wib.slice(8, 10)}/${wib.slice(5, 7)}/${wib.slice(0, 4)} ${wib.slice(11, 19)}`;

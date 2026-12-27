@@ -84,7 +84,10 @@ export async function GET(request: NextRequest) {
         }
 
         const hasMore = rows.length > PAGE_SIZE;
-        return NextResponse.json({ ok: true, page, pageSize: PAGE_SIZE, hasMore, rows: rows.slice(0, PAGE_SIZE) });
+        // Kolom ini diisi sinkron dari list.do dengan zona WIB, padahal Accurate menulisnya WITA (lib/accurate-invoice, ZONA_DIUBAH_DOKUMEN), jadi satu jam terlalu maju.
+        // Dibetulkan saat dikirim: mengganti isinya di sinkron akan menulis ulang seluruh faktur sekaligus.
+        const kirim = rows.slice(0, PAGE_SIZE).map((r) => ({ ...r, lastUpdateAt: r.lastUpdateAt && new Date(r.lastUpdateAt.getTime() - 3_600_000) }));
+        return NextResponse.json({ ok: true, page, pageSize: PAGE_SIZE, hasMore, rows: kirim });
     } catch (error) {
         console.error("[FAKTUR LIST ERROR]", error);
         return NextResponse.json({ ok: false, error: "Gagal memuat daftar faktur." }, { status: 500 });

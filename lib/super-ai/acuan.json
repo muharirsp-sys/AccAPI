@@ -828,5 +828,53 @@
 "tanya": "divisi mana yang rugi bulan lalu",
 "halaman": "/",
 "harap": "laba"
+},
+{
+"peran": "Accounting",
+"tanya": "Apa yang masih menahan tutup buku?",
+"halaman": "/tutup-buku",
+"harap": "buku"
+},
+{
+"peran": "Accounting",
+"tanya": "apakah november sudah ditutup",
+"halaman": "/",
+"harap": "buku"
+},
+{
+"peran": "Accounting",
+"tanya": "jurnal mana yang belum diperiksa",
+"halaman": "/tutup-buku",
+"harap": "buku"
+},
+{
+"peran": "Sales",
+"tanya": "tutup buku bulan ini sudah beres belum",
+"halaman": "/",
+"harap": "ditolak:buku"
+},
+{
+"peran": "Accounting",
+"tanya": "Temuan mana yang lewat target?",
+"halaman": "/pemeriksaan",
+"harap": "periksa"
+},
+{
+"peran": "Finance",
+"tanya": "temuan apa yang menunggu saya",
+"halaman": "/",
+"harap": "periksa"
+},
+{
+"peran": "Accounting",
+"tanya": "ada kemungkinan bayar dobel tidak",
+"halaman": "/",
+"harap": "periksa"
+},
+{
+"peran": "Sales",
+"tanya": "temuan pemeriksaan bulan ini apa saja",
+"halaman": "/",
+"harap": "ditolak:periksa"
 }
 ]

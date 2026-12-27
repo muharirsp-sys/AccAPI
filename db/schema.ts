@@ -6,7 +6,7 @@
  * Side Effects: Definisi schema untuk DB read/write PostgreSQL oleh caller.
  */
 import { sql } from "drizzle-orm";
-import { pgTable, text, integer, bigint, bigserial, smallint, numeric, date, doublePrecision, timestamp, boolean, json, jsonb, index, uniqueIndex, unique, foreignKey, primaryKey, check, customType, pgEnum, uuid } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, bigint, bigserial, smallint, numeric, date, doublePrecision, timestamp, boolean, json, jsonb, index, uniqueIndex, unique, foreignKey, primaryKey, check, customType, pgEnum, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 import type { ChangeKind, ChangeSource, LineSnapshot } from "../lib/sales-invoice-change";
 // Tipe status (hanya tipe — tidak mengubah DDL): literal status yang salah ketik gagal di tsc.
 import type { OutboxState } from "../lib/accurate-invoice-write";
@@ -4671,3 +4671,84 @@ export const keputusan = pgTable("keputusan", {
     pic: text("pic").notNull(), target: banyak("target"), evaluasi: date("evaluasi").notNull(), status: text("status").$type<"berjalan" | "berhasil" | "sebagian" | "gagal" | "batal">().notNull().default("berjalan"), hasil: jsonb("hasil").$type<{ nilai: number | null; sampai: string | null }>(), catatan: text("catatan").notNull().default(""),
     dibuatId: text("dibuat_id").notNull(), dibuatNama: text("dibuat_nama").notNull(), dibuatPada: waktu("dibuat_pada").notNull(), tutupNama: text("tutup_nama"), tutupPada: waktu("tutup_pada"),
 }, (t) => [index("idx_keputusan_status").on(t.status, t.evaluasi)]);
+
+// ---- 0083: Tutup buku dan pemeriksaan (owner Q552-Q633). Salinan Accurate dan hitungan boleh diganti; catatan orang dan sistem tidak pernah dihapus.
+/** Saldo semua akun tiap hari: Accurate hanya menyediakan saldo hari ini. */
+export const akunSaldo = pgTable("akun_saldo", { tanggal: date("tanggal").notNull(), akun: text("akun").notNull(), nama: text("nama").notNull(), jenis: text("jenis").notNull(), saldo: uang("saldo").notNull(), dibacaPada: waktu("dibaca_pada").notNull() }, (t) => [primaryKey({ name: "akun_saldo_pkey", columns: [t.tanggal, t.akun] })]);
+/** Semua jurnal per tanggal. `isiTotal` = nilai jurnal saat barisnya dibaca; NULL = barisnya belum atau tidak perlu dibaca. */
+export const jurnalDaftar = pgTable("jurnal_daftar", {
+    id: bigint("id", { mode: "number" }).primaryKey(), tanggal: date("tanggal").notNull(), nomor: text("nomor").notNull(), jenis: text("jenis").notNull(), divisi: text("divisi").notNull().default(""), total: uang("total").notNull(), ket: text("ket").notNull().default(""),
+    dibuatPada: waktu("dibuat_pada"), diubahPada: waktu("diubah_pada"), isiTotal: uang("isi_total"), dibacaPada: waktu("dibaca_pada").notNull(),
+}, (t) => [index("idx_jurnal_daftar_tanggal").on(t.tanggal, t.jenis), index("idx_jurnal_daftar_nomor").on(t.nomor)]);
+/** `nilai` positif = debit. */
+export const jurnalIsi = pgTable("jurnal_isi", { jurnalId: bigint("jurnal_id", { mode: "number" }).notNull().references(() => jurnalDaftar.id, { onDelete: "cascade" }), urut: integer("urut").notNull(), akun: text("akun").notNull(), nilai: uang("nilai").notNull() }, (t) => [primaryKey({ name: "jurnal_isi_pkey", columns: [t.jurnalId, t.urut] }), index("idx_jurnal_isi_akun").on(t.akun)]);
+/** Tanggal yang daftar jurnalnya sudah tersalin semua. */
+export const jurnalHari = pgTable("jurnal_hari", { tanggal: date("tanggal").primaryKey(), jumlah: integer("jumlah").notNull(), dibacaPada: waktu("dibaca_pada").notNull() });
+/** Kunci kosong = jumlah seluruhnya; selain itu satu toko, pemasok, atau akun. */
+export const cocokBuku = pgTable("cocok_buku", { tanggal: date("tanggal").notNull(), jenis: text("jenis").notNull(), kunci: text("kunci").notNull().default(""), nama: text("nama").notNull(), buku: uang("buku").notNull(), rinci: uang("rinci").notNull(), dihitungPada: waktu("dihitung_pada").notNull() }, (t) => [primaryKey({ name: "cocok_buku_pkey", columns: [t.tanggal, t.jenis, t.kunci] })]);
+export const ujiHasil = pgTable("uji_hasil", {
+    uji: text("uji").notNull(), kunci: text("kunci").notNull(), judul: text("judul").notNull(), rincian: text("rincian").notNull(), bagian: text("bagian").notNull(), nilai: uang("nilai"), tanggal: date("tanggal").notNull(), tautan: text("tautan"), sidik: text("sidik").notNull(),
+    pertama: waktu("pertama").notNull(), terakhir: waktu("terakhir").notNull(),
+}, (t) => [primaryKey({ name: "uji_hasil_pkey", columns: [t.uji, t.kunci] })]);
+/** Jurnal yang masuk, berubah, pindah tanggal, atau hilang sesudah bulannya ditutup. */
+export const jurnalUbah = pgTable("jurnal_ubah", {
+    id: bigserial("id", { mode: "number" }).primaryKey(), jurnalId: bigint("jurnal_id", { mode: "number" }).notNull(), nomor: text("nomor").notNull(), jenis: text("jenis").$type<"masuk" | "ubah" | "pindah" | "hapus">().notNull(), divisi: text("divisi").notNull().default(""), tanggal: date("tanggal").notNull(), tanggalBaru: date("tanggal_baru"),
+    semula: uang("semula"), menjadi: uang("menjadi"), diubahPada: waktu("diubah_pada"), dilihatPada: waktu("dilihat_pada").notNull(),
+}, (t) => [index("idx_jurnal_ubah_tanggal").on(t.tanggal, t.id)]);
+/** Penjelasan satu selisih; berlaku selama selisihnya tetap sebesar saat dijelaskan. */
+export const cocokCatatan = pgTable("cocok_catatan", {
+    id: uuid("id").primaryKey(), jenis: text("jenis").notNull(), kunci: text("kunci").notNull().default(""), selisih: uang("selisih").notNull(), sebab: text("sebab").notNull(), pic: text("pic").notNull(), target: date("target").notNull(), bukti: text("bukti").notNull().default(""),
+    olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(),
+}, (t) => [index("idx_cocok_catatan").on(t.jenis, t.kunci, t.pada)]);
+/** Pernyataan atas satu syarat tutup buku; yang terbaru yang berlaku. */
+export const tutupIsi = pgTable("tutup_isi", {
+    id: uuid("id").primaryKey(), bulan: text("bulan").notNull(), syarat: text("syarat").notNull(), hasil: text("hasil").$type<"selesai" | "dikecualikan" | "dicabut">().notNull(), sidik: text("sidik").notNull().default(""), nilai: uang("nilai"), penjelasan: text("penjelasan").notNull(), risiko: text("risiko").notNull().default(""),
+    bukti: text("bukti").notNull().default(""), pic: text("pic").notNull().default(""), target: date("target"), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(),
+}, (t) => [index("idx_tutup_isi").on(t.bulan, t.syarat, t.pada)]);
+export const tutupBukuEvent = pgTable("tutup_buku_event", { id: uuid("id").primaryKey(), masa: text("masa").notNull(), jenis: text("jenis").$type<"ajukan" | "sahkan" | "tolak" | "buka">().notNull(), alasan: text("alasan").notNull().default(""), isi: jsonb("isi"), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull() }, (t) => [index("idx_tutup_buku_event").on(t.masa, t.pada)]);
+export const jurnalPeriksa = pgTable("jurnal_periksa", { id: uuid("id").primaryKey(), jurnalId: bigint("jurnal_id", { mode: "number" }).notNull(), nomor: text("nomor").notNull(), sidik: text("sidik").notNull(), hasil: text("hasil").$type<"sesuai" | "salah">().notNull(), catatan: text("catatan").notNull().default(""), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull() }, (t) => [index("idx_jurnal_periksa").on(t.jurnalId, t.pada)]);
+export type BarisRancang = { akun: string; nama: string; nilai: number };
+/** Rancangan jurnal koreksi. Dibukukan orang di Accurate; di sini hanya nomornya yang dicocokkan. */
+export const jurnalRancang = pgTable("jurnal_rancang", {
+    id: uuid("id").primaryKey(), asal: text("asal").notNull().default(""), tanggal: date("tanggal").notNull(), divisi: text("divisi").notNull(), keterangan: text("keterangan").notNull(), alasan: text("alasan").notNull(), bukti: text("bukti").notNull().default(""), baris: jsonb("baris").$type<BarisRancang[]>().notNull(), nilai: uang("nilai").notNull(),
+    status: text("status").$type<"usulan" | "disetujui" | "ditolak" | "dibukukan" | "batal">().notNull().default("usulan"), usulId: text("usul_id").notNull(), usulNama: text("usul_nama").notNull(), usulPada: waktu("usul_pada").notNull(),
+    putusNama: text("putus_nama"), putusPada: waktu("putus_pada"), putusAlasan: text("putus_alasan").notNull().default(""), nomorJurnal: text("nomor_jurnal").notNull().default(""), bukuNama: text("buku_nama"), bukuPada: waktu("buku_pada"),
+}, (t) => [index("idx_jurnal_rancang_status").on(t.status, t.tanggal)]);
+/** Akun yang semestinya untuk jurnal yang keterangannya memuat `kata`. Divisi kosong = semua divisi; `akun` dipisah koma. */
+export const akunAturan = pgTable("akun_aturan", {
+    id: uuid("id").primaryKey(), kata: text("kata").notNull(), divisi: text("divisi").notNull().default(""), akun: text("akun").notNull(), alasan: text("alasan").notNull(), mulai: date("mulai").notNull(), sampai: date("sampai"), status: text("status").$type<"usulan" | "berlaku" | "ditolak">().notNull().default("usulan"),
+    usulId: text("usul_id").notNull(), usulNama: text("usul_nama").notNull(), usulPada: waktu("usul_pada").notNull(), putusNama: text("putus_nama"), putusPada: waktu("putus_pada"), putusAlasan: text("putus_alasan").notNull().default(""),
+});
+export type StatusTemuan = "indikasi" | "terbukti" | "dijelaskan" | "perbaikan" | "diuji" | "selesai" | "bukan";
+export const temuan = pgTable("temuan", {
+    id: uuid("id").primaryKey(), nomor: text("nomor").notNull().unique(), judul: text("judul").notNull(), uraian: text("uraian").notNull(), bagian: text("bagian").notNull(), terkait: jsonb("terkait").$type<string[]>().notNull().default([]), sumber: text("sumber").notNull().default(""), rahasia: boolean("rahasia").notNull().default(false),
+    status: text("status").$type<StatusTemuan>().notNull().default("indikasi"), picId: text("pic_id"), picNama: text("pic_nama").notNull().default(""), pemeriksaId: text("pemeriksa_id").notNull(), pemeriksaNama: text("pemeriksa_nama").notNull(), target: date("target"),
+    nilaiTransaksi: uang("nilai_transaksi"), nilaiSelisih: uang("nilai_selisih"), kemungkinan: uang("kemungkinan"), terbukti: uang("terbukti"), kembali: uang("kembali"), hasil: text("hasil"), sebelumId: uuid("sebelum_id").references((): AnyPgColumn => temuan.id),
+    dibuatPada: waktu("dibuat_pada").notNull(), diubahPada: waktu("diubah_pada").notNull(), ditutupPada: waktu("ditutup_pada"),
+}, (t) => [index("idx_temuan_status").on(t.status, t.target)]);
+export const temuanEvent = pgTable("temuan_event", { id: uuid("id").primaryKey(), temuanId: uuid("temuan_id").notNull().references(() => temuan.id), jenis: text("jenis").notNull(), catatan: text("catatan").notNull(), isi: jsonb("isi"), foto: text("foto"), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull() }, (t) => [index("idx_temuan_event").on(t.temuanId, t.pada)]);
+/** Putusan pemeriksa atas satu hasil uji; berlaku selama isinya (`sidik`) tidak berubah. */
+export const ujiPutusan = pgTable("uji_putusan", {
+    id: uuid("id").primaryKey(), uji: text("uji").notNull(), kunci: text("kunci").notNull(), sidik: text("sidik").notNull(), hasil: text("hasil").$type<"sah" | "input" | "sistem" | "pengecualian" | "dokumen" | "temuan">().notNull(), alasan: text("alasan").notNull(), temuanId: uuid("temuan_id").references(() => temuan.id),
+    olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(),
+}, (t) => [index("idx_uji_putusan").on(t.uji, t.kunci, t.pada)]);
+export const periksa = pgTable("periksa", {
+    id: uuid("id").primaryKey(), jenis: text("jenis").$type<"sampel" | "mendadak" | "rutin">().notNull(), judul: text("judul").notNull(), lingkup: text("lingkup").notNull(), bagian: text("bagian").notNull(), jadwal: date("jadwal").notNull(), status: text("status").$type<"rencana" | "berjalan" | "selesai" | "batal">().notNull().default("rencana"),
+    ringkasan: text("ringkasan").notNull().default(""), dibuatId: text("dibuat_id").notNull(), dibuatNama: text("dibuat_nama").notNull(), dibuatPada: waktu("dibuat_pada").notNull(), selesaiNama: text("selesai_nama"), selesaiPada: waktu("selesai_pada"),
+}, (t) => [index("idx_periksa_status").on(t.status, t.jadwal)]);
+/** Satu dokumen atau barang yang diperiksa. `alasan` = kenapa terpilih. */
+export const periksaButir = pgTable("periksa_butir", {
+    id: uuid("id").primaryKey(), periksaId: uuid("periksa_id").notNull().references(() => periksa.id), urut: integer("urut").notNull(), rujukan: text("rujukan").notNull(), keterangan: text("keterangan").notNull().default(""), nilai: uang("nilai"), alasan: text("alasan").notNull(), hasil: text("hasil").$type<"belum" | "sesuai" | "tidak">().notNull().default("belum"),
+    catatan: text("catatan").notNull().default(""), foto: text("foto"), olehId: text("oleh_id"), olehNama: text("oleh_nama"), pada: waktu("pada"),
+}, (t) => [uniqueIndex("periksa_butir_periksa_id_urut_key").on(t.periksaId, t.urut), index("idx_periksa_butir_rujukan").on(t.rujukan)]);
+/** Peluang dan dampak 1-5, sebelum dan sesudah tindakan. `ukuran` + `batas` = angka yang dipantau sendiri. */
+export const risiko = pgTable("risiko", {
+    id: uuid("id").primaryKey(), kategori: text("kategori").notNull(), uraian: text("uraian").notNull(), akibat: text("akibat").notNull(), pic: text("pic").notNull(), peluang: smallint("peluang").notNull(), dampak: smallint("dampak").notNull(), tindakan: text("tindakan").notNull(), sisaPeluang: smallint("sisa_peluang").notNull(), sisaDampak: smallint("sisa_dampak").notNull(),
+    ukuran: text("ukuran").notNull().default(""), batas: banyak("batas"), tinjau: date("tinjau").notNull(), status: text("status").$type<"aktif" | "selesai">().notNull().default("aktif"), catatan: text("catatan").notNull().default(""), dibuatNama: text("dibuat_nama").notNull(), dibuatPada: waktu("dibuat_pada").notNull(), diubahNama: text("diubah_nama").notNull(), diubahPada: waktu("diubah_pada").notNull(),
+});
+/** `tahan` = dokumennya tidak boleh dimusnahkan karena masih terkait pemeriksaan (owner Q624). */
+export const kewajiban = pgTable("kewajiban", {
+    id: uuid("id").primaryKey(), kategori: text("kategori").notNull(), nama: text("nama").notNull(), jatuhTempo: date("jatuh_tempo").notNull(), ulang: text("ulang").$type<"tidak" | "bulan" | "triwulan" | "tahun">().notNull().default("tidak"), ingatHari: integer("ingat_hari").notNull().default(14), pic: text("pic").notNull(), rujukan: text("rujukan").notNull().default(""), tahan: boolean("tahan").notNull().default(false),
+    status: text("status").$type<"aktif" | "selesai">().notNull().default("aktif"), catatan: text("catatan").notNull().default(""), dibuatNama: text("dibuat_nama").notNull(), dibuatPada: waktu("dibuat_pada").notNull(), diubahNama: text("diubah_nama").notNull(), diubahPada: waktu("diubah_pada").notNull(),
+});
+export const laporanPeriksa = pgTable("laporan_periksa", { id: uuid("id").primaryKey(), bulan: text("bulan").notNull(), isi: jsonb("isi").notNull(), catatan: text("catatan").notNull(), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull() }, (t) => [index("idx_laporan_periksa").on(t.bulan, t.pada)]);
