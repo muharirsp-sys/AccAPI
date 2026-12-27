@@ -1,7 +1,7 @@
 /*
  * Tujuan: Aturan murni ruangan, pemesanan fasilitas bersama, pemeriksaan berkala, dan biaya rutin (owner Q535-Q540, Q543).
  * Caller: lib/umum/{tempat,rutin}, app/api/umum, app/(dashboard)/{umum,saya}, db/schema (tipe). Uji: ./tempat-aturan.test.ts. Dependensi: lib/hr/aturan (geser, selisihHari).
- * Main Functions: periksaPesan, cekBerikut, uraiButir, bulanJatuh, tanggalJatuh, nilaiRutin. Side Effects: tidak ada.
+ * Main Functions: periksaPesan, cekBerikut, uraiButir, awalPeriode, bulanJatuh, tanggalJatuh, nilaiRutin. Side Effects: tidak ada.
  */
 import { geser, selisihHari } from "../hr/aturan";
 
@@ -45,6 +45,11 @@ export type KelompokRutin = keyof typeof KELOMPOK_RUTIN;
 export const TIAP = { 1: "Setiap bulan", 2: "Dua bulan sekali", 3: "Tiga bulan sekali", 6: "Enam bulan sekali", 12: "Setahun sekali" } as const;
 const urutBulan = (b: string) => Number(b.slice(0, 4)) * 12 + Number(b.slice(5, 7)) - 1;
 export type JadwalRutin = { tiap: number; tanggal: number; mulai: string; sampai: string | null };
+/** Bulan tagihan yang menanggung `bulan`; null = di luar masanya. Tagihan tiga bulanan yang dibayar terlambat sebulan tetap masuk tagihannya sendiri. */
+export function awalPeriode(r: JadwalRutin, bulan: string): string | null {
+    const n = urutBulan(bulan) - urutBulan(r.mulai.slice(0, 7)), u = urutBulan(bulan) - (n % r.tiap);
+    return n < 0 || (r.sampai && bulan > r.sampai.slice(0, 7)) ? null : `${Math.floor(u / 12)}-${String(u % 12 + 1).padStart(2, "0")}`;
+}
 /** Bulan ini ada tagihannya atau tidak. */
 export function bulanJatuh(r: JadwalRutin, bulan: string): boolean {
     const n = urutBulan(bulan) - urutBulan(r.mulai.slice(0, 7));

@@ -10,8 +10,10 @@ import { id as idSah, tanggal, teks } from "@/lib/gudang/aturan";
 import type { Tx } from "@/lib/gudang/cermin";
 import { ASING, BERUBAH, SUDAH_ADA, TIADA, baris, isiSama, jalankan, tolak, type Isian, type Tolak } from "@/lib/hr/dasar";
 import type { BerkasMasuk } from "@/lib/hr/orang";
+import { tahanBeli } from "@/lib/pemasok/aturan";
+import { pemasokBeli, tolakPemasok } from "@/lib/pemasok/db";
 import { asetBaru, serahkanTx } from "./aset";
-import { HARI_SERUPA, JENIS_BARANG, JENIS_MINTA, KELOMPOK_ASET, LANGKAH_BELI, LANGKAH_MINTA, alurBeli, alurMinta, periksaTawaran, tingkatSetuju, type JenisBarang, type JenisMinta, type KelompokAset, type LangkahBeli, type LangkahMinta, type Serupa, type Tawaran } from "./aturan";
+import { HARI_SERUPA, JENIS_BARANG, JENIS_MINTA, KELOMPOK_ASET, LANGKAH_BELI, LANGKAH_MINTA, alurBeli, alurMinta, jumlahTawaran, periksaTawaran, tingkatSetuju, type JenisBarang, type JenisMinta, type KelompokAset, type LangkahBeli, type LangkahMinta, type Serupa, type Tawaran } from "./aturan";
 import { HANYA_PETUGAS, catat, karyawanAktif, kunci, muatSetelan, nomorBaru, siapkanBerkas, simpanBerkas, type AktorUmum } from "./dasar";
 
 type Minta = typeof umumMinta.$inferSelect;
@@ -139,18 +141,22 @@ export async function serupa(b: Pick<Beli, "id" | "pada">, x: Pick<Tx, "execute"
             AND EXISTS (SELECT 1 FROM ini WHERE ini.barang_id = m.barang_id OR ini.nama = upper(m.nama) OR (NOT ini.stok AND NOT m.stok AND ini.orang = coalesce(m.karyawan_id::text, m.oleh_id)))
         GROUP BY l.nomor, l.datang_nilai, l.nilai ORDER BY l.nomor`, x);
 }
-const uraiTawaran = (v: unknown): Tawaran[] => (Array.isArray(v) ? v as Isian[] : []).slice(0, 10).map((t) => ({ pemasok: teks(t?.pemasok, 100), harga: uangPlus(t?.harga) ?? 0, ket: teks(t?.ket, 200) }));
+const uraiTawaran = (v: unknown): Tawaran[] => (Array.isArray(v) ? v as Isian[] : []).slice(0, 10).map((t) => ({ pemasok: teks(t?.pemasok, 100), harga: uangPlus(t?.harga) ?? 0, ongkir: uangPlus(t?.ongkir) ?? 0, garansi: teks(t?.garansi, 60), lama: teks(t?.lama, 60), termin: teks(t?.termin, 60), ket: teks(t?.ket, 200) }));
 export async function simpanBeli(v: Isian, a: AktorUmum, hariIni: string): Promise<object | Tolak> {
-    const id = idSah(v.id), tawaran = uraiTawaran(v.tawaran), pilih = typeof v.pilih === "number" && Number.isInteger(v.pilih) ? v.pilih : -1, alasan = teks(v.alasan, 600), minta = (Array.isArray(v.minta) ? v.minta as Isian[] : []).map((m) => ({ id: idSah(m?.id), nilai: uangPlus(m?.nilai) ?? 0, barangId: idSah(m?.barangId) || null }));
+    const id = idSah(v.id), isian = uraiTawaran(v.tawaran), pilih = typeof v.pilih === "number" && Number.isInteger(v.pilih) ? v.pilih : -1, alasan = teks(v.alasan, 600), minta = (Array.isArray(v.minta) ? v.minta as Isian[] : []).map((m) => ({ id: idSah(m?.id), nilai: uangPlus(m?.nilai) ?? 0, barangId: idSah(m?.barangId) || null }));
     if (!id || !minta.length || minta.length > 50 || minta.some((m) => !m.id) || new Set(minta.map((m) => m.id)).size !== minta.length) return ASING;
-    const salah = periksaTawaran(tawaran, pilih, alasan), nilai = minta.reduce((n, m) => n + m.nilai, 0);
+    const salah = periksaTawaran(isian, pilih, alasan), nilai = minta.reduce((n, m) => n + m.nilai, 0);
     if (salah) return tolak(400, salah);
     if (minta.some((m) => !m.nilai)) return tolak(400, "Isi nilai tiap permintaan yang dibelikan.");
-    if (nilai !== tawaran[pilih].harga) return tolak(400, `Jumlah nilai permintaannya ${rp(nilai)}, tidak sama dengan harga pemasok yang dipilih, ${rp(tawaran[pilih].harga)}.`);
+    if (nilai !== jumlahTawaran(isian[pilih])) return tolak(400, `Jumlah nilai permintaannya ${rp(nilai)}, tidak sama dengan harga dan ongkos kirim pemasok yang dipilih, ${rp(jumlahTawaran(isian[pilih]))}.`);
     return jalankan(async (tx) => {
         await kunci(tx);
-        const [ada] = await tx.select().from(umumBeli).where(eq(umumBeli.id, id));
+        const [ada] = await tx.select().from(umumBeli).where(eq(umumBeli.id, id)), kenal = await pemasokBeli(tx, isian), tawaran = isian.map((t, i): Tawaran => ({ ...t, pemasokId: kenal[i]?.id ?? null })), belum = periksaTawaran(isian, pilih, alasan, (await muatSetelan(tx)).tawar);
         if (ada) return ada.olehId === a.id && isiSama(ada, { tawaran, pilih, alasan, nilai }) ? { id, nomor: ada.nomor } : SUDAH_ADA;
+        if (belum) return tolak(400, belum);
+        const kena = kenal.findIndex((p, i) => p && kenal.findIndex((q) => q?.id === p.id) !== i), dipilih = kenal[pilih];
+        if (kena >= 0) return tolak(400, `${isian[kena].pemasok} dan ${isian[kenal.findIndex((q) => q?.id === kenal[kena]!.id)].pemasok} pemasok yang sama. Tulis satu kali.`);
+        if (dipilih && tahanBeli(dipilih.status)) return tolakPemasok(dipilih);
         const rows = await tx.select().from(umumMinta).where(inArray(umumMinta.id, minta.map((m) => m.id)));
         if (rows.length !== minta.length || rows.some((r) => r.status !== "diajukan")) return tolak(409, "Salah satu permintaannya sudah diproses. Muat ulang layar.");
         const barang = new Set((await tx.select({ id: umumBarang.id }).from(umumBarang).where(eq(umumBarang.aktif, true))).map((b) => b.id));
@@ -174,8 +180,9 @@ export async function langkahBeli(v: Isian, a: AktorUmum): Promise<object | Tola
         await kunci(tx);
         const [b] = await tx.select().from(umumBeli).where(eq(umumBeli.id, id)), minta = b ? await tx.select().from(umumMinta).where(eq(umumMinta.beliId, id)) : [];
         if (!b) return TIADA;
-        const t = tingkatSetuju({ nilai: b.nilai, mendesak: b.mendesak, serupa: await serupa(b, tx) }, await muatSetelan(tx)), salah = alurBeli(b.status, langkah, { kelola: a.hak.kelola, setuju: a.hak.setuju, setujuAtas: a.hak.atas, penyusun: b.olehId === a.id || minta.some((m) => pemohonnya(m, a)), atas: t.atas }, ket);
+        const [pemasok] = await pemasokBeli(tx, [b.tawaran[b.pilih]]), t = tingkatSetuju({ nilai: b.nilai, mendesak: b.mendesak, serupa: await serupa(b, tx), terbatas: pemasok?.status === "terbatas" }, await muatSetelan(tx)), salah = alurBeli(b.status, langkah, { kelola: a.hak.kelola, setuju: a.hak.setuju, setujuAtas: a.hak.atas, penyusun: b.olehId === a.id || minta.some((m) => pemohonnya(m, a)), atas: t.atas }, ket);
         if (salah) return tolak(409, salah);
+        if (langkah === "setuju" && pemasok && tahanBeli(pemasok.status)) return tolakPemasok(pemasok);
         // Yang dilihat penyetuju harus sama dengan yang diputuskan: nilainya, dan jumlah pembelian serupa.
         if (langkah !== "batal" && v.dilihat !== t.dasar) return BERUBAH;
         const ganti = langkah === "setuju" || !minta.length ? [] : await tx.select({ status: umumGanti.status }).from(umumGanti).where(and(inArray(umumGanti.mintaId, minta.map((m) => m.id)), ne(umumGanti.status, "ditolak")));
@@ -208,7 +215,7 @@ export async function datangBeli(v: Isian, f: BerkasMasuk | null, a: AktorUmum, 
         if (total > b.nilai) {
             if (!alasan) return tolak(400, `Nilainya ${rp(total)}, lebih besar dari yang disetujui, ${rp(b.nilai)}. Tulis alasannya untuk disetujui ulang.`);
             const ulang = `Disetujui ${rp(b.nilai)}, menjadi ${rp(total)}. ${alasan}`;
-            await tx.update(umumBeli).set({ status: "menunggu", nilai: total, tawaran: b.tawaran.map((t, i) => (i === b.pilih ? { ...t, harga: total } : t)), ulang, putusId: null, putusNama: null, putusPada: null, putusKet: "", atas: null }).where(eq(umumBeli.id, id));
+            await tx.update(umumBeli).set({ status: "menunggu", nilai: total, tawaran: b.tawaran.map((t, i) => (i === b.pilih ? { ...t, harga: total - (t.ongkir ?? 0) } : t)), ulang, putusId: null, putusNama: null, putusPada: null, putusKet: "", atas: null }).where(eq(umumBeli.id, id));
             for (const x of isi) await tx.update(umumMinta).set({ nilai: x.nilai }).where(eq(umumMinta.id, x.id));
             await catat(tx, id, `Dikembalikan ke penyetuju. ${ulang}`, a);
             return { id, ulang: true };

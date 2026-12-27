@@ -1,5 +1,5 @@
 /*
- * Tujuan: Urusan Umum (owner Q468-Q534). GET ?bagian=permintaan|barang|gerak&id=|aset|rinci&id= atau &kode=|perbaikan|rusak&id=|hitung|hitungan&id=|jejak&id=|pilihan, ?jumlah=1 untuk Beranda. POST { aksi, ... } atau multipart (data + berkas).
+ * Tujuan: Urusan Umum (owner Q468-Q543). GET ?bagian=permintaan|barang|gerak&id=|aset|rinci&id= atau &kode=|perbaikan|rusak&id=|hitung|hitungan&id=|tempat|rutin|pilihanRutin|jejak&id=|pilihan, ?jumlah=1 untuk Beranda. POST { aksi, ... } atau multipart (data + berkas).
  * Caller: app/(dashboard)/umum, app/(dashboard)/page.tsx (ubin). Dependensi: lib/umum/*, lib/rbac/resolve. Izin: IZIN_UMUM. Permintaan dan laporan dari karyawan lewat /api/saya.
  * Main Functions: GET, POST. Side Effects: lihat lib/umum/{beli,aset,kendaraan,dasar}. Tidak memanggil Accurate.
  */
@@ -15,6 +15,8 @@ import type { HakUmum } from "@/lib/umum/aturan";
 import { datangBeli, gerakBarang, langkahBeli, langkahMinta, putusGanti, simpanBarang, simpanBeli, simpanMinta } from "@/lib/umum/beli";
 import { akunUmum, simpanSetelan, type AktorUmum } from "@/lib/umum/dasar";
 import { batalCatat, catatKendaraan, selesaiKejadian } from "@/lib/umum/kendaraan";
+import { daftarRutin, isiRutin, pilihanRutin, simpanRutin } from "@/lib/umum/rutin";
+import { bukaPesan, isiCek, isiTempat, pesan, simpanCek, simpanRuang, tutupPesan } from "@/lib/umum/tempat";
 import { isiAset, isiBarang, isiHitung, isiPermintaan, isiRusak, jejakUmum, jumlahUmum, pilihanUmum, rinciAset, rinciBarang, rinciHitung, rinciRusak } from "@/lib/umum/lihat";
 
 export const runtime = "nodejs";
@@ -39,6 +41,9 @@ export async function GET(req: Request) {
             case "rusak": return pilih ? satu(await rinciRusak(pilih), "Laporan") : galat(400, "Pilih laporannya.");
             case "hitung": return jawab({ hariIni, hak, rows: await isiHitung() });
             case "hitungan": return pilih ? satu(await rinciHitung(pilih), "Hitungan") : galat(400, "Pilih hitungannya.");
+            case "tempat": return jawab({ hariIni, hak, ...await isiTempat(a, hariIni) });
+            case "rutin": return jawab({ hariIni, hak, ...await daftarRutin(hariIni) });
+            case "pilihanRutin": return a.hak.kelola ? jawab(await pilihanRutin(a.hak.atur)) : galat(403, "Akun Anda belum diberi izin untuk tindakan ini.");
             case "jejak": return pilih ? jawab({ hariIni, rows: await jejakUmum(pilih) }) : galat(400, "Pilih yang dibuka.");
             case "pilihan": return jawab({ hariIni, hak, ...await pilihanUmum(hariIni) });
         }
@@ -53,7 +58,9 @@ const TINDAKAN: Record<string, Tindakan> = {
     beli: { izin: ["kelola"], jalan: simpanBeli }, langkahBeli: { izin: ["kelola", "setuju", "atas"], jalan: langkahBeli }, datang: { izin: ["kelola"], berkas: true, jalan: (b, a, h, f) => datangBeli(b, f, a, h) }, putusGanti: { izin: ["bayar"], jalan: putusGanti },
     aset: { izin: ["kelola"], berkas: true, jalan: (b, a, h, f) => simpanAset(b, f, a, h) }, serahkan: { izin: ["kelola"], berkas: true, jalan: (b, a, h, f) => serahkan(b, f, a, h) }, jawabSerah: { izin: ["kelola"], jalan: jawabSerah }, ban: { izin: ["kelola"], jalan: pasangBan },
     lepas: { izin: ["kelola"], berkas: true, jalan: (b, a, _h, f) => ajukanLepas(b, f, a) }, putusLepas: { izin: ["kelola", "atas"], jalan: putusLepas }, bukaHitung: { izin: ["kelola"], jalan: bukaHitung }, catatHitung: { izin: ["kelola"], jalan: catatHitung }, tutupHitung: { izin: ["kelola"], jalan: tutupHitung },
-    lapor: { izin: ["kelola"], berkas: true, jalan: (b, a, h, f) => laporRusak(b, f, a, h) }, langkahRusak: { izin: ["kelola"], jalan: langkahRusak }, kendaraan: { izin: ["kelola"], berkas: true, jalan: (b, a, h, f) => catatKendaraan(b, f, a, h) }, batalCatat: { izin: ["kelola"], jalan: batalCatat }, betulkanKm: { izin: ["kelola"], jalan: betulkanKm }, selesaiKejadian: { izin: ["kelola"], jalan: selesaiKejadian }, setelan: { izin: ["atur"], jalan: simpanSetelan },
+    lapor: { izin: ["kelola"], berkas: true, jalan: (b, a, h, f) => laporRusak(b, f, a, h) }, langkahRusak: { izin: ["kelola"], jalan: langkahRusak }, kendaraan: { izin: ["kelola"], berkas: true, jalan: (b, a, h, f) => catatKendaraan(b, f, a, h) }, batalCatat: { izin: ["kelola"], jalan: batalCatat }, betulkanKm: { izin: ["kelola"], jalan: betulkanKm }, selesaiKejadian: { izin: ["kelola"], jalan: selesaiKejadian },
+    ruang: { izin: ["kelola"], jalan: simpanRuang }, bukaPesan: { izin: ["kelola"], jalan: bukaPesan }, pesan: { izin: ["kelola"], jalan: pesan }, tutupPesan: { izin: ["kelola"], jalan: tutupPesan }, cek: { izin: ["kelola"], jalan: simpanCek }, isiCek: { izin: ["kelola"], berkas: true, jalan: (b, a, h, f) => isiCek(b, f, a, h) },
+    rutin: { izin: ["kelola"], jalan: simpanRutin }, isiRutin: { izin: ["kelola"], berkas: true, jalan: (b, a, h, f) => isiRutin(b, f, a, h) }, setelan: { izin: ["atur"], jalan: simpanSetelan },
 };
 export async function POST(req: Request) {
     try {

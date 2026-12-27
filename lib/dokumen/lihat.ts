@@ -1,6 +1,6 @@
 /*
  * Tujuan: Isi layar Dokumen (owner Q521, Q541, Q542, Q734-Q742): daftar satu baris tiap dokumen, rincian beserta semua versinya, jumlah untuk Beranda, dan dokumen yang diurus karyawan di Halaman Saya. Dokumen rahasia tidak pernah ikut terkirim ke yang tidak berhak, juga judulnya.
- * Caller: app/api/{dokumen,saya}, lib/pemasok (dokumen satu pemasok). Uji: ./dokumen-pg.test.ts. Dependensi: ./aturan, ./db (AktorDokumen), lib/umum/lihat (jejakUmum). Main Functions: isiDokumen, rinciDokumen, jumlahDokumen, pilihanDokumen, dokumenSaya, bolehBerkasDokumen.
+ * Caller: app/api/{dokumen,saya}, lib/pemasok (dokumen satu pemasok). Uji: ./dokumen-pg.test.ts. Dependensi: ./aturan, ./db (AktorDokumen), lib/umum/lihat (jejakUmum). Main Functions: isiDokumen, rinciDokumen, jumlahDokumen, pilihanDokumen, dokumenSaya, dokumenHabis, bolehBerkasDokumen.
  * Side Effects: hanya SELECT.
  */
 import { sql, type SQL } from "drizzle-orm";
@@ -29,10 +29,11 @@ export async function rinciDokumen(id: string, a: AktorDokumen) {
     // Riwayatnya bisa menyebut versi yang rahasia, jadi hanya dikirim bila semua versinya boleh dibuka.
     return { d, versi, jejak: n === versi.length ? await jejakUmum(d.rangkai) : [] };
 }
+const habis = (hariIni: string) => sql`(d.status = 'berlaku' AND (d.sampai <= ${hariIni}::date + ${TAHAP_INGAT[0]}::int OR d.evaluasi <= ${hariIni}::date) AND NOT EXISTS (SELECT 1 FROM dokumen t WHERE t.rangkai = d.rangkai AND t.status = 'diterima'))`;
 /** Yang menunggu disahkan akun ini, dan yang masa berlakunya tinggal 60 hari atau sudah lewat tanpa versi baru yang menunggu. */
 export async function jumlahDokumen(a: AktorDokumen, hariIni: string) {
     const [r] = await baris<{ tunggu: number; habis: number }>(sql`SELECT count(*) FILTER (WHERE d.status = 'diterima' AND ${a.hak.sahkan}::boolean)::int AS tunggu,
-        count(*) FILTER (WHERE d.status = 'berlaku' AND (${a.hak.kelola}::boolean OR d.pic_id = ${a.karyawanId}::uuid) AND (d.sampai <= ${hariIni}::date + ${TAHAP_INGAT[0]}::int OR d.evaluasi <= ${hariIni}::date) AND NOT EXISTS (SELECT 1 FROM dokumen t WHERE t.rangkai = d.rangkai AND t.status = 'diterima'))::int AS habis FROM dokumen d WHERE ${terbuka(a)}`);
+        count(*) FILTER (WHERE (${a.hak.kelola}::boolean OR d.pic_id = ${a.karyawanId}::uuid) AND ${habis(hariIni)})::int AS habis FROM dokumen d WHERE ${terbuka(a)}`);
     return { ...r, jumlah: r.tunggu + r.habis };
 }
 export async function pilihanDokumen(hariIni: string) {
@@ -44,6 +45,8 @@ export async function pilihanDokumen(hariIni: string) {
 }
 /** Dokumen yang berlaku dan menjadi tanggung jawab karyawan ini. */
 export const dokumenSaya = (karyawanId: string | null) => baris<{ id: string; nomor: string; judul: string; jenis: JenisDokumen; sampai: string | null; tanpaBatas: boolean; evaluasi: string | null; berkasId: string | null; tunggu: boolean }>(sql`SELECT d.id, d.nomor, d.judul, d.jenis, ${iso(sql`d.sampai`)} AS sampai, d.tanpa_batas AS "tanpaBatas", ${iso(sql`d.evaluasi`)} AS evaluasi, d.berkas_id AS "berkasId", EXISTS (SELECT 1 FROM dokumen t WHERE t.rangkai = d.rangkai AND t.status = 'diterima') AS tunggu FROM dokumen d WHERE d.pic_id = ${karyawanId}::uuid AND d.status = 'berlaku' ORDER BY d.sampai NULLS LAST, d.nomor`);
+/** Dokumen tanggung jawabnya yang perlu diurus: tinggal 60 hari, sudah lewat, atau tiba waktunya ditinjau, dan belum ada versi barunya. */
+export const dokumenHabis = async (karyawanId: string | null, hariIni: string): Promise<number> => (await baris<{ n: number }>(sql`SELECT count(*)::int AS n FROM dokumen d WHERE d.pic_id = ${karyawanId}::uuid AND ${habis(hariIni)}`))[0].n;
 /** Berkas dokumen mengikuti dokumennya; bukti pemasok hanya untuk yang mengurus atau mengesahkan pemasok. */
 export async function bolehBerkasDokumen(id: string, a: AktorDokumen, pemasok: boolean): Promise<boolean> {
     const [r] = await baris<{ ya: boolean }>(sql`SELECT (EXISTS (SELECT 1 FROM dokumen d WHERE d.berkas_id = ${id}::uuid AND ${terbuka(a)}) OR (${pemasok}::boolean AND EXISTS (SELECT 1 FROM pemasok_usul u WHERE u.berkas_id = ${id}::uuid))) AS ya`);

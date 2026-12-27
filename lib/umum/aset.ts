@@ -331,13 +331,18 @@ export async function laporRusak(v: Isian, f: BerkasMasuk | null, a: AktorUmum, 
         if (x && (x.kondisi === "hilang" || x.kondisi === "dilepas")) return tolak(409, `${x.kode} sudah tercatat ${KONDISI[x.kondisi].toLowerCase()}.`);
         const [buka] = asetId ? await tx.select({ nomor: umumRusak.nomor }).from(umumRusak).where(and(eq(umumRusak.asetId, asetId), inArray(umumRusak.status, ["dilapor", "ditangani"]))) : [];
         if (buka) return tolak(409, `${x!.kode} sudah dilaporkan di ${buka.nomor}. Tambahkan keterangannya di sana.`);
-        const nomor = await nomorBaru(tx, "umum_rusak", hariIni), p = prioritas(isi);
-        await tx.insert(umumRusak).values({ id, nomor, ...isi, fotoId: await simpanBerkas(tx, berkas, a), karyawanId: a.karyawan?.id ?? null, olehId: a.id, olehNama: a.karyawan?.nama ?? a.nama, pada: new Date() });
+        const r = await rusakBaru(tx, id, isi, await simpanBerkas(tx, berkas, a), a, hariIni);
         if (x && isi.berhenti && TERPAKAI.includes(x.kondisi)) await tx.update(umumAset).set({ kondisi: "rusak", diubahPada: new Date() }).where(eq(umumAset.id, x.id));
-        await catat(tx, id, `Dilaporkan: ${isi.gejala}`, a, { prioritas: p });
-        if (x) await catat(tx, x.id, `Dilaporkan rusak (${nomor}): ${isi.gejala}`, a);
-        return { id, nomor, prioritas: p };
+        if (x) await catat(tx, x.id, `Dilaporkan rusak (${r.nomor}): ${isi.gejala}`, a);
+        return { id, ...r };
     });
+}
+/** Satu laporan baru beserta nomornya. Dipakai laporan karyawan dan pemeriksaan tempat (./tempat). Dipanggil di bawah `kunci`. */
+export async function rusakBaru(tx: Tx, id: string, isi: Pick<typeof umumRusak.$inferInsert, "asetId" | "lokasi"> & { gejala: string; bahaya: boolean; berhenti: boolean; cadangan: boolean }, fotoId: string | null, a: AktorUmum, hariIni: string) {
+    const nomor = await nomorBaru(tx, "umum_rusak", hariIni), p = prioritas(isi);
+    await tx.insert(umumRusak).values({ id, nomor, ...isi, fotoId, karyawanId: a.karyawan?.id ?? null, olehId: a.id, olehNama: a.karyawan?.nama ?? a.nama, pada: new Date() });
+    await catat(tx, id, `Dilaporkan: ${isi.gejala}`, a, { prioritas: p });
+    return { nomor, prioritas: p };
 }
 export async function langkahRusak(v: Isian, a: AktorUmum, hariIni: string): Promise<object | Tolak> {
     const id = idSah(v.id), langkah = teks(v.langkah, 10) as LangkahRusak | "catat", ket = teks(v.ket, 1000), pelaksana = teks(v.pelaksana, 100), janji = v.janji ? tanggal(v.janji) : null, sebab = teks(v.sebab, 600), tindakan = teks(v.tindakan, 1000), garansiSampai = v.garansiSampai ? tanggal(v.garansiSampai) : null, kondisi = teks(v.kondisi, 20) as Kondisi;

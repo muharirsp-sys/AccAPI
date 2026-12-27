@@ -29,14 +29,16 @@ export function alurMinta(status: StatusMinta, l: LangkahMinta, p: { pemohon: bo
 }
 
 // ---------------------------------------------------------------- persetujuan pembelian (Q473, Q475)
-export type Setelan = { batas: number | null; batasMendesak: number | null; targetHari: Record<Prioritas, number>; cek: ButirCek[]; lokasi: string[] };
+/** `tawar`: di atas nilai `dari` perlu paling sedikit `jumlah` penawaran (Q487). null = tidak diwajibkan. */
+export type Setelan = { batas: number | null; batasMendesak: number | null; tawar: { dari: number; jumlah: number } | null; targetHari: Record<Prioritas, number>; cek: ButirCek[]; lokasi: string[] };
 export type ButirCek = { nama: string; wajib: boolean };
 export const HARI_SERUPA = 14;
 export type Serupa = { nomor: string; nilai: number; sebab: "pemohon" | "barang" };
 /** Pembelian lain yang belum batal, 14 hari terakhir, dengan pemohon atau barang yang sama. Nilainya dijumlahkan supaya batas tidak terlewati karena dipecah. */
-export function tingkatSetuju(b: { nilai: number; mendesak: boolean; serupa: readonly Serupa[] }, s: Pick<Setelan, "batas" | "batasMendesak">): { atas: boolean; dasar: number; batas: number | null } {
+/** `terbatas` = pemasoknya dibatasi, jadi selalu diputuskan yang berwenang untuk nilai besar (Q491). */
+export function tingkatSetuju(b: { nilai: number; mendesak: boolean; serupa: readonly Serupa[]; terbatas?: boolean }, s: Pick<Setelan, "batas" | "batasMendesak">): { atas: boolean; dasar: number; batas: number | null } {
     const dasar = b.nilai + b.serupa.reduce((n, x) => n + x.nilai, 0), batas = b.mendesak ? Math.max(s.batas ?? -1, s.batasMendesak ?? -1) : s.batas ?? -1;
-    return { atas: batas < 0 || dasar > batas, dasar, batas: batas < 0 ? null : batas };
+    return { atas: b.terbatas === true || batas < 0 || dasar > batas, dasar, batas: batas < 0 ? null : batas };
 }
 export const STATUS_BELI = { menunggu: "Menunggu persetujuan", disetujui: "Disetujui, belum datang", datang: "Sudah datang", ditolak: "Tidak disetujui", batal: "Dibatalkan" } as const;
 export type StatusBeli = keyof typeof STATUS_BELI;
@@ -51,13 +53,18 @@ export function alurBeli(status: StatusBeli, l: LangkahBeli, p: { kelola: boolea
     if (p.atas ? !p.setujuAtas : !p.setuju && !p.setujuAtas) return p.atas ? "Nilainya di atas batas Anda. Pembelian ini diputuskan yang berwenang untuk nilai besar." : "Akun Anda belum diberi izin menyetujui pembelian.";
     return l === "tolak" && !alasan ? "Tulis alasan tidak menyetujuinya." : l === "setuju" && p.penyusun && !alasan ? "Anda yang menyusun atau meminta pembelian ini. Tulis alasannya." : null;
 }
-export type Tawaran = { pemasok: string; harga: number; ket: string };
+/** `pemasokId` diisi server bila pemasoknya terdaftar. Isian selain nama, harga, dan keterangan tidak ada di catatan lama. */
+export type Tawaran = { pemasok: string; harga: number; ket: string; pemasokId?: string | null; ongkir?: number; garansi?: string; lama?: string; termin?: string };
+/** Yang dibandingkan adalah uang yang keluar, jadi ongkos kirimnya ikut (Q486). */
+export const jumlahTawaran = (t: Pick<Tawaran, "harga" | "ongkir">) => t.harga + (t.ongkir ?? 0);
 /** Kalimat = belum bisa dipakai. Yang dipilih tidak harus termurah, tetapi alasannya wajib ditulis (Q473, Q484). */
-export function periksaTawaran(t: readonly Tawaran[], pilih: number, alasan: string): string | null {
+export function periksaTawaran(t: readonly Tawaran[], pilih: number, alasan: string, tawar: Setelan["tawar"] = null): string | null {
     if (!t.length || !t[pilih]) return "Isi paling sedikit satu pemasok, lalu pilih yang dipakai.";
     if (t.some((x) => !x.pemasok || !(x.harga > 0))) return "Lengkapi nama dan harga tiap pemasok.";
     if (new Set(t.map((x) => x.pemasok.toUpperCase())).size !== t.length) return "Ada pemasok yang ditulis dua kali.";
-    return t[pilih].harga > Math.min(...t.map((x) => x.harga)) && !alasan ? "Yang dipilih bukan yang termurah. Tulis alasannya." : null;
+    if (alasan) return null;
+    if (tawar && jumlahTawaran(t[pilih]) > tawar.dari && t.length < tawar.jumlah) return `Untuk nilai ini perlu paling sedikit ${tawar.jumlah} penawaran. Tulis alasannya bila tidak bisa.`;
+    return jumlahTawaran(t[pilih]) > Math.min(...t.map(jumlahTawaran)) ? "Yang dipilih bukan yang termurah. Tulis alasannya." : null;
 }
 export const STATUS_GANTI = { diajukan: "Menunggu Finance", dibayar: "Sudah diganti", ditolak: "Tidak diganti" } as const;
 export type StatusGanti = keyof typeof STATUS_GANTI;
@@ -175,18 +182,19 @@ export function pakaiBbm(isi: readonly IsiBbm[]): PakaiBbm[] {
 export const tempuh = (km: readonly number[]): number | null => (km.length > 1 ? Math.max(...km) - Math.min(...km) : null);
 
 // ---------------------------------------------------------------- setelan
-export const SETELAN_AWAL: Setelan = { batas: null, batasMendesak: null, targetHari: { darurat: 1, tinggi: 3, biasa: 14 }, cek: [...CEK_AWAL], lokasi: [] };
+export const SETELAN_AWAL: Setelan = { batas: null, batasMendesak: null, tawar: null, targetHari: { darurat: 1, tinggi: 3, biasa: 14 }, cek: [...CEK_AWAL], lokasi: [] };
 const uang = (v: unknown) => (v === null || v === undefined || v === "" ? null : typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 1e12 ? v : NaN), kata = (v: unknown, n: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
 export function uraiSetelan(v: Record<string, unknown>): Setelan | string {
-    const batas = uang(v.batas), batasMendesak = uang(v.batasMendesak), t = (v.targetHari ?? {}) as Record<string, unknown>, target = (Object.keys(PRIORITAS) as Prioritas[]).map((p) => [p, t[p]] as const);
+    const batas = uang(v.batas), batasMendesak = uang(v.batasMendesak), w = v.tawar as { dari?: unknown; jumlah?: unknown } | null | undefined, dari = uang(w?.dari), jumlah = uang(w?.jumlah), t = (v.targetHari ?? {}) as Record<string, unknown>, target = (Object.keys(PRIORITAS) as Prioritas[]).map((p) => [p, t[p]] as const);
     if (Number.isNaN(batas) || Number.isNaN(batasMendesak)) return "Batas nilai harus angka bulat, atau kosong.";
     if (batas === null && batasMendesak !== null) return "Isi dulu batas biasa sebelum batas untuk yang mendesak.";
     if (batas !== null && batasMendesak !== null && batasMendesak < batas) return "Batas untuk yang mendesak tidak boleh lebih kecil dari batas biasa.";
+    if (Number.isNaN(dari) || Number.isNaN(jumlah) || (dari === null) !== (jumlah === null) || (jumlah !== null && (jumlah < 2 || jumlah > 6))) return "Isi nilai dan jumlah penawarannya, 2 sampai 6 penawaran, atau kosongkan keduanya.";
     if (target.some(([, n]) => typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 90)) return "Target penanganan 1 sampai 90 hari.";
     const cek = (Array.isArray(v.cek) ? v.cek as Record<string, unknown>[] : []).map((x) => ({ nama: kata(x?.nama, 80), wajib: x?.wajib === true })), lokasi = (Array.isArray(v.lokasi) ? v.lokasi : []).map((x) => kata(x, 60));
     if (!cek.length || cek.length > 30 || cek.some((x) => !x.nama) || new Set(cek.map((x) => x.nama.toUpperCase())).size !== cek.length) return "Isi 1 sampai 30 hal yang diperiksa pada kendaraan, tanpa yang sama.";
     if (lokasi.length > 60 || lokasi.some((x) => !x) || new Set(lokasi.map((x) => x.toUpperCase())).size !== lokasi.length) return "Lokasi tidak boleh kosong atau sama.";
-    return { batas, batasMendesak, targetHari: Object.fromEntries(target) as Setelan["targetHari"], cek, lokasi };
+    return { batas, batasMendesak, tawar: dari === null || jumlah === null ? null : { dari, jumlah }, targetHari: Object.fromEntries(target) as Setelan["targetHari"], cek, lokasi };
 }
 /** Lewat target penanganan, dihitung dari hari dilaporkan. */
 export const lewatTarget = (r: { mulai: string; prioritas: Prioritas; status: StatusRusak }, s: Pick<Setelan, "targetHari">, hariIni: string) => (r.status === "dilapor" || r.status === "ditangani" ? Math.max(selisihHari(r.mulai, hariIni) - s.targetHari[r.prioritas], 0) : 0);
