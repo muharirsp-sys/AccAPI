@@ -7,7 +7,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { IsiDaftar as DaftarDokumen, IsiPilihan, IsiRinci as RinciDokumen } from "../app/(dashboard)/dokumen/bersama";
 import type { IsiDaftar, IsiRinci, Usul } from "../app/(dashboard)/pemasok/bersama";
 import { geser } from "../lib/hr/aturan";
-import { HARI, NAV, PADA, PANJANG, UUID, dengar, id, json, pasang, ponsel, potret, type Pos } from "./helpers/hr";
+import { HARI, NAV, PADA, PANJANG, UUID, dengar, id, json, pasang, ponsel, potret } from "./helpers/hr";
 
 const tgl = (n: number) => geser(HARI, n), wita = (t: string) => t.split("-").reverse().join("/"), PDF = { name: "surat.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 contoh") }, HAK_P = { id: "u1", lihat: true, kelola: true, sahkan: true }, HAK_D = { id: "u1", lihat: true, kelola: true, sahkan: true, rahasia: true };
 type P = IsiDaftar["rows"][number];

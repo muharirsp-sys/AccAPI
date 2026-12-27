@@ -13,7 +13,7 @@ import type { BerkasMasuk } from "@/lib/hr/orang";
 import { waktuWita } from "@/lib/tampil";
 import { rusakBaru } from "./aset";
 import { TERPAKAI, type Kondisi } from "./aturan";
-import { HANYA_PETUGAS, catat, karyawanAktif, kunci, siapkanBerkas, simpanBerkas, type AktorUmum } from "./dasar";
+import { catat, karyawanAktif, kunci, siapkanBerkas, simpanBerkas, type AktorUmum } from "./dasar";
 import { kesiapanKendaraan } from "./kesiapan";
 import { cekBerikut, periksaPesan, uraiButir, type ButirTempat, type HasilButir } from "./tempat-aturan";
 
