@@ -1,10 +1,13 @@
 /*
  * Tujuan: Biaya rutin kantor (owner Q538, Q539): listrik, internet, kebersihan, sewa, dan langganan. Nilai tiap bulan dibaca dari jurnal biaya Accurate menurut akun dan kata di keterangannya; petugas hanya mencatat pemakaiannya. Yang belum dihubungkan ke akun dicatat dari tagihannya, dengan nomor buktinya.
- * Caller: app/api/umum. Uji: ../pemasok/pemasok-pg.test.ts. Dependensi: ./tempat-aturan, ./dasar, lib/order-cabang (polaLike), laba_baris dan laba_hari (lib/manajemen/cermin). Main Functions: simpanRutin, isiRutin, daftarRutin, pilihanRutin.
+ * Caller: app/api/umum. Uji: ../pemasok/pemasok-pg.test.ts. Dependensi: ./tempat-aturan, ./dasar, lib/dokumen/lihat (terbuka), lib/order-cabang (polaLike), laba_baris dan laba_hari (lib/manajemen/cermin). Main Functions: simpanRutin, isiRutin, daftarRutin, pilihanRutin.
  * Side Effects: tulis umum_rutin, umum_rutin_isi, umum_jejak, umum_berkas. Tidak menulis ke Accurate dan tidak membayar apa pun.
  */
 import { and, eq, sql, type SQL } from "drizzle-orm";
-import { dokumen, pemasok, umumRutin, umumRutinIsi } from "@/db/schema";
+import { pemasok, umumRutin, umumRutinIsi } from "@/db/schema";
+import type { HakDokumen } from "@/lib/dokumen/aturan";
+import type { AktorDokumen } from "@/lib/dokumen/db";
+import { terbuka } from "@/lib/dokumen/lihat";
 import { id as idSah, tanggal, teks } from "@/lib/gudang/aturan";
 import { geser } from "@/lib/hr/aturan";
 import { ASING, BERUBAH, SUDAH_ADA, TIADA, baris, isiSama, jalankan, tolak, type Isian, type Tolak } from "@/lib/hr/dasar";
@@ -17,14 +20,18 @@ const jam = (k: SQL) => sql`to_char(${k} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:
 const rupiah = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 && v <= 1e12 ? v : null);
 /** Akun beban di Accurate, untuk dipilih saat menghubungkan biaya rutin. */
 const akunBiaya = () => baris<{ no: string; nama: string }>(sql`SELECT no, nama FROM laba_akun WHERE jenis IN ('EXPENSE', 'OTHER_EXPENSE') ORDER BY no`);
-/** Pilihan formulir biaya rutin. Dokumen rahasia dan daftar akun tidak dikirim ke yang tidak berhak. */
-export async function pilihanRutin(atur: boolean) {
-    const [pemasok, dokumen, akun] = await Promise.all([baris<{ id: string; nama: string }>(sql`SELECT id, nama FROM pemasok WHERE gabung_ke IS NULL AND status <> 'mati' ORDER BY upper(nama)`), baris<{ id: string; nama: string }>(sql`SELECT id, nomor || ' ' || judul AS nama FROM dokumen WHERE status = 'berlaku' AND NOT rahasia AND jenis IN ('kontrak', 'langganan', 'lain') ORDER BY nomor`), atur ? akunBiaya() : []]);
+/** Perjanjian yang dihubungkan ke biaya rutin tetap mengikuti hak buka di menu Dokumen; izin Urusan Umum saja tidak cukup. */
+const pembaca = (a: AktorUmum, hak: HakDokumen): AktorDokumen => ({ id: a.id, nama: a.nama, karyawanId: a.karyawan?.id ?? null, hak });
+/** Versi yang mewakili perjanjiannya sekarang: yang berlaku, atau versi terakhir yang boleh dibuka akun ini. */
+const versiKini = (dokumenId: SQL, a: AktorDokumen) => sql`(SELECT d.id, d.nomor, d.judul FROM dokumen x JOIN dokumen d ON d.rangkai = x.rangkai WHERE x.id = ${dokumenId} AND ${terbuka(a)} ORDER BY d.status = 'berlaku' DESC, d.versi DESC LIMIT 1)`;
+/** Pilihan formulir biaya rutin. Dokumen yang tidak boleh dibuka dan daftar akun tidak dikirim ke yang tidak berhak. */
+export async function pilihanRutin(a: AktorUmum, hak: HakDokumen) {
+    const [pemasok, dokumen, akun] = await Promise.all([baris<{ id: string; nama: string }>(sql`SELECT id, nama FROM pemasok WHERE gabung_ke IS NULL AND status <> 'mati' ORDER BY upper(nama)`), baris<{ id: string; nama: string }>(sql`SELECT id, nomor || ' ' || judul AS nama FROM dokumen d WHERE status = 'berlaku' AND ${terbuka(pembaca(a, hak))} AND jenis IN ('kontrak', 'langganan', 'lain') ORDER BY nomor`), a.hak.atur ? akunBiaya() : []]);
     return { pemasok, dokumen, akun };
 }
 
 /** Menghubungkan ke akun Accurate hanya oleh pemegang izin Pengaturan: nilai satu akun bisa memuat biaya yang bukan urusan petugas umum. */
-export async function simpanRutin(v: Isian, a: AktorUmum, hariIni: string): Promise<object | Tolak> {
+export async function simpanRutin(v: Isian, a: AktorUmum, hariIni: string, hak: HakDokumen): Promise<object | Tolak> {
     const id = idSah(v.id), mulai = tanggal(v.mulai), sampai = v.sampai ? tanggal(v.sampai) : null, isi = { nama: teks(v.nama, 80), kelompok: teks(v.kelompok, 20) as KelompokRutin, pemasokId: idSah(v.pemasokId) || null, dokumenId: idSah(v.dokumenId) || null, tiap: Number(v.tiap), tanggal: Number(v.tanggal), mulai, sampai, perkiraan: rupiah(v.perkiraan), akun: teks(v.akun, 30), kata: teks(v.kata, 60), satuan: teks(v.satuan, 20), picId: idSah(v.picId) || null, ket: teks(v.ket, 600), aktif: v.aktif !== false };
     if (!id) return ASING;
     if (!isi.nama || !Object.hasOwn(KELOMPOK_RUTIN, isi.kelompok)) return tolak(400, isi.nama ? "Pilih kelompoknya." : "Isi nama biayanya.");
@@ -41,7 +48,10 @@ export async function simpanRutin(v: Isian, a: AktorUmum, hariIni: string): Prom
         if (isi.akun && isi.akun !== ada?.akun && !(await akunBiaya()).some((x) => x.no === isi.akun)) return tolak(409, "Akun itu tidak ada di daftar biaya Accurate.");
         if (isi.picId && isi.picId !== ada?.picId && !(await karyawanAktif(tx, isi.picId, hariIni))) return tolak(409, "Penanggung jawabnya tidak ditemukan atau sudah tidak bekerja.");
         if (isi.pemasokId && !(await tx.select({ id: pemasok.id }).from(pemasok).where(eq(pemasok.id, isi.pemasokId))).length) return tolak(409, "Pemasoknya tidak ditemukan. Pilih lagi.");
-        if (isi.dokumenId && isi.dokumenId !== ada?.dokumenId && !(await tx.select({ id: dokumen.id }).from(dokumen).where(and(eq(dokumen.id, isi.dokumenId), eq(dokumen.rahasia, false)))).length) return tolak(409, "Dokumennya tidak ditemukan. Pilih lagi.");
+        const lihat = async (dokumenId: string) => (await baris<{ id: string }>(versiKini(sql`${dokumenId}::uuid`, pembaca(a, hak)), tx)).length > 0;
+        if (isi.dokumenId && isi.dokumenId !== ada?.dokumenId && !(await lihat(isi.dokumenId))) return tolak(409, "Dokumennya tidak ditemukan. Pilih lagi.");
+        // Yang tidak boleh melihat perjanjiannya tidak menghapus hubungannya tanpa sengaja.
+        if (!isi.dokumenId && ada?.dokumenId && !(await lihat(ada.dokumenId))) isi.dokumenId = ada.dokumenId;
         // Jadwal yang digeser membuat catatan lama kehilangan bulannya.
         if (ada && (ada.tiap !== isi.tiap || ada.mulai !== isi.mulai || (isi.akun && !ada.akun))) {
             const lama = await baris<{ bulan: string; nilai: number | null }>(sql`SELECT bulan, nilai::float8 AS nilai FROM umum_rutin_isi WHERE rutin_id = ${id}::uuid`, tx);
@@ -78,13 +88,13 @@ export async function isiRutin(v: Isian, f: BerkasMasuk | null, a: AktorUmum, ha
 }
 
 export type CatatanRutin = { bulan: string; nilai: number | null; pakai: number | null; bukti: string; ket: string; fotoId: string | null; versi: string };
-export type BarisRutin = { id: string; nama: string; kelompok: KelompokRutin; pemasokId: string | null; pemasok: string | null; dokumenId: string | null; dokumen: string | null; tiap: number; tanggal: number; mulai: string; sampai: string | null; perkiraan: number | null; akun: string; akunNama: string | null; kata: string; satuan: string; picId: string | null; pic: string | null; ket: string; aktif: boolean; diubah: string };
+export type BarisRutin = { id: string; nama: string; kelompok: KelompokRutin; pemasokId: string | null; pemasok: string | null; dokumenId: string | null; dokumen: string | null; /** Ada perjanjiannya, tetapi akun ini tidak boleh membukanya. */ dokumenTutup: boolean; tiap: number; tanggal: number; mulai: string; sampai: string | null; perkiraan: number | null; akun: string; akunNama: string | null; kata: string; satuan: string; picId: string | null; pic: string | null; ket: string; aktif: boolean; diubah: string };
 const SEJAK_BULAN = 13;
-export async function daftarRutin(hariIni: string) {
+export async function daftarRutin(hariIni: string, a: AktorUmum, hak: HakDokumen) {
     const kini = hariIni.slice(0, 7), dari = `${geser(`${kini}-01`, -31 * SEJAK_BULAN).slice(0, 7)}-01`;
     const [rows, isi, faktur, [masa]] = await Promise.all([
-        baris<BarisRutin>(sql`SELECT r.id, r.nama, r.kelompok, r.pemasok_id AS "pemasokId", p.nama AS pemasok, r.dokumen_id AS "dokumenId", CASE WHEN d.rahasia THEN NULL ELSE d.nomor || ' ' || d.judul END AS dokumen, r.tiap, r.tanggal, to_char(r.mulai, 'YYYY-MM-DD') AS mulai, to_char(r.sampai, 'YYYY-MM-DD') AS sampai, r.perkiraan::float8 AS perkiraan, r.akun, a.nama AS "akunNama", r.kata, r.satuan, r.pic_id AS "picId", k.nama AS pic, r.ket, r.aktif, ${jam(sql`r.diubah_pada`)} AS diubah
-            FROM umum_rutin r LEFT JOIN pemasok p ON p.id = r.pemasok_id LEFT JOIN dokumen d ON d.id = r.dokumen_id LEFT JOIN laba_akun a ON a.no = r.akun LEFT JOIN hr.karyawan k ON k.id = r.pic_id ORDER BY r.aktif DESC, r.nama`),
+        baris<BarisRutin>(sql`SELECT r.id, r.nama, r.kelompok, r.pemasok_id AS "pemasokId", p.nama AS pemasok, d.id AS "dokumenId", d.nomor || ' ' || d.judul AS dokumen, r.dokumen_id IS NOT NULL AND d.id IS NULL AS "dokumenTutup", r.tiap, r.tanggal, to_char(r.mulai, 'YYYY-MM-DD') AS mulai, to_char(r.sampai, 'YYYY-MM-DD') AS sampai, r.perkiraan::float8 AS perkiraan, r.akun, a.nama AS "akunNama", r.kata, r.satuan, r.pic_id AS "picId", k.nama AS pic, r.ket, r.aktif, ${jam(sql`r.diubah_pada`)} AS diubah
+            FROM umum_rutin r LEFT JOIN pemasok p ON p.id = r.pemasok_id LEFT JOIN LATERAL ${versiKini(sql`r.dokumen_id`, pembaca(a, hak))} d ON true LEFT JOIN laba_akun a ON a.no = r.akun LEFT JOIN hr.karyawan k ON k.id = r.pic_id ORDER BY r.aktif DESC, r.nama`),
         baris<CatatanRutin & { rutinId: string }>(sql`SELECT rutin_id AS "rutinId", bulan, nilai::float8 AS nilai, pakai::float8 AS pakai, bukti, ket, foto_id AS "fotoId", ${jam(sql`pada`)} AS versi FROM umum_rutin_isi WHERE bulan >= ${dari.slice(0, 7)}`),
         baris<{ bulan: string; n: number }>(sql`SELECT to_char(tanggal, 'YYYY-MM') AS bulan, sum(faktur)::float8 AS n FROM laba_hari WHERE tanggal >= ${dari}::date GROUP BY 1`),
         baris<{ dari: string | null; sampai: string | null }>(sql`SELECT to_char(min(tanggal), 'YYYY-MM') AS dari, to_char(max(tanggal), 'YYYY-MM-DD') AS sampai FROM laba_hari`),

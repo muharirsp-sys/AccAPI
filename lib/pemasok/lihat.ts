@@ -1,6 +1,6 @@
 /*
  * Tujuan: Isi layar Pemasok (owner Q478-Q491): daftar beserta yang menunggu diperiksa dan dugaan pemasok yang sama; rincian satu pemasok dengan hubungan Accurate, rekening, riwayat harga, pembelian kantor, penilaian yang bisa ditelusuri, dan dokumennya.
- * Caller: app/api/pemasok, lib/beranda (lewat rute). Uji: ./pemasok-pg.test.ts. Dependensi: ./aturan, ./db (muatCiri), lib/pembelian/db (ketepatan pesanan), lib/umum/lihat (jejakUmum). Main Functions: isiPemasok, rinciPemasok, jumlahPemasok, pilihanPemasok.
+ * Caller: app/api/pemasok, lib/beranda (lewat rute). Uji: ./pemasok-pg.test.ts. Dependensi: ./aturan, ./db (muatCiri), lib/pembelian/db (ketepatan pesanan). Main Functions: isiPemasok, rinciPemasok, jumlahPemasok, pilihanPemasok.
  * Side Effects: hanya SELECT.
  */
 import { sql, type SQL } from "drizzle-orm";
@@ -8,7 +8,6 @@ import { geser } from "@/lib/hr/aturan";
 import { baris } from "@/lib/hr/dasar";
 import { kirimPesanan } from "@/lib/pembelian/db";
 import type { Tawaran } from "@/lib/umum/aturan";
-import { jejakUmum } from "@/lib/umum/lihat";
 import { dugaanSama, nilaiHarga, samarRekening, syaratPemasok, type BankAccurate, type Bentuk, type IsiUsul, type JenisUsul, type KelompokPemasok, type StatusPemasok, type StatusUsul, type TitikHarga, type Ukuran } from "./aturan";
 import { muatCiri, type AktorPemasok } from "./db";
 
@@ -44,11 +43,12 @@ export async function rinciPemasok(id: string, a: AktorPemasok, harga: boolean, 
     const [accurate, rekening, usul, lpb, beli, aset, jejak] = await Promise.all([
         baris<{ no: string; nama: string; kategori: string; cabang: string; npwp: string; alamat: string; telepon: string; hariBayar: number | null; berhenti: boolean; hilang: boolean; bank: BankAccurate[] }>(sql`SELECT no, nama, kategori, cabang, npwp, alamat, telepon, hari_bayar AS "hariBayar", berhenti, hilang, bank FROM pemasok_accurate WHERE pemasok_id = ${id}::uuid ORDER BY no`),
         baris<{ id: string; bank: string; nomor: string; atasNama: string; mulai: string; selesai: string | null; pengusul: string; pemeriksa: string | null }>(sql`SELECT r.id, r.bank, r.nomor, r.atas_nama AS "atasNama", ${iso(sql`r.mulai`)} AS mulai, ${iso(sql`r.selesai`)} AS selesai, u.oleh_nama AS pengusul, u.putus_nama AS pemeriksa FROM pemasok_rekening r JOIN pemasok_usul u ON u.id = r.usul_id WHERE r.pemasok_id = ${id}::uuid ORDER BY r.selesai IS NOT NULL, r.mulai DESC`),
-        daftarUsul(sql`u.pemasok_id = ${id}::uuid`),
+        daftarUsul(sql`u.pemasok_id::text IN ${milik}`),
         harga ? baris<{ no: string; barang: string; tanggal: string; nomor: string; harga: number }>(sql`SELECT g.item_no AS no, max(g.nama) AS barang, ${iso(sql`g.tanggal`)} AS tanggal, g.nomor, (sum(g.jumlah * g.harga) / sum(g.jumlah))::float8 AS harga FROM gudang_lpb g JOIN pemasok_accurate x ON x.nama = g.pemasok AND x.pemasok_id = ${id}::uuid WHERE g.tanggal >= ${sejak}::date AND g.harga > 0 AND g.jumlah > 0 GROUP BY g.item_no, g.tanggal, g.nomor`) : [],
         baris<{ id: string; nomor: string; status: string; nilai: number; disetujui: number; tawaran: Tawaran[]; pilih: number; ulang: string; pada: string; datang: string | null; perlu: string | null; barang: string }>(sql`SELECT b.id, b.nomor, b.status, coalesce(b.datang_nilai, b.nilai)::float8 AS nilai, b.nilai::float8 AS disetujui, b.tawaran, b.pilih, b.ulang, ${jam(sql`b.pada`)} AS pada, ${iso(sql`b.datang_pada`)} AS datang, (SELECT ${iso(sql`max(m.sebelum)`)} FROM umum_minta m WHERE m.beli_id = b.id) AS perlu, coalesce((SELECT string_agg(m.nama, ', ' ORDER BY m.nomor) FROM umum_minta m WHERE m.beli_id = b.id), '') AS barang FROM umum_beli b WHERE b.tawaran -> b.pilih::int ->> 'pemasokId' IN ${milik} ORDER BY b.pada DESC LIMIT 100`),
         baris<{ kode: string; nama: string; rusak: number }>(sql`SELECT s.kode, s.nama, (SELECT count(*)::int FROM umum_rusak r WHERE r.aset_id = s.id AND r.status <> 'batal') AS rusak FROM umum_aset s WHERE upper(s.pemasok) IN (SELECT upper(q.nama) FROM pemasok q WHERE q.id::text IN ${milik}) AND s.kondisi <> 'dilepas' ORDER BY rusak DESC, s.kode LIMIT 100`),
-        jejakUmum(id),
+        // Riwayat pemasok yang digabung ke sini ikut tampil, dengan kode asalnya (Q480).
+        baris<{ id: string; ket: string; oleh: string; pada: string }>(sql`SELECT j.id, CASE WHEN q.id = ${id}::uuid THEN '' ELSE q.kode || ': ' END || j.ket AS ket, j.oleh_nama AS oleh, ${jam(sql`j.pada`)} AS pada FROM umum_jejak j JOIN pemasok q ON q.id = j.ref_id WHERE q.id = ${id}::uuid OR q.gabung_ke = ${id}::uuid ORDER BY j.urut DESC LIMIT 100`),
     ]);
     const perBarang = new Map<string, { barang: string; titik: TitikHarga[] }>();
     for (const l of lpb) { const x = perBarang.get(l.no) ?? { barang: l.barang, titik: [] }; x.titik.push({ tanggal: l.tanggal, harga: l.harga, nomor: l.nomor }); perBarang.set(l.no, x); }

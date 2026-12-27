@@ -12,9 +12,9 @@ import type { Isian } from "@/lib/hr/dasar";
 import type { BerkasMasuk } from "@/lib/hr/orang";
 import { bacaKiriman, galat, jawab } from "@/lib/hr/rute";
 import type { HakPemasok } from "@/lib/pemasok/aturan";
-import { akunPemasok, bedakan, putusUsul, simpanPemasok, statusPemasok, usulGabung, usulRekening, type AktorPemasok } from "@/lib/pemasok/db";
+import { ajukanUlang, akunPemasok, bedakan, putusUsul, simpanPemasok, statusPemasok, usulGabung, usulRekening, type AktorPemasok } from "@/lib/pemasok/db";
 import { isiPemasok, jumlahPemasok, rinciPemasok } from "@/lib/pemasok/lihat";
-import { IZIN_BELI_SEMUA } from "@/lib/pembelian/aturan";
+import { IZIN_BELI } from "@/lib/pembelian/aturan";
 import { resolveRequestPermissions } from "@/lib/rbac/resolve";
 import { sebabGalat } from "@/lib/sebab-galat";
 
@@ -32,7 +32,7 @@ export async function GET(req: Request) {
         switch (q.get("bagian") ?? "daftar") {
             case "daftar": return jawab({ hariIni, hak, ...await isiPemasok(a, hariIni) });
             case "rinci": {
-                const r = pilih ? await rinciPemasok(pilih, a, IZIN_BELI_SEMUA.some((k) => gate.perms.has(k)), hariIni) : null, d = r ? await akunDokumen(gate.session, gate.perms) : null;
+                const r = pilih ? await rinciPemasok(pilih, a, gate.perms.has(IZIN_BELI.harga), hariIni) : null, d = r ? await akunDokumen(gate.session, gate.perms) : null;
                 return r && d ? jawab({ hariIni, hak, ...r, dokumen: (await isiDokumen(d, sql`d.pemasok_id = ${pilih}::uuid`)).map((x) => ({ id: x.id, nomor: x.nomor, judul: x.judul, jenis: x.jenis, sampai: x.sampai, tanpaBatas: x.tanpaBatas, status: x.status })), bukaDokumen: Object.values(d.hak).some(Boolean) }) : galat(404, "Pemasok itu tidak ditemukan.");
             }
         }
@@ -44,7 +44,7 @@ export async function GET(req: Request) {
 type Tindakan = { izin: (keyof HakPemasok)[]; berkas?: true; jalan: (b: Isian, a: AktorPemasok, hariIni: string, f: BerkasMasuk | null) => Promise<object> };
 const TINDAKAN: Record<string, Tindakan> = {
     simpan: { izin: ["kelola"], jalan: simpanPemasok }, status: { izin: ["sahkan"], jalan: statusPemasok }, rekening: { izin: ["kelola"], berkas: true, jalan: (b, a, h, f) => usulRekening(b, f, a, h) },
-    gabung: { izin: ["kelola"], jalan: usulGabung }, beda: { izin: ["kelola"], jalan: bedakan }, putus: { izin: ["kelola", "sahkan"], jalan: putusUsul },
+    ulang: { izin: ["kelola"], jalan: ajukanUlang }, gabung: { izin: ["kelola"], jalan: usulGabung }, beda: { izin: ["kelola"], jalan: bedakan }, putus: { izin: ["kelola", "sahkan"], jalan: putusUsul },
 };
 export async function POST(req: Request) {
     try {

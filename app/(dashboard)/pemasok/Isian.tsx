@@ -1,6 +1,6 @@
 /*
- * Tujuan: Formulir pemasok (owner Q479-Q482, Q491): mendaftarkan dan membetulkan datanya, mengubah keadaannya, dan mengusulkan rekening beserta buktinya.
- * Caller: ./Daftar, ./Rinci. Dependensi: POST simpan|status|rekening /api/pemasok. Main Functions: FormPemasok, FormStatus, FormRekening. Side Effects: HTTP.
+ * Tujuan: Formulir pemasok (owner Q479-Q482, Q491): mendaftarkan dan membetulkan datanya, mengubah keadaannya, mengajukan pemeriksaan ulang, dan mengusulkan rekening beserta buktinya.
+ * Caller: ./Daftar, ./Rinci. Dependensi: POST simpan|status|ulang|rekening /api/pemasok. Main Functions: FormPemasok, FormStatus, FormUlang, FormRekening. Side Effects: HTTP.
  */
 "use client";
 
@@ -40,6 +40,15 @@ export function FormStatus({ p, jaga, onTutup, onJadi }: Bentuk & { p: P }) {
         <DialogIsian jaga={jaga} terisi={status !== "" || ket !== ""} open onClose={onTutup} title={`Ubah keadaan ${p.kode}`} description={`Sekarang ${STATUS_PEMASOK[p.status].toLowerCase()}. Pembelian yang sudah berjalan dan pembayarannya tidak ikut tertahan.`} confirmLabel="Simpan" confirmDisabled={!status ? "Pilih keadaannya" : ket.trim() ? undefined : "Tulis alasannya"} onConfirm={async () => { await tindak("status", { id: p.id, status, ket, versi: p.versi }); onJadi(`Keadaan ${p.kode} tersimpan.`); }}>
             <Pilih label="Keadaan baru" help={status ? ARTI_STATUS[status] : undefined} isi={daftarIsi(STATUS_PEMASOK).filter(([k]) => k !== p.status)} nilai={status} onUbah={(x) => setStatus(x as StatusPemasok | "")} />
             <IsianPanjang label="Alasan" required nilai={ket} onUbah={setKet} />
+        </DialogIsian>
+    );
+}
+export function FormUlang({ p, jaga, onTutup, onJadi }: Bentuk & { p: P }) {
+    const [id] = useState(uuid), [alasan, setAlasan] = useState("");
+    return (
+        <DialogIsian jaga={jaga} terisi={alasan !== ""} open onClose={onTutup} title={`Ajukan pemeriksaan ulang ${p.kode}`} description="Diperiksa orang lain. Selama menunggu, pemasok ini belum bisa dipilih untuk pembelian." confirmLabel="Ajukan" confirmDisabled={alasan.trim() ? undefined : "Tulis alasannya"} onConfirm={async () => { await tindak("ulang", { id, pemasokId: p.id, alasan }); onJadi(`${p.kode} menunggu diperiksa ulang.`); }}>
+            <Catatan>{p.statusKet}</Catatan>
+            <IsianPanjang label="Apa yang sudah dilengkapi atau berubah" required nilai={alasan} onUbah={setAlasan} />
         </DialogIsian>
     );
 }

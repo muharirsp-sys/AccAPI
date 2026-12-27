@@ -154,6 +154,8 @@ export async function simpanBeli(v: Isian, a: AktorUmum, hariIni: string): Promi
         const [ada] = await tx.select().from(umumBeli).where(eq(umumBeli.id, id)), kenal = await pemasokBeli(tx, isian), tawaran = isian.map((t, i): Tawaran => ({ ...t, pemasokId: kenal[i]?.id ?? null })), belum = periksaTawaran(isian, pilih, alasan, (await muatSetelan(tx)).tawar);
         if (ada) return ada.olehId === a.id && isiSama(ada, { tawaran, pilih, alasan, nilai }) ? { id, nomor: ada.nomor } : SUDAH_ADA;
         if (belum) return tolak(400, belum);
+        const ragu = kenal.findIndex((p) => p && p.mirip.length > 0);
+        if (ragu >= 0) return tolak(400, `${isian[ragu].pemasok} cocok dengan beberapa pemasok: ${kenal[ragu]!.mirip.slice(0, 4).join(", ")}. Tulis nama lengkapnya seperti di daftar.`);
         const kena = kenal.findIndex((p, i) => p && kenal.findIndex((q) => q?.id === p.id) !== i), dipilih = kenal[pilih];
         if (kena >= 0) return tolak(400, `${isian[kena].pemasok} dan ${isian[kenal.findIndex((q) => q?.id === kenal[kena]!.id)].pemasok} pemasok yang sama. Tulis satu kali.`);
         if (dipilih && tahanBeli(dipilih.status)) return tolakPemasok(dipilih);

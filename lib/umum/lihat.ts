@@ -40,7 +40,7 @@ export async function isiPermintaan(hariIni: string) {
         muatSetelan(),
     ]);
     const kenal = await pemasokBeli(db, beli.map((b) => b.tawaran[b.pilih]));
-    const rinci = await Promise.all(beli.map(async (b, i) => { const s = b.status === "menunggu" ? await serupa({ id: b.id, pada: new Date(b.pada) }, db) : [], p = kenal[i]; return { ...b, serupa: s, statusPemasok: p?.status ?? null, tingkat: b.status === "menunggu" ? tingkatSetuju({ nilai: b.nilai, mendesak: b.mendesak, serupa: s, terbatas: p?.status === "terbatas" }, setelan) : null }; }));
+    const rinci = await Promise.all(beli.map(async (b, i) => { const s = b.status === "menunggu" ? await serupa({ id: b.id, pada: new Date(b.pada) }, db) : [], p = kenal[i]; return { ...b, serupa: s, statusPemasok: p?.status ?? null, /** null = tidak ada di daftar pemasok. */ pemasokSah: p?.sah ?? null, tingkat: b.status === "menunggu" ? tingkatSetuju({ nilai: b.nilai, mendesak: b.mendesak, serupa: s, terbatas: p?.status === "terbatas" }, setelan) : null }; }));
     return { minta, beli: rinci, ganti, bebas };
 }
 

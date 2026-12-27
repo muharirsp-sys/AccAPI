@@ -75,6 +75,7 @@ function SatuBeli({ b, minta, hak, onPutus, onDatang }: { b: Beli; minta: BarisM
             {p && syarat(p) && <Catatan>{syarat(p)}</Catatan>}
             {lain.length > 0 && <Catatan>Tawaran lain: {lain.map((x) => `${x.pemasok} ${uang(jumlahTawaran(x))}${syarat(x) ? ` (${syarat(x)})` : ""}`).join("; ")}.</Catatan>}
             {b.statusPemasok && b.statusPemasok !== "aktif" && b.status === "menunggu" && <Catatan><b>Pemasok {STATUS_PEMASOK[b.statusPemasok].toLowerCase()}.</b> {ARTI_STATUS[b.statusPemasok]}</Catatan>}
+            {b.status === "menunggu" && !b.pemasokSah && <Catatan>{b.pemasokSah === false ? "Pendaftaran pemasok ini belum disahkan." : "Pemasok ini belum ada di daftar pemasok."}</Catatan>}
             {b.alasan && <Catatan>Alasan memilih: {b.alasan}</Catatan>}
             {b.ulang && <Catatan>{b.ulang}</Catatan>}
             {t && t.dasar > b.nilai && <Catatan>Ada pembelian serupa dalam 14 hari ({b.serupa.map((x) => `${x.nomor} ${uang(x.nilai)}`).join(", ")}), jadi nilainya dihitung bersama: {uang(t.dasar)}.</Catatan>}

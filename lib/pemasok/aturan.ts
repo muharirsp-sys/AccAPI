@@ -2,7 +2,7 @@
  * Tujuan: Aturan murni daftar pemasok (owner Q478-Q491): izin, keadaan dan akibatnya pada pembelian baru, kelengkapan pemasok baru, dugaan pemasok yang sama, alur usulan yang diputuskan orang lain,
  *   kenaikan harga di luar kebiasaan, dan ukuran penilaian. Tidak ada yang mengubah Accurate atau rekening pembayaran principal.
  * Caller: lib/rbac, lib/pemasok/*, lib/umum/beli, app/api/pemasok, app/(dashboard)/{pemasok,umum}, db/schema (tipe). Uji: ./aturan.test.ts. Dependensi: tidak ada.
- * Main Functions: normaNama, dugaanSama, syaratPemasok, alurUsul, nilaiHarga, tahanBeli, samarRekening. Side Effects: tidak ada.
+ * Main Functions: normaNama, cariNama, dugaanSama, syaratPemasok, alurUsul, nilaiHarga, tahanBeli, lebihKetat, perluPeriksa, samarRekening. Side Effects: tidak ada.
  */
 export const IZIN_PEMASOK = { lihat: "pemasok.lihat", kelola: "pemasok.kelola", sahkan: "pemasok.sahkan" } as const;
 export const IZIN_PEMASOK_SEMUA: readonly string[] = Object.values(IZIN_PEMASOK);
@@ -22,11 +22,24 @@ export const ARTI_STATUS: Record<StatusPemasok, string> = {
 };
 /** Hanya pembelian baru yang tertahan. Transaksi yang sudah berjalan tetap diselesaikan dan dibayar. */
 export const tahanBeli = (s: StatusPemasok) => s === "tahan" || s === "mati";
+const KETAT: readonly StatusPemasok[] = ["aktif", "evaluasi", "terbatas", "mati", "tahan"];
+export const lebihKetat = (a: StatusPemasok, b: StatusPemasok) => KETAT.indexOf(a) > KETAT.indexOf(b);
+/** Pendaftarannya ditolak dan belum pernah disahkan: dipakai lagi hanya lewat pemeriksaan ulang, bukan dengan mengubah keadaannya. */
+export const perluPeriksa = (p: { status: StatusPemasok; sah: unknown }) => p.status === "mati" && !p.sah;
 
 // ---------------------------------------------------------------- pemasok yang sama (Q480)
 const HILANG = new Set(["PT", "CV", "UD", "TBK", "PD", "FA", "TOKO", "TK", "GT", "MT"]);
 /** Nama tanpa badan usaha, tanda baca, dan jalur GT atau MT: "PT. Contoh Jaya, Tbk (GT)" = "CONTOH JAYA". */
 export const normaNama = (n: string) => n.toUpperCase().replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter((x) => x && !HILANG.has(x)).join(" ");
+const besar = (n: string) => n.trim().toUpperCase(), rapi = (n: string) => n.toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
+/** Pemasok yang dimaksud nama ketikan. Nama lengkap lebih dulu, baru nama tanpa badan usaha dan jalurnya. Hasil lebih dari satu harus ditanyakan, tidak dipilihkan: "PT Contoh (GT)" bisa ditahan sementara "PT Contoh (MT)" tidak. */
+export function cariNama<T extends { nama: string; nama2: readonly string[] }>(semua: readonly T[], nama: string): T[] {
+    for (const [f, lain] of [[besar, false], [besar, true], [rapi, true], [normaNama, true]] as const) {
+        const n = f(nama), r = n ? semua.filter((s) => [s.nama, ...(lain ? s.nama2 : [])].some((y) => f(y) === n)) : [];
+        if (r.length) return r;
+    }
+    return [];
+}
 const angkaSaja = (s: string) => s.replace(/\D/g, "");
 export const normaTelepon = (s: string) => angkaSaja(s).replace(/^(62|0)/, "");
 export type Ciri = { id: string; nama: string; npwp: string; telepon: string; rekening: readonly string[] };

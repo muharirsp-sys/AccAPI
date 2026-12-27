@@ -12,32 +12,32 @@ import { Baris } from "@/app/(dashboard)/tutup-buku/bersama";
 import { LencanaBeli, Riwayat, angka, uang } from "@/app/(dashboard)/umum/bersama";
 import { Button, EmptyState, KeyValues, MessageStrip, Section, StatusBadge } from "@/components/fiori/core";
 import { JENIS_DOKUMEN, STATUS_DOKUMEN } from "@/lib/dokumen/aturan";
-import { ARTI_STATUS, BENTUK, KELOMPOK_PEMASOK, NAIK_PERSEN, STATUS_PEMASOK, persen, tahanBeli, type LangkahUsul } from "@/lib/pemasok/aturan";
+import { ARTI_STATUS, BENTUK, KELOMPOK_PEMASOK, NAIK_PERSEN, STATUS_PEMASOK, perluPeriksa, persen, tahanBeli, type LangkahUsul } from "@/lib/pemasok/aturan";
 import { tanggalWita, waktuWita } from "@/lib/tampil";
 import type { StatusBeli } from "@/lib/umum/aturan";
 import { LencanaPemasok, usePemasok, type Dasar, type IsiRinci, type Usul } from "./bersama";
-import { FormPemasok, FormRekening, FormStatus } from "./Isian";
+import { FormPemasok, FormRekening, FormStatus, FormUlang } from "./Isian";
 import { PutusUsul, SatuUsul } from "./Usulan";
 
-type Di = { jenis: "ubah" | "status" | "rekening" } | { jenis: "putus"; u: Usul; langkah: LangkahUsul };
+type Di = { jenis: "ubah" | "status" | "rekening" | "ulang" } | { jenis: "putus"; u: Usul; langkah: LangkahUsul };
 export default function Rinci({ id, kabar, jaga, buka, onKembali }: Dasar & { id: string; onKembali: () => void }) {
     const [load, ulang] = usePemasok<IsiRinci>({ bagian: "rinci", id }), d = load.data, [di, setDi] = useState<Di | null>(null);
     if (!d) return load.status === "galat" ? <><Tunggu load={load} ulang={ulang} label="Pemasok" /><Button onClick={onKembali}>Kembali ke daftar</Button></> : <Tunggu load={load} ulang={ulang} label="Pemasok" />;
-    const { p, hak } = d, tutup = () => setDi(null), form = { jaga, onTutup: tutup, onJadi: (t: string) => { tutup(); kabar(t); ulang(); } }, ubah = !p.gabungKe, kurang = p.daftarSyarat.filter((s) => s.wajib && !p.syarat.includes(s.nama));
+    const { p, hak } = d, tutup = () => setDi(null), form = { jaga, onTutup: tutup, onJadi: (t: string) => { tutup(); kabar(t); ulang(); } }, ubah = !p.gabungKe, periksa = perluPeriksa(p), tunggu = d.usul.some((u) => u.jenis === "periksa" && u.status === "menunggu"), kurang = p.daftarSyarat.filter((s) => s.wajib && !p.syarat.includes(s.nama));
     return (
         <div className="grid gap-4">
             <span className="fi-btnrow fi-btnrow--teks"><Button variant="tertiary" onClick={onKembali}>Kembali ke daftar</Button></span>
             <Tunggu load={load} ulang={ulang} label="Pemasok" />
             {p.gabungKe && <MessageStrip tone="info" title="Sudah digabung.">Riwayatnya ada di <a href={`/pemasok?bagian=daftar&id=${p.gabungKe}`} onClick={(e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); buka({ bagian: "daftar", id: p.gabungKe! }); }}>{p.gabungNama}</a>.</MessageStrip>}
-            {!p.gabungKe && tahanBeli(p.status) && <MessageStrip tone="warn" title={`${STATUS_PEMASOK[p.status]}.`}>{ARTI_STATUS[p.status]} {p.statusKet}</MessageStrip>}
+            {!p.gabungKe && tahanBeli(p.status) && <MessageStrip tone="warn" title={`${STATUS_PEMASOK[p.status]}.`}>{ARTI_STATUS[p.status]}{periksa && (tunggu ? " Sedang menunggu diperiksa ulang." : " Bisa dipakai sesudah diperiksa ulang dan disahkan.")} {p.statusKet}</MessageStrip>}
             <Section title={`${p.kode} ${p.nama}`} subtitle={<LencanaPemasok s={p.status} />} actions={ubah && hak.kelola ? <Button onClick={() => setDi({ jenis: "ubah" })}>Ubah data</Button> : undefined}>
                 <div className="fi-sect-in">
                     <KeyValues align="start" items={[["Kelompok", KELOMPOK_PEMASOK[p.kelompok]], ["Bentuk usaha", BENTUK[p.bentuk]], ["Yang dihubungi", [p.kontak, p.telepon, p.email].filter(Boolean).join(", ") || "Belum diisi"], ["NPWP", p.npwp || "Belum diisi"], ["Alamat", p.alamat || "Belum diisi"], ["Diperiksa", p.sah ? `${p.sah}, ${tanggalWita(p.sahPada)}` : d.accurate.length ? "Berasal dari Accurate" : "Belum diperiksa"], ["Belum lengkap", kurang.map((s) => s.nama).join(", ") || "Tidak ada"], ...(p.asal.length ? [["Termasuk", p.asal.join(", ")] as [string, string]] : [])]} />
                     {p.ket && <Catatan>{p.ket}</Catatan>}
-                    {ubah && (hak.kelola || hak.sahkan) && <span className="fi-btnrow fi-btnrow--teks">{hak.kelola && <Button onClick={() => setDi({ jenis: "rekening" })}>Usulkan rekening</Button>}{hak.sahkan && <Button variant="tertiary" onClick={() => setDi({ jenis: "status" })}>Ubah keadaan</Button>}</span>}
+                    {ubah && (hak.kelola || hak.sahkan) && <span className="fi-btnrow fi-btnrow--teks">{hak.kelola && <Button onClick={() => setDi({ jenis: "rekening" })}>Usulkan rekening</Button>}{hak.kelola && periksa && !tunggu && <Button onClick={() => setDi({ jenis: "ulang" })}>Ajukan pemeriksaan ulang</Button>}{hak.sahkan && !periksa && <Button variant="tertiary" onClick={() => setDi({ jenis: "status" })}>Ubah keadaan</Button>}</span>}
                 </div>
             </Section>
-            {d.usul.length > 0 && <Section title="Usulan"><ul style={POLOS}>{d.usul.map((u) => <SatuUsul key={u.id} u={u} hak={hak} onPutus={(langkah) => setDi({ jenis: "putus", u, langkah })} />)}</ul></Section>}
+            {d.usul.length > 0 && <Section title="Usulan"><ul style={POLOS}>{d.usul.map((u) => <SatuUsul key={u.id} u={u} hak={hak} asal={u.pemasokId !== p.id} onPutus={(langkah) => setDi({ jenis: "putus", u, langkah })} />)}</ul></Section>}
             <Section title="Rekening yang disahkan" subtitle="Catatan pemeriksaan, bukan rekening pembayaran di SPPD">{d.rekening.length ? <ul style={POLOS}>{d.rekening.map((r) => (
                 <Baris key={r.id} judul={`${r.bank} ${r.nomor}`} ket={`Atas nama ${r.atasNama}, ${r.selesai ? `dipakai ${tanggalWita(r.mulai)} sampai ${tanggalWita(r.selesai)}` : `mulai ${tanggalWita(r.mulai)}`}`} lencana={r.selesai ? <StatusBadge tone="neu">Sudah diganti</StatusBadge> : r.diAccurate === false ? <StatusBadge tone="warn">Berbeda dengan Accurate</StatusBadge> : undefined}><Catatan>Diusulkan {r.pengusul}, diperiksa {r.pemeriksa ?? "belum ada"}.</Catatan></Baris>))}</ul> : <EmptyState title="Belum ada rekening yang disahkan" message="Rekening yang diusulkan dan disahkan orang lain tampil di sini beserta buktinya." />}</Section>
             <Section title="Di Accurate" subtitle={d.accurate.length ? undefined : "Belum terdaftar di sana"}>{d.accurate.length ? <ul style={POLOS}>{d.accurate.map((x) => (
@@ -52,6 +52,7 @@ export default function Rinci({ id, kabar, jaga, buka, onKembali }: Dasar & { id
             <Riwayat rows={d.jejak} title="Riwayat perubahan" />
             {di?.jenis === "ubah" && <FormPemasok p={p} terkunci={d.accurate.length > 0} {...form} />}
             {di?.jenis === "status" && <FormStatus p={p} {...form} />}
+            {di?.jenis === "ulang" && <FormUlang p={p} {...form} />}
             {di?.jenis === "rekening" && <FormRekening p={p} rekening={d.rekening} hariIni={d.hariIni} {...form} />}
             {di?.jenis === "putus" && <PutusUsul u={di.u} langkah={di.langkah} {...form} />}
         </div>

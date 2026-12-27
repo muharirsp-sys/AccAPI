@@ -17,11 +17,11 @@ import { waktuWita } from "@/lib/tampil";
 import { berkasDokumen, isiUsul, tindak, useDaftar, type Dasar, type Hak, type IsiDaftar, type Usul } from "./bersama";
 
 const NADA: Record<StatusUsul, Tone> = { menunggu: "warn", sah: "pos", ditolak: "neg", batal: "neu" };
-/** `onBuka` hanya dari daftar usulan; di halaman pemasoknya tidak perlu. */
-export function SatuUsul({ u, hak, onPutus, onBuka }: { u: Usul; hak: Hak; onPutus: (l: LangkahUsul) => void; onBuka?: () => void }) {
+/** `onBuka` hanya dari daftar usulan; di halaman pemasoknya tidak perlu. `asal` = usulan milik pemasok yang sudah digabung ke halaman ini. */
+export function SatuUsul({ u, hak, asal, onPutus, onBuka }: { u: Usul; hak: Hak; asal?: boolean; onPutus: (l: LangkahUsul) => void; onBuka?: () => void }) {
     const milik = u.olehId === hak.id, tunggu = u.status === "menunggu", bukti = u.berkasId && (hak.kelola || hak.sahkan);
     return (
-        <Baris judul={onBuka ? `${u.kode} ${u.nama}` : JENIS_USUL[u.jenis]} ket={`Diusulkan ${u.oleh}, ${waktuWita(u.pada)} WITA`} lencana={<StatusBadge tone={NADA[u.status]}>{STATUS_USUL[u.status]}</StatusBadge>}>
+        <Baris judul={onBuka ? `${u.kode} ${u.nama}` : `${JENIS_USUL[u.jenis]}${asal ? ` ${u.kode} ${u.nama}` : ""}`} ket={`Diusulkan ${u.oleh}, ${waktuWita(u.pada)} WITA`} lencana={<StatusBadge tone={NADA[u.status]}>{STATUS_USUL[u.status]}</StatusBadge>}>
             <span style={{ overflowWrap: "anywhere" }}>{isiUsul(u)}</span>
             <Catatan>Alasan: {u.alasan}</Catatan>
             {u.isi.rekening?.pastikan && <Catatan>Dipastikan lewat: {u.isi.rekening.pastikan}</Catatan>}

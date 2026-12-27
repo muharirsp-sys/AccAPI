@@ -11,7 +11,7 @@ import type { AktorDokumen } from "./db";
 
 const iso = (k: SQL) => sql`to_char(${k}, 'YYYY-MM-DD')`, jam = (k: SQL) => sql`to_char(${k} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 /** Kembaran bolehBuka (./aturan) di SQL, untuk tabel `d`. */
-const terbuka = (a: AktorDokumen) => sql`(d.oleh_id = ${a.id} OR d.pic_id = ${a.karyawanId}::uuid OR (CASE WHEN d.rahasia THEN ${a.hak.rahasia}::boolean ELSE ${Object.values(a.hak).some(Boolean)}::boolean END))`;
+export const terbuka = (a: AktorDokumen) => sql`(d.oleh_id = ${a.id} OR d.pic_id = ${a.karyawanId}::uuid OR (CASE WHEN d.rahasia THEN ${a.hak.rahasia}::boolean ELSE ${Object.values(a.hak).some(Boolean)}::boolean END))`;
 export type BarisDokumen = {
     id: string; rangkai: string; versi: number; nomor: string; jenis: JenisDokumen; judul: string; nomorAsli: string; dari: string; untuk: string; tanggal: string; mulai: string | null; sampai: string | null; tanpaBatas: boolean; bagian: string; picId: string | null; pic: string | null; rahasia: boolean; nilai: number | null; ringkas: Ringkas; evaluasi: string | null; ket: string;
     pemasokId: string | null; pemasok: string | null; asetId: string | null; aset: string | null; simpanDi: string; pinjam: string | null; pinjamPada: string | null; pinjamKet: string; berkasId: string | null; berkas: string | null; status: StatusDokumen; statusKet: string; olehId: string; oleh: string; pada: string; putus: string | null; putusPada: string | null; diubah: string;

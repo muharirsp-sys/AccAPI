@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { DialogIsian, Isian } from "@/app/(dashboard)/gudang/bersama";
 import { Uang, angkaUang, beda } from "@/app/(dashboard)/gaji/bersama";
-import { IsianBerkas, Pilih, Tanggal, Tulis, daftarIsi, uuid } from "@/app/(dashboard)/karyawan/bersama";
+import { Catatan, IsianBerkas, Pilih, Tanggal, Tulis, daftarIsi, uuid } from "@/app/(dashboard)/karyawan/bersama";
 import type { Bentuk } from "@/app/(dashboard)/karyawan/Kerangka";
 import { Tunggu, keIsian } from "@/app/(dashboard)/pusat-barang/bersama";
 import { IsianPanjang } from "@/app/(dashboard)/tutup-buku/bersama";
@@ -23,6 +23,7 @@ function Pic({ p, nilai, onUbah }: { p: IsiPilihan | undefined; nilai: string; o
     const k = p?.karyawan.find((x) => x.id === nilai);
     return <Pilih label="Penanggung jawab" wajib={false} kosong="Belum ada" help={k && !k.akun ? "Karyawan ini belum punya akun, jadi pengingatnya hanya terlihat petugas dokumen." : "Pengingat masa berlakunya muncul di Halaman Saya orang ini."} isi={(p?.karyawan ?? []).map((x) => [x.id, x.nama] as const)} nilai={nilai} onUbah={onUbah} />;
 }
+const SEMUA_VERSI = "Berlaku untuk semua versi dokumen ini, termasuk berkas lamanya.";
 /** `ganti` = catat sebagai versi baru dari `d`; tanpa itu `d` dibetulkan. `beda` baru diminta sesudah server menemukan dokumen yang mirip. */
 export function FormDokumen({ d, ganti, hariIni, jaga, onTutup, onJadi }: Omit<Bentuk, "onJadi"> & { d?: D; ganti?: boolean; hariIni: string; onJadi: (teks: string, id: string) => void }) {
     const [load, ulang] = usePilihan(), p = load.data, ubah = d && !ganti, [id] = useState(() => (ubah ? d.id : uuid())), [berkas, setBerkas] = useState<File | null>(null), [mirip, setMirip] = useState(false);
@@ -48,6 +49,7 @@ export function FormDokumen({ d, ganti, hariIni, jaga, onTutup, onJadi }: Omit<B
                 <IsianPanjang label="Catatan" maks={1000} nilai={f.ket} onUbah={(ket) => ada({ ket })} />
             </div></details>
             <Centang label="Rahasia: hanya penanggung jawab, pencatat, dan yang diberi izin dokumen rahasia" nilai={f.rahasia} onUbah={(rahasia) => ada({ rahasia })} />
+            {d && d.rahasia !== f.rahasia && <Catatan>{SEMUA_VERSI}</Catatan>}
             {mirip && <IsianPanjang label="Bedanya dengan dokumen yang mirip" maks={300} help="Kosongkan bila suratnya memang sama." nilai={f.beda} onUbah={(x) => ada({ beda: x })} />}
         </DialogIsian>
     );
@@ -72,6 +74,7 @@ export function FormAtur({ d, jaga, onTutup, onJadi }: Bentuk & { d: D }) {
             {!d.pinjam && <Tulis label="Dokumen asli disimpan di" wajib={false} maks={120} daftar={p?.simpan} nilai={f.simpanDi} onUbah={(simpanDi) => ada({ simpanDi })} />}
             <IsianPanjang label="Catatan" maks={1000} nilai={f.ket} onUbah={(ket) => ada({ ket })} />
             <Centang label="Rahasia: hanya penanggung jawab, pencatat, dan yang diberi izin dokumen rahasia" nilai={f.rahasia} onUbah={(rahasia) => ada({ rahasia })} />
+            {d.rahasia !== f.rahasia && <Catatan>{SEMUA_VERSI}</Catatan>}
         </DialogIsian>
     );
 }
