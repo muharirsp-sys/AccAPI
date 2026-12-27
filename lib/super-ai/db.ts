@@ -206,16 +206,16 @@ const G = superAiPanduan;
 /** SOP yang berlaku pada tanggal itu: per kode, versi terbit terbaru yang sudah mulai. Versi yang lebih baru tetapi belum mulai tidak menggantikan yang sekarang. */
 export async function panduanBerlaku(tanggal = todayWita(new Date())): Promise<Artikel[]> {
     const rows = await db.selectDistinctOn([G.kode]).from(G).where(and(eq(G.status, "terbit"), sql`${G.berlakuMulai} <= ${tanggal}`)).orderBy(G.kode, desc(G.versi));
-    return rows.filter((r) => r.berlakuSampai === null || r.berlakuSampai >= tanggal).map((r) => ({ id: `sop:${r.id}`, judul: r.judul, isi: r.isi, kata: [], tautan: [], sumber: `SOP ${r.kode} versi ${r.versi} (${r.bagian}), berlaku ${r.berlakuMulai}, disahkan ${r.disahkanNama}`, resmi: true, bolehAi: r.bolehAi }));
+    return rows.filter((r) => r.berlakuSampai === null || r.berlakuSampai >= tanggal).map((r) => ({ id: `sop:${r.id}`, judul: r.judul, isi: r.pengecualian ? `${r.isi}\nPengecualian: ${r.pengecualian}` : r.isi, kata: [], tautan: [], sumber: `SOP ${r.kode} versi ${r.versi} (${r.bagian}), berlaku ${r.berlakuMulai}, disahkan ${r.disahkanNama}`, resmi: true, bolehAi: r.bolehAi }));
 }
 export const daftarPanduan = () => db.select().from(G).orderBy(G.kode, desc(G.versi)).limit(500);
 export async function simpanPanduan(a: Akun, b: Record<string, unknown>): Promise<Tolak | { id: number; versi: number }> {
-    const kode = teks(b.kode, 30).toUpperCase(), judul = teks(b.judul, 120), bagian = teks(b.bagian, 60), isi = teks(b.isi, 8000), sampai = b.berlakuSampai || null;
+    const kode = teks(b.kode, 30).toUpperCase(), judul = teks(b.judul, 120), bagian = teks(b.bagian, 60), isi = teks(b.isi, 8000), pemilik = teks(b.pemilik, 80), pengecualian = teks(b.pengecualian, 2000), dokumen = teks(b.dokumen, 500), sampai = b.berlakuSampai || null;
     if (!/^[A-Z0-9][A-Z0-9-]{1,29}$/.test(kode)) return tolak(400, "Kode SOP hanya huruf, angka, dan tanda hubung.");
     if (judul.length < 5 || bagian.length < 3 || isi.length < 20) return tolak(400, "Judul, bagian, dan isi SOP wajib diisi (isi minimal 20 huruf).");
     if (!tanggalSah(b.berlakuMulai) || (sampai !== null && !tanggalSah(sampai))) return tolak(400, "Tanggal berlaku tidak sah.");
     if (sampai !== null && (sampai as string) < b.berlakuMulai) return tolak(400, "Tanggal akhir lebih awal daripada tanggal mulai.");
-    const isian = { judul, bagian, isi, berlakuMulai: b.berlakuMulai, berlakuSampai: sampai as string | null, bolehAi: b.bolehAi === true, dibuatNama: a.nama, dibuatPada: new Date() };
+    const isian = { judul, bagian, isi, pemilik, pengecualian, dokumen, berlakuMulai: b.berlakuMulai, berlakuSampai: sampai as string | null, bolehAi: b.bolehAi === true, dibuatNama: a.nama, dibuatPada: new Date() };
     return db.transaction(async (tx) => {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`super_ai:panduan:${kode}`}, 0))`);
         const [draf] = await tx.update(G).set(isian).where(and(eq(G.kode, kode), eq(G.status, "draf"))).returning({ id: G.id, versi: G.versi });

@@ -2,7 +2,7 @@
  * Tujuan: Data karyawan dan susunan organisasi (owner Q343-Q351, Q353, Q358, Q434): bagian, jabatan, pendaftaran, kode Accurate, masa kerja, penugasan, data pribadi, dan dokumen.
  *   Nomor karyawan tidak pernah berubah. Tidak ada yang digabung sendiri. Perubahan penugasan menutup yang lama dan membuka yang baru; yang salah catat ditandai batal, tidak dihapus. Penugasan tidak memberi izin aplikasi (Q345).
  * Caller: app/api/karyawan, ./ajuan (ubahan data yang disetujui). Uji: ./hr-pg.test.ts. Dependensi: ./dasar, ./aturan, ./rangkaian, lib/gudang/aturan.
- * Main Functions: simpanBagian, simpanJabatan, daftarkan, daftarkanBanyak, ubahKaryawan, ubahPribadi, terapkanPribadi, aturKode, gabungkan, mulaiMasa, akhiriMasa, batalMasa, simpanTugas, akhiriTugas, batalTugas, simpanBerkas, tutupBerkas, simpanIsi.
+ * Main Functions: simpanBagian, simpanJabatan, daftarkan(Satu, Banyak), ubahKaryawan, ubahPribadi, terapkanPribadi, aturKode, gabungkan, uraiMasa, catatMasa, mulaiMasa, akhiriMasa, batalMasa, uraiTugas, catatTugas, simpanTugas, akhiriTugas, batalTugas, simpanBerkas, tutupBerkas, simpanIsi.
  * Side Effects: tulis hr.bagian, jabatan, karyawan, kode, masa_kerja, tugas, berkas(_isi), jejak. Tidak menulis ke Accurate dan tidak mengubah akun atau izin aplikasi.
  */
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -72,7 +72,7 @@ async function cekKode(tx: Tx, kode: readonly string[], karyawanId: string): Pro
     return milik ? tolak(409, `Kode ${milik.kode} sudah milik ${milik.pemilik}.`) : ada.length !== kode.length ? tolak(400, "Ada kode yang tidak ditemukan di data karyawan Accurate.") : null;
 }
 const pasangKode = async (tx: Tx, kode: readonly string[], karyawanId: string, a: Oleh) => { for (const k of kode) await tx.insert(hrKode).values({ kode: k, karyawanId, alasan: "", olehNama: a.nama, pada: new Date() }).onConflictDoUpdate({ target: hrKode.kode, set: { karyawanId, alasan: "", olehNama: a.nama, pada: new Date() } }); };
-const daftarkanSatu = async (tx: Tx, x: { id: string; nama: string; noHp: string; userId: string | null; kode: string[] }, a: Aktor): Promise<{ nomor: string } | Tolak> => {
+export const daftarkanSatu = async (tx: Tx, x: { id: string; nama: string; noHp: string; userId: string | null; kode: string[] }, a: Oleh): Promise<{ nomor: string } | Tolak> => {
     // Kode salesman membuka insentif dan kunjungan miliknya, jadi tidak ada yang memasangnya ke dirinya sendiri.
     const salah = (x.userId === a.id && x.kode.length ? SENDIRI : null) || (x.userId && await cekAkun(tx, x.userId, x.id)) || await cekKode(tx, x.kode, x.id);
     if (salah) return salah;
@@ -85,7 +85,7 @@ const daftarkanSatu = async (tx: Tx, x: { id: string; nama: string; noHp: string
 const uraiDaftar = (v: Isian) => ({ id: idSah(v.id), nama: teks(v.nama, 120), noHp: teks(v.noHp, 30), userId: teks(v.userId, 100) || null, kode: daftar(v.kode, 20, 60) });
 /** Kiriman ulang yang kodenya sudah diganti di layar bukan kiriman yang sama. */
 const kodeSama = async (tx: Tx, x: { id: string; kode: string[] }[]) => { const r = await tx.select({ kode: hrKode.kode, id: hrKode.karyawanId }).from(hrKode).where(inArray(hrKode.karyawanId, x.map((y) => y.id))); return x.every((y) => { const k = r.filter((z) => z.id === y.id).map((z) => z.kode); return k.length === y.kode.length && y.kode.every((z) => k.includes(z)); }); };
-const HP = /^[0-9+ -]{8,30}$/;
+export const HP = /^[0-9+ -]{8,30}$/;
 export async function daftarkan(v: Isian, a: Aktor): Promise<object | Tolak> {
     const x = uraiDaftar(v);
     if (!x.id) return ASING;
@@ -198,7 +198,8 @@ export async function gabungkan(v: Isian, a: Aktor): Promise<object | Tolak> {
         // Pengaduan tidak ikut dihitung: penolakannya akan memberi tahu HRD bahwa orang ini pernah mengadu.
         const [{ n }] = await baris<{ n: number }>(sql`SELECT ((SELECT count(*) FROM hr.hadir WHERE karyawan_id = ${dari}::uuid) + (SELECT count(*) FROM hr.hadir_tanya WHERE karyawan_id = ${dari}::uuid) + (SELECT count(*) FROM hr.ajuan WHERE ${dari}::uuid IN (karyawan_id, atasan_id, pengganti_id)) + (SELECT count(*) FROM hr.surat WHERE karyawan_id = ${dari}::uuid) + (SELECT count(*) FROM hr.cuti_ubah WHERE karyawan_id = ${dari}::uuid)
             + (SELECT count(*) FROM hr.berkas WHERE karyawan_id = ${dari}::uuid) + (SELECT count(*) FROM hr.tugas WHERE ${dari}::uuid IN (karyawan_id, atasan_id)) + (SELECT count(*) FROM hr.masa_kerja WHERE karyawan_id = ${dari}::uuid) + (SELECT count(*) FROM hr.rangkaian WHERE karyawan_id = ${dari}::uuid) + (SELECT count(*) FROM hr.pakai_pola WHERE lingkup_id = ${dari}::uuid)
-            + (SELECT count(*) FROM hr.gaji_orang WHERE karyawan_id = ${dari}::uuid) + (SELECT count(*) FROM hr.gaji_isian WHERE karyawan_id = ${dari}::uuid) + (SELECT count(*) FROM hr.gaji_nilai WHERE lingkup_id = ${dari}::uuid) + (SELECT count(*) FROM hr.insentif_hak WHERE karyawan_id = ${dari}::uuid AND status <> 'lepas'))::int AS n`, tx);
+            + (SELECT count(*) FROM hr.gaji_orang WHERE karyawan_id = ${dari}::uuid) + (SELECT count(*) FROM hr.gaji_isian WHERE karyawan_id = ${dari}::uuid) + (SELECT count(*) FROM hr.gaji_nilai WHERE lingkup_id = ${dari}::uuid) + (SELECT count(*) FROM hr.insentif_hak WHERE karyawan_id = ${dari}::uuid AND status <> 'lepas')
+            + (SELECT count(*) FROM hr.kinerja_nilai WHERE ${dari}::uuid IN (karyawan_id, penilai_id)) + (SELECT count(*) FROM hr.kemampuan_orang WHERE karyawan_id = ${dari}::uuid) + (SELECT count(*) FROM hr.rencana WHERE ${dari}::uuid IN (karyawan_id, mentor_id)) + (SELECT count(*) FROM hr.kandidat WHERE karyawan_id = ${dari}::uuid))::int AS n`, tx);
         if (n) return tolak(409, `${d.nama} (${d.nomor}) sudah punya catatan kerja. Gabungkan ke arah sebaliknya, atau akhiri masa kerjanya.`);
         if (d.userId && k.userId) return tolak(409, "Keduanya punya akun aplikasi. Lepas dulu akun yang tidak dipakai.");
         const userId = k.userId ?? d.userId, nomorMesin = k.nomorMesin ?? d.nomorMesin, pada = new Date();
@@ -206,6 +207,8 @@ export async function gabungkan(v: Isian, a: Aktor): Promise<object | Tolak> {
         await tx.update(hrKaryawan).set({ userId, nomorMesin, noHp: k.noHp || d.noHp, pribadi: { ...d.pribadi, ...k.pribadi }, diubahPada: pada }).where(eq(hrKaryawan.id, ke));
         await tx.update(hrKode).set({ karyawanId: ke, olehNama: a.nama, pada }).where(eq(hrKode.karyawanId, dari));
         await tx.execute(sql`UPDATE hr.aduan SET karyawan_id = ${ke}::uuid WHERE karyawan_id = ${dari}::uuid`);
+        // Pelatihan dikerjakan lewat akunnya, jadi kelulusannya ikut pindah bersama akun itu.
+        await tx.execute(sql`UPDATE hr.belajar SET karyawan_id = ${ke}::uuid WHERE karyawan_id = ${dari}::uuid`);
         for (const [x, t] of [[ke, `Pendaftaran ${d.nomor} (${d.nama}) digabungkan ke sini: ${alasan}`], [dari, `Digabungkan ke ${k.nomor} (${k.nama}): ${alasan}`]]) await catat(tx, x, "gabung", t, a);
         return { id: ke };
     });
@@ -214,27 +217,39 @@ export async function gabungkan(v: Isian, a: Aktor): Promise<object | Tolak> {
 // ---------------------------------------------------------------- masa kerja (Q349, Q358)
 const masaTerbuka = async (tx: Tx, karyawanId: string) => (await tx.select().from(hrMasaKerja).where(and(eq(hrMasaKerja.karyawanId, karyawanId), isNull(hrMasaKerja.selesai), eq(hrMasaKerja.batalAlasan, ""))))[0];
 const akhirMasa = async (tx: Tx, karyawanId: string) => (await baris<{ t: string | null }>(sql`SELECT to_char(max(coalesce(selesai, mulai)), 'YYYY-MM-DD') AS t FROM hr.masa_kerja WHERE karyawan_id = ${karyawanId}::uuid AND batal_alasan = ''`, tx))[0].t;
-export async function mulaiMasa(v: Isian, a: Aktor): Promise<object | Tolak> {
+type IsiMasa = { id: string; karyawanId: string; ikatan: Ikatan; mulai: string; awalIsi: string; ikatanSampai: string | null; sebab: string };
+export function uraiMasa(v: Isian): IsiMasa | Tolak {
     const id = idSah(v.id), karyawanId = idSah(v.karyawanId), ikatan = teks(v.ikatan, 20) as Ikatan, mulai = tanggal(v.mulai), awalIsi = v.awal ? tanggal(v.awal) : "", ikatanSampai = v.ikatanSampai ? tanggal(v.ikatanSampai) : null, sebab = teks(v.sebab, 300);
     if (!id || !karyawanId || !Object.hasOwn(IKATAN, ikatan)) return ASING;
     if (!mulai || (v.awal && !awalIsi) || (v.ikatanSampai && !ikatanSampai)) return tolak(400, "Isi tanggal mulainya.");
     if (ikatanSampai && ikatanSampai < mulai) return tolak(400, "Tanggal berakhir harus sesudah tanggal mulai.");
     if (["kontrak", "percobaan"].includes(ikatan) && !ikatanSampai) return tolak(400, `Isi tanggal berakhirnya ${IKATAN[ikatan].toLowerCase()}, supaya ada pengingatnya.`);
+    return { id, karyawanId, ikatan, mulai, awalIsi, ikatanSampai, sebab };
+}
+/** `buka` = ikatan sebelumnya masih berjalan, jadi ini perubahan ikatan dan bukan orang yang baru masuk. */
+export async function catatMasa(tx: Tx, { id, karyawanId, ikatan, mulai, awalIsi, ikatanSampai, sebab }: IsiMasa, a: Oleh): Promise<{ buka: boolean } | Tolak> {
+    const buka = await masaTerbuka(tx, karyawanId), akhir = await akhirMasa(tx, karyawanId);
+    if (akhir && mulai <= akhir) return tolak(409, `Tanggal mulainya harus sesudah ${tanggalWita(akhir)}, masa kerja yang terakhir tercatat.`);
+    const awal = buka?.awal ?? (awalIsi || mulai);
+    if (awal > mulai) return tolak(400, "Tanggal pertama bekerja harus sebelum atau sama dengan tanggal mulai ikatan ini.");
+    if (buka) await tx.update(hrMasaKerja).set({ selesai: geser(mulai, -1) }).where(eq(hrMasaKerja.id, buka.id));
+    await tx.insert(hrMasaKerja).values({ id, karyawanId, ikatan, awal, mulai, ikatanSampai, sebab, olehNama: a.nama, pada: new Date() });
+    await catat(tx, karyawanId, "masa", `${buka ? "Ikatan kerja menjadi" : akhir ? "Bekerja kembali sebagai" : "Masa kerja dicatat:"} ${IKATAN[ikatan].toLowerCase()} mulai ${tanggalWita(mulai)}${ikatanSampai ? ` sampai ${tanggalWita(ikatanSampai)}` : ""}${sebab ? `. ${sebab}` : ""}`, a);
+    return { buka: Boolean(buka) };
+}
+export async function mulaiMasa(v: Isian, a: Aktor): Promise<object | Tolak> {
+    const x = uraiMasa(v);
+    if ("galat" in x) return x;
+    const { id, karyawanId, ikatan, mulai, ikatanSampai } = x;
     return db.transaction(async (tx) => {
         await kunci(tx);
         const [ada] = await tx.select().from(hrMasaKerja).where(eq(hrMasaKerja.id, id));
         if (ada) return isiSama(ada, { karyawanId, ikatan, mulai, ikatanSampai }) ? { id } : SUDAH_ADA;
-        const k = await muatKaryawan(karyawanId, tx);
-        if (!k) return DIGABUNG;
-        const buka = await masaTerbuka(tx, karyawanId), akhir = await akhirMasa(tx, karyawanId);
-        if (akhir && mulai <= akhir) return tolak(409, `Tanggal mulainya harus sesudah ${tanggalWita(akhir)}, masa kerja yang terakhir tercatat.`);
-        const awal = buka?.awal ?? (awalIsi || mulai);
-        if (awal > mulai) return tolak(400, "Tanggal pertama bekerja harus sebelum atau sama dengan tanggal mulai ikatan ini.");
-        if (buka) await tx.update(hrMasaKerja).set({ selesai: geser(mulai, -1) }).where(eq(hrMasaKerja.id, buka.id));
-        await tx.insert(hrMasaKerja).values({ id, karyawanId, ikatan, awal, mulai, ikatanSampai, sebab, olehNama: a.nama, pada: new Date() });
-        await catat(tx, karyawanId, "masa", `${buka ? "Ikatan kerja menjadi" : akhir ? "Bekerja kembali sebagai" : "Masa kerja dicatat:"} ${IKATAN[ikatan].toLowerCase()} mulai ${tanggalWita(mulai)}${ikatanSampai ? ` sampai ${tanggalWita(ikatanSampai)}` : ""}${sebab ? `. ${sebab}` : ""}`, a);
+        if (!await muatKaryawan(karyawanId, tx)) return DIGABUNG;
+        const r = await catatMasa(tx, x, a);
+        if ("galat" in r) return r;
         // Orang baru mendapat daftar pekerjaan masuk; data lama yang baru dicatat tidak.
-        if (!buka && v.rangkaian === true) await susunRangkaian(tx, { karyawanId, jenis: "masuk", tanggal: mulai, keterangan: "" }, a);
+        if (!r.buka && v.rangkaian === true) await susunRangkaian(tx, { karyawanId, jenis: "masuk", tanggal: mulai, keterangan: "" }, a);
         return { id };
     });
 }
@@ -275,7 +290,8 @@ export async function batalMasa(v: Isian, a: Aktor): Promise<object | Tolak> {
 }
 
 // ---------------------------------------------------------------- penugasan (Q345, Q348, Q349, Q357)
-export async function simpanTugas(v: Isian, a: Aktor, hariIni: string): Promise<object | Tolak> {
+type IsiTugas = { id: string; karyawanId: string; jenis: JenisTugas; jabatanId: string; divisi: string[]; area: string; atasanId: string | null; pengarah: string[]; mulai: string; selesai: string | null; alasan: string };
+export function uraiTugas(v: Isian): IsiTugas | Tolak {
     const id = idSah(v.id), karyawanId = idSah(v.karyawanId), jenis = teks(v.jenis, 20) as JenisTugas, jabatanId = idSah(v.jabatanId), divisi = daftar(v.divisi, 40), area = teks(v.area, 120), atasanId = v.atasanId ? idSah(v.atasanId) : null, pengarah = (Array.isArray(v.pengarah) ? [...new Set(v.pengarah.map(idSah))] : []), mulai = tanggal(v.mulai), selesai = v.selesai ? tanggal(v.selesai) : null, alasan = teks(v.alasan, 300);
     if (!id || !karyawanId || !jabatanId || !Object.hasOwn(JENIS_TUGAS, jenis) || (v.atasanId && !atasanId) || pengarah.length > 6 || pengarah.includes("")) return ASING;
     if (!mulai || !alasan || (v.selesai && !selesai)) return tolak(400, "Isi tanggal mulai dan alasannya.");
@@ -283,29 +299,40 @@ export async function simpanTugas(v: Isian, a: Aktor, hariIni: string): Promise<
     if (jenis === "sementara" && !selesai) return tolak(400, "Tugas sementara harus punya tanggal selesai.");
     if (jenis === "utama" && selesai) return tolak(400, "Jabatan utama berlaku sampai diganti, jadi tidak punya tanggal selesai.");
     if (atasanId === karyawanId || pengarah.includes(karyawanId)) return tolak(400, "Atasan dan pemberi arahan harus orang lain.");
+    return { id, karyawanId, jenis, jabatanId, divisi, area, atasanId, pengarah, mulai, selesai, alasan };
+}
+/** Belum diperiksa pemanggilnya: karyawannya ada, dan transaksinya harus dibatalkan bila hasilnya penolakan. */
+export async function catatTugas(tx: Tx, x: IsiTugas, a: Oleh, hariIni: string): Promise<{ pindah: boolean } | Tolak> {
+    const { karyawanId, jenis, jabatanId, divisi, atasanId, pengarah, mulai, selesai, alasan } = x;
+    const [j] = await tx.select().from(hrJabatan).where(eq(hrJabatan.id, jabatanId)), orang = [atasanId, ...pengarah].filter(Boolean) as string[];
+    if (!j?.aktif || (orang.length && (await tx.select({ id: hrKaryawan.id }).from(hrKaryawan).where(and(inArray(hrKaryawan.id, orang), isNull(hrKaryawan.digabungKe)))).length !== new Set(orang).size)) return BERUBAH;
+    const [masa] = await baris<{ keluar: boolean }>(sql`SELECT bool_and(selesai IS NOT NULL) AS keluar FROM hr.masa_kerja WHERE karyawan_id = ${karyawanId}::uuid AND batal_alasan = '' HAVING count(*) > 0`, tx);
+    if (masa?.keluar) return tolak(409, "Orang ini sudah keluar. Catat dulu masa kerja barunya.");
+    // Rantai atasan tidak boleh kembali ke orang yang sama: persetujuannya akan berputar.
+    for (let p = atasanId, n = 0; p && n < 30; n++) {
+        if (p === karyawanId) return tolak(400, "Atasan yang dipilih berada di bawah orang ini.");
+        p = (await baris<{ a: string | null }>(sql`SELECT atasan_id AS a FROM hr.tugas WHERE karyawan_id = ${p}::uuid AND jenis = 'utama' AND selesai IS NULL AND batal_alasan = ''`, tx))[0]?.a ?? null;
+    }
+    const [buka] = jenis === "utama" ? await tx.select().from(hrTugas).where(and(eq(hrTugas.karyawanId, karyawanId), eq(hrTugas.jenis, "utama"), isNull(hrTugas.selesai), eq(hrTugas.batalAlasan, ""))) : [];
+    if (buka && mulai <= buka.mulai) return tolak(409, `Jabatan utama yang sekarang mulai ${tanggalWita(buka.mulai)}. Pakai tanggal sesudahnya, atau batalkan dulu catatan yang salah.`);
+    if (buka) await tx.update(hrTugas).set({ selesai: geser(mulai, -1) }).where(eq(hrTugas.id, buka.id));
+    await tx.insert(hrTugas).values({ ...x, olehNama: a.nama, pada: new Date() });
+    await catat(tx, karyawanId, "tugas", `${JENIS_TUGAS[jenis]} ${j.nama}${divisi.length ? ` (${divisi.join(", ")})` : ""} mulai ${tanggalWita(mulai)}${selesai ? ` sampai ${tanggalWita(selesai)}` : ""}. ${alasan}`, a);
+    // Q357: pindah jabatan atau divisi menghasilkan daftar pekerjaan. Koreksi catatan lama tidak.
+    const pindah = buka && (buka.jabatanId !== jabatanId || [...buka.divisi].sort().join() !== [...divisi].sort().join()) && mulai >= geser(hariIni, -31);
+    if (pindah) await susunRangkaian(tx, { karyawanId, jenis: "mutasi", tanggal: mulai, keterangan: alasan }, a);
+    return { pindah: Boolean(pindah) };
+}
+export async function simpanTugas(v: Isian, a: Aktor, hariIni: string): Promise<object | Tolak> {
+    const x = uraiTugas(v);
+    if ("galat" in x) return x;
     return db.transaction(async (tx) => {
         await kunci(tx);
-        const isi = { karyawanId, jenis, jabatanId, divisi, area, atasanId, pengarah, mulai, selesai, alasan }, [ada] = await tx.select().from(hrTugas).where(eq(hrTugas.id, id));
+        const { id, ...isi } = x, [ada] = await tx.select().from(hrTugas).where(eq(hrTugas.id, id));
         if (ada) return isiSama(ada, isi) ? { id } : SUDAH_ADA;
-        if (!await muatKaryawan(karyawanId, tx)) return DIGABUNG;
-        const [j] = await tx.select().from(hrJabatan).where(eq(hrJabatan.id, jabatanId)), orang = [atasanId, ...pengarah].filter(Boolean) as string[];
-        if (!j?.aktif || (orang.length && (await tx.select({ id: hrKaryawan.id }).from(hrKaryawan).where(and(inArray(hrKaryawan.id, orang), isNull(hrKaryawan.digabungKe)))).length !== new Set(orang).size)) return BERUBAH;
-        const [masa] = await baris<{ keluar: boolean }>(sql`SELECT bool_and(selesai IS NOT NULL) AS keluar FROM hr.masa_kerja WHERE karyawan_id = ${karyawanId}::uuid AND batal_alasan = '' HAVING count(*) > 0`, tx);
-        if (masa?.keluar) return tolak(409, "Orang ini sudah keluar. Catat dulu masa kerja barunya.");
-        // Rantai atasan tidak boleh kembali ke orang yang sama: persetujuannya akan berputar.
-        for (let x = atasanId, n = 0; x && n < 30; n++) {
-            if (x === karyawanId) return tolak(400, "Atasan yang dipilih berada di bawah orang ini.");
-            x = (await baris<{ a: string | null }>(sql`SELECT atasan_id AS a FROM hr.tugas WHERE karyawan_id = ${x}::uuid AND jenis = 'utama' AND selesai IS NULL AND batal_alasan = ''`, tx))[0]?.a ?? null;
-        }
-        const [buka] = jenis === "utama" ? await tx.select().from(hrTugas).where(and(eq(hrTugas.karyawanId, karyawanId), eq(hrTugas.jenis, "utama"), isNull(hrTugas.selesai), eq(hrTugas.batalAlasan, ""))) : [];
-        if (buka && mulai <= buka.mulai) return tolak(409, `Jabatan utama yang sekarang mulai ${tanggalWita(buka.mulai)}. Pakai tanggal sesudahnya, atau batalkan dulu catatan yang salah.`);
-        if (buka) await tx.update(hrTugas).set({ selesai: geser(mulai, -1) }).where(eq(hrTugas.id, buka.id));
-        await tx.insert(hrTugas).values({ id, ...isi, olehNama: a.nama, pada: new Date() });
-        await catat(tx, karyawanId, "tugas", `${JENIS_TUGAS[jenis]} ${j.nama}${divisi.length ? ` (${divisi.join(", ")})` : ""} mulai ${tanggalWita(mulai)}${selesai ? ` sampai ${tanggalWita(selesai)}` : ""}. ${alasan}`, a);
-        // Q357: pindah jabatan atau divisi menghasilkan daftar pekerjaan. Koreksi catatan lama tidak.
-        const pindah = buka && (buka.jabatanId !== jabatanId || [...buka.divisi].sort().join() !== [...divisi].sort().join()) && mulai >= geser(hariIni, -31);
-        if (pindah) await susunRangkaian(tx, { karyawanId, jenis: "mutasi", tanggal: mulai, keterangan: alasan }, a);
-        return { id, rangkaian: Boolean(pindah) };
+        if (!await muatKaryawan(x.karyawanId, tx)) return DIGABUNG;
+        const r = await catatTugas(tx, x, a, hariIni);
+        return "galat" in r ? r : { id, rangkaian: r.pindah };
     });
 }
 export async function akhiriTugas(v: Isian, a: Aktor): Promise<object | Tolak> {

@@ -367,6 +367,12 @@ test("Simpan izin: dialog SELISIH (+/−, anggota terkena) → PATCH kunci persi
     expect(log.native).toBe(0);
 });
 
+test("Anggota yang belum lulus pelatihan untuk izin grup disebutkan; gagal dibaca tidak dikira sudah lulus", async ({ page }) => {
+    await pasang(page); let gagal = false; await page.route((u) => u.pathname === "/api/pelatihan", (r) => r.fulfill(gagal ? json({ ok: false, error: "Datanya gagal dibaca." }, 500) : json({ ok: true, rows: [{ materi: "Memeriksa barang datang", orang: ["Beni Contoh", "Ari Contoh"] }, { materi: "Tata tertib", orang: [] }] })));
+    await page.goto("/admin/groups", NAV); const grup = page.getByRole("list", { name: "Daftar grup" }); await grup.getByRole("button", { name: /\bFinance\b/ }).click(); await expect(page.getByText("Ada anggota yang belum lulus pelatihan untuk izin grup ini.")).toBeVisible(); await expect(page.getByText(/^Memeriksa barang datang: .*Beni Contoh.*Ari Contoh/)).toBeVisible(); await expect(page.getByText(/^Tata tertib/)).toHaveCount(0);
+    gagal = true; await page.reload(NAV); await grup.getByRole("button", { name: /\bFinance\b/ }).click(); await expect(page.getByText("Syarat pelatihan grup ini belum terbaca.")).toBeVisible(NAV);
+});
+
 test("Grup preset Admin: User dan Izin · Kelola terkunci; centang modul tidak mencabutnya", async ({ page }) => {
     await pasang(page);
     await page.goto("/admin/groups", NAV);

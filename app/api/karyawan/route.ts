@@ -1,5 +1,5 @@
 /*
- * Tujuan: Karyawan (owner Q343-Q371, Q414, Q434, Q440). GET ?bagian=karyawan|profil|cocokkan|susunan|hadir|ajuan|rangkaian|surat|rancang|akun|atur, ?jumlah=1 untuk Beranda. POST { aksi, ... }; dokumen dan laporan mesin dikirim sebagai form-data (data = JSON, berkas).
+ * Tujuan: Karyawan (owner Q343-Q371, Q414, Q434, Q440). GET ?bagian=karyawan|ringkasan&bulan=|profil|cocokkan|susunan|hadir|ajuan|rangkaian|surat|rancang|akun|atur, ?jumlah=1 untuk Beranda. POST { aksi, ... }; dokumen dan laporan mesin dikirim sebagai form-data (data = JSON, berkas).
  * Caller: app/(dashboard)/karyawan, app/(dashboard)/page.tsx (ubin). Dependensi: lib/hr/*, lib/rbac/resolve. Izin: IZIN_HR; data pribadi dan dokumen hanya untuk `pribadi`, pengaduan tidak lewat rute ini.
  * Main Functions: GET, POST. Side Effects: lihat lib/hr/*. Tidak memanggil Accurate.
  */
@@ -8,10 +8,12 @@ import { id, tanggal, teks } from "@/lib/gudang/aturan";
 import { akhiriPakai, betulkan, imporMesin, jawabJanggal, pakaiPola, simpanPola } from "@/lib/hr/absen";
 import { ajukan, putuskan, ubahCuti } from "@/lib/hr/ajuan";
 import { JENIS_SURAT, type JenisSurat } from "@/lib/hr/aturan";
+import { IZIN_GAJI } from "@/lib/gaji/aturan";
 import { TIADA, karyawanAkun, masukHr, muatKaryawan, type Aktor, type Isian } from "@/lib/hr/dasar";
 import { daftarAkun, isiAjuan, isiAtur, isiCocokkan, isiHadir, isiKaryawan, isiProfil, isiRangkaian, isiSurat, isiSusunan, jumlahHr } from "@/lib/hr/lihat";
 import { akhiriMasa, akhiriTugas, aturKode, batalMasa, batalTugas, daftarkan, daftarkanBanyak, gabungkan, mulaiMasa, simpanBagian, simpanBerkas, simpanJabatan, simpanTugas, tutupBerkas, ubahKaryawan, ubahPribadi, type BerkasMasuk } from "@/lib/hr/orang";
 import { aturPj, buatRangkaian, isiButir, tambahButir, tutupRangkaian } from "@/lib/hr/rangkaian";
+import { isiRingkasan } from "@/lib/hr/ringkasan";
 import { simpanSetelan } from "@/lib/hr/setelan";
 import { batalSurat, rancangSurat, simpanSurat, terbitkanSurat } from "@/lib/hr/surat";
 import { bacaKiriman, galat, jawab } from "@/lib/hr/rute";
@@ -23,13 +25,14 @@ export const maxDuration = 60;
 
 export async function GET(req: Request) {
     try {
-        const { response, a } = masukHr(await resolveRequestPermissions(req));
+        const gate = await resolveRequestPermissions(req), { response, a } = masukHr(gate);
         if (response) return response;
         const q = new URL(req.url).searchParams, hariIni = witaToday(), hak = { id: a.id, karyawanId: (await karyawanAkun(a.id))?.id ?? null, kelola: a.kelola, pribadi: a.pribadi, hadir: a.hadir, atur: a.atur };
         if (q.get("jumlah") === "1") { if (!a.kelola) return jawab({ jumlah: 0, mendesak: 0 }); const n = await jumlahHr(a, hariIni); return jawab({ jumlah: n.ajuan + n.rangkaian + n.dekat, mendesak: n.rangkaian, ...n }); }
         if (!a.lihat) return galat(403, "Akun Anda belum diberi izin melihat data karyawan.");
         switch (q.get("bagian") ?? "karyawan") {
             case "karyawan": return jawab({ hariIni, hak, ...await isiKaryawan(a, hariIni) });
+            case "ringkasan": { const b = teks(q.get("bulan"), 7) || hariIni.slice(0, 7); return /^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(b) && b <= hariIni.slice(0, 7) ? jawab({ hariIni, hak, ...await isiRingkasan(b, a, hariIni, !gate.response && gate.perms.has(IZIN_GAJI.lihat)) }) : galat(400, "Pilih bulan yang sudah berjalan."); }
             case "profil": { const k = id(q.get("id")), r = k ? await isiProfil(k, a, hariIni) : null; return r ? jawab({ hariIni, hak, ...r }) : galat(404, "Karyawan itu tidak ditemukan."); }
             case "cocokkan": return jawab({ hariIni, hak, ...await isiCocokkan() });
             case "susunan": return jawab({ hariIni, hak, ...await isiSusunan(hariIni) });

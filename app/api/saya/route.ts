@@ -1,7 +1,7 @@
 /*
- * Tujuan: Halaman Saya (owner Q356, Q360, Q368-Q370, Q432, Q433, Q438). GET = data milik akun ini; ?jumlah=1 untuk Beranda; ?bagian=aduan = pengaduan yang ditujukan kepadanya; ?bagian=penghasilan = slip dan insentif milik sendiri (Q381, Q400). POST { aksi, ... }; lampiran pengajuan dikirim sebagai form-data (data = JSON, berkas).
- * Caller: app/(dashboard)/saya, app/(dashboard)/page.tsx (ubin). Dependensi: lib/hr/*, lib/gaji/saya, lib/rbac/resolve. Izin: semua akun yang masuk; tiap tindakan hanya untuk dirinya, timnya, atau pekerjaan yang ditugaskan kepadanya.
- * Main Functions: GET, POST. Side Effects: tulis hr.hadir, hr.ajuan, hr.rangkaian_butir, hr.aduan, hr.gaji_tanya. Tidak memanggil Accurate.
+ * Tujuan: Halaman Saya (owner Q356, Q360, Q368-Q370, Q432, Q433, Q438). GET = data milik akun ini; ?jumlah=1 untuk Beranda; ?bagian=aduan = pengaduan yang ditujukan kepadanya; ?bagian=penghasilan = slip dan insentif milik sendiri (Q381, Q400); ?bagian=kinerja = angka berjalan dan penilaiannya, ?bagian=nilai&id= satu penilaian (Q391, Q393); ?bagian=pelatihan = materi dan kemampuannya, ?bagian=materi&id= satu materi (Q415). POST { aksi, ... }; lampiran pengajuan dikirim sebagai form-data (data = JSON, berkas).
+ * Caller: app/(dashboard)/saya, app/(dashboard)/page.tsx (ubin). Dependensi: lib/hr/*, lib/gaji/saya, lib/{kinerja,pelatihan}/db, lib/rbac/resolve. Izin: semua akun yang masuk; tiap tindakan hanya untuk dirinya, timnya, atau pekerjaan yang ditugaskan kepadanya.
+ * Main Functions: GET, POST. Side Effects: tulis hr.hadir, hr.ajuan, hr.rangkaian_butir, hr.aduan, hr.gaji_tanya, hr.kinerja_nilai, hr.kinerja_keberatan, hr.belajar. Tidak memanggil Accurate.
  */
 import { witaToday } from "@/lib/beranda";
 import { isiPenghasilan, tanyaSlip } from "@/lib/gaji/saya";
@@ -13,10 +13,14 @@ import type { BerkasMasuk } from "@/lib/hr/orang";
 import { isiButir } from "@/lib/hr/rangkaian";
 import { bacaKiriman, galat, jawab } from "@/lib/hr/rute";
 import { isiSaya, jumlahSaya } from "@/lib/hr/saya";
+import { akunKinerja, keberatan, kinerjaSaya, rinciNilai, tanggapi } from "@/lib/kinerja/db";
+import { akunLatih, belajar, bukaMateri, materiSaya } from "@/lib/pelatihan/db";
+import { id } from "@/lib/gudang/aturan";
 import { resolveRequestPermissions } from "@/lib/rbac/resolve";
 import { sebabGalat } from "@/lib/sebab-galat";
 
 export const runtime = "nodejs";
+const BELUM = tolak(409, "Akun Anda belum dihubungkan ke data karyawan. Hubungi HRD.");
 export async function GET(req: Request) {
     try {
         const gate = await resolveRequestPermissions(req);
@@ -26,17 +30,30 @@ export async function GET(req: Request) {
         const k = await karyawanAkun(a.id);
         // Dibaca tersendiri supaya membuka Halaman Saya tidak menunggu hitungan insentif.
         if (q.get("bagian") === "penghasilan") return jawab({ hariIni, ...k ? await isiPenghasilan(k, hariIni) : { slip: [], insentif: [] } });
-        if (q.get("jumlah") === "1") { const n = await jumlahSaya(a, k, hariIni); return jawab({ terdaftar: Boolean(k), jumlah: n.ajuan + n.pekerjaan + n.aduan, ...n }); }
+        if (q.get("bagian") === "kinerja" || q.get("bagian") === "nilai") {
+            if (!k) return galat(409, BELUM.galat.error);
+            const x = await akunKinerja(gate.session, gate.perms);
+            if (q.get("bagian") === "kinerja") return jawab({ hariIni, ...await kinerjaSaya(k, hariIni) });
+            const r = await rinciNilai(id(q.get("id")), x);
+            return r?.hak.sendiri ? jawab({ hariIni, ...r }) : galat(404, "Penilaian itu tidak ditemukan.");
+        }
+        if (q.get("bagian") === "pelatihan" || q.get("bagian") === "materi") {
+            if (!k) return galat(409, BELUM.galat.error);
+            const r = q.get("bagian") === "pelatihan" ? await materiSaya(k, hariIni) : await bukaMateri(id(q.get("id")), k, hariIni);
+            return r ? jawab({ hariIni, ...r }) : galat(404, "Materi itu tidak ditemukan atau sudah berganti versi.");
+        }
+        if (q.get("jumlah") === "1") { const n = await jumlahSaya(a, k, hariIni); return jawab({ terdaftar: Boolean(k), jumlah: n.ajuan + n.pekerjaan + n.aduan + n.nilai + n.materi, ...n }); }
         return jawab({ hariIni, kini: new Date().toISOString(), terimaAduan: a.aduan, ...await isiSaya(a, k, hariIni) });
     } catch (e) { console.error("[saya] baca", sebabGalat(e)); return galat(500, "Data Anda gagal dibaca."); }
 }
 
-const BELUM = tolak(409, "Akun Anda belum dihubungkan ke data karyawan. Hubungi HRD.");
-type Tindakan = { berkas?: true; jalan: (b: Isian, a: Aktor, k: Karyawan | null, hariIni: string, f: BerkasMasuk | null) => Promise<object> };
+type Gate = { session: Parameters<typeof akunKinerja>[0]; perms: ReadonlySet<string> };
+type Tindakan = { berkas?: true; jalan: (b: Isian, a: Aktor, k: Karyawan | null, hariIni: string, f: BerkasMasuk | null, g: Gate) => Promise<object> };
 const TINDAKAN: Record<string, Tindakan> = {
     absen: { jalan: async (b, a, k) => (k ? absen(b, k, a) : BELUM) }, ajukan: { berkas: true, jalan: async (b, a, k, h, f) => (k ? ajukan(b, f, k, a, h) : BELUM) }, putus: { jalan: (b, a, k, h) => putuskan(b, a, k, h) },
     butir: { jalan: (b, a) => isiButir(b, a) }, aduan: { jalan: async (b, a, k, h) => (k ? buatAduan(b, k, a, h) : BELUM) }, tulisAduan: { jalan: (b, a) => tulisAduan(b, a) }, alihkanAduan: { jalan: (b, a) => alihkanAduan(b, a) },
     tanyaSlip: { jalan: async (b, _a, k) => (k ? tanyaSlip(b, k) : BELUM) },
+    tanggapi: { jalan: async (b, _a, _k, _h, _f, g) => tanggapi(b, await akunKinerja(g.session, g.perms)) }, keberatan: { jalan: async (b, _a, _k, _h, _f, g) => keberatan(b, await akunKinerja(g.session, g.perms)) }, belajar: { jalan: async (b, _a, _k, h, _f, g) => belajar(b, await akunLatih(g.session, g.perms), h) },
 };
 export async function POST(req: Request) {
     try {
@@ -46,6 +63,6 @@ export async function POST(req: Request) {
         if (x instanceof Response) return x;
         const aksi = x.b.aksi, t = typeof aksi === "string" && Object.hasOwn(TINDAKAN, aksi) ? TINDAKAN[aksi] : null, a = akunHr(gate.session, gate.perms);
         if (!t || (x.berkas && !t.berkas)) return galat(400, "Tindakan tidak dikenal.");
-        return jawab(await t.jalan(x.b, a, await karyawanAkun(a.id), witaToday(), x.berkas));
+        return jawab(await t.jalan(x.b, a, await karyawanAkun(a.id), witaToday(), x.berkas, gate));
     } catch (e) { console.error("[saya] tulis", sebabGalat(e)); return galat(500, "Belum tersimpan. Muat ulang sebelum mencoba lagi."); }
 }

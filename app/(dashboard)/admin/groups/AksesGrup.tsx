@@ -5,9 +5,9 @@
  *   Menggantikan GroupManagement.tsx (gaya inline + hex, confirm, simpan langsung).
  * Caller: app/(dashboard)/admin/groups/page.tsx (gerbang users.manage).
  * Dependensi: GET|POST /api/admin/groups, GET|PATCH|DELETE /api/admin/groups/[id], POST|DELETE /api/admin/groups/[id]/members,
- *   GET /api/admin/groups/[id]/history, GET /api/admin/users/permissions; lib/rbac(/registry); config/workspace-navigation (nama halaman
+ *   GET /api/admin/groups/[id]/history, GET /api/admin/users/permissions, GET /api/pelatihan?bagian=syarat (pelatihan yang disyaratkan izin grup); lib/rbac(/registry); config/workspace-navigation (nama halaman
  *   tujuan); lib/tampil (KOSONG); components/admin/*, components/fiori/*.
- * Main Functions: AksesGrup.
+ * Main Functions: AksesGrup, SyaratPelatihan.
  * Side Effects: HTTP tulis ke API admin (zona auth). beforeunload saat ada draf izin/info.
  * TERBUKA (server): PATCH grup tidak menerima/mencatat alasan cabut users.manage (kontrak §5.8) — karena itu dialog TIDAK meminta
  *   isian alasan (tidak boleh mewajibkan isian yang dibuang); konfirmasinya tegas lewat peringatan + tombol "Simpan dan cabut Kelola user".
@@ -278,6 +278,8 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                     </div>
                 </Section>
 
+                <SyaratPelatihan key={`${det.group.id}|${versi}`} grup={det.group.id} />
+
                 <Section id="g-anggota" title="Anggota" subtitle={`${det.members.length} orang · izin berlaku begitu mereka membuka halaman berikutnya`}>
                     <div className="fi-sect-in">
                         {kunciAnggota && <p className="fi-small fi-why">Belum bisa diubah: {kunciAnggota}.</p>}
@@ -474,4 +476,13 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
 
         </div>
     );
+}
+
+/** Pelatihan yang disyaratkan izin grup ini dan anggotanya yang belum lulus. Hanya mengingatkan: izinnya tidak dicabut. Gagal dibaca = disebutkan, supaya tidak dikira semua sudah lulus. */
+function SyaratPelatihan({ grup }: { grup: string }) {
+    const [load, ulang] = useLoad(useCallback(() => muatAdmin<{ rows: { materi: string; orang: string[] }[] }>(`/api/pelatihan?bagian=syarat&grup=${grup}`), [grup]));
+    if (load.status === "galat") return <MessageStrip tone="info" title="Syarat pelatihan grup ini belum terbaca.">{load.error} <Button variant="tertiary" onClick={ulang}>Coba lagi</Button></MessageStrip>;
+    const rows = load.data?.rows.filter((r) => r.orang.length) ?? [];
+    if (!rows.length) return null;
+    return <MessageStrip tone="warn" title="Ada anggota yang belum lulus pelatihan untuk izin grup ini."><ul className="fi-titik">{rows.map((r) => <li key={r.materi}>{r.materi}: {daftarNama(r.orang)}</li>)}</ul></MessageStrip>;
 }

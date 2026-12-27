@@ -15,6 +15,7 @@ import Daftar from "./Daftar";
 import Hadir from "./Hadir";
 import Profil from "./Profil";
 import Rangkaian from "./Rangkaian";
+import Ringkasan from "./Ringkasan";
 import Surat from "./Surat";
 import Susunan from "./Susunan";
 import { BAGIAN, type Bagian, type Dasar, type Tujuan } from "./bersama";
@@ -40,6 +41,7 @@ export default function Karyawan({ boleh, awal }: { boleh: { lihat: boolean; kel
             </header>
             {teks && <MessageStrip tone="pos" onClose={() => setTeks("")}>{teks}</MessageStrip>}
             {kini === "karyawan" && (di.id ? <Profil key={di.id} {...dasar} id={di.id} /> : <Daftar {...dasar} />)}
+            {kini === "ringkasan" && <Ringkasan buka={buka} />}
             {kini === "cocokkan" && <Cocokkan {...dasar} />}
             {kini === "susunan" && <Susunan {...dasar} />}
             {kini === "hadir" && <Hadir {...dasar} />}
