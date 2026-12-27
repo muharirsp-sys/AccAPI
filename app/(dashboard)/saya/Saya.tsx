@@ -1,6 +1,6 @@
 /*
  * Tujuan: Halaman Saya (owner Q356, Q360, Q432, Q433, Q438): absen lebih dulu, lalu satu bagian pada satu waktu. Bagian yang tidak ada isinya tidak ditawarkan.
- * Caller: ./page.tsx. Dependensi: GET|POST /api/saya, ./Absen, ./Aduan, ../karyawan/Pengajuan, form-kontrol/luring (siapkanLuring). Main Functions: Saya (default). Side Effects: HTTP, alamat halaman, halaman disimpan di ponsel supaya absen bisa dibuka tanpa sinyal (datanya tidak ikut disimpan).
+ * Caller: ./page.tsx. Dependensi: GET|POST /api/saya, ./Absen, ./Aduan, ./Penghasilan, ../karyawan/Pengajuan, form-kontrol/luring (siapkanLuring). Main Functions: Saya (default). Side Effects: HTTP, alamat halaman, halaman disimpan di ponsel supaya absen bisa dibuka tanpa sinyal (datanya tidak ikut disimpan).
  */
 "use client";
 
@@ -11,8 +11,8 @@ import { Catatan, LencanaHari, hariTanggal, jamHadir, kirimHr } from "@/app/(das
 import { DaftarAjuan, FormAjuan } from "@/app/(dashboard)/karyawan/Pengajuan";
 import { baca } from "@/app/(dashboard)/principal-order/bersama";
 import { Tunggu } from "@/app/(dashboard)/pusat-barang/bersama";
-import { Baris, IsianPanjang, uang } from "@/app/(dashboard)/tutup-buku/bersama";
-import { Button, DaftarNilai, EmptyState, KeyValues, MessageStrip, ResponsiveTable, Section, StatusBadge, ListItem } from "@/components/fiori/core";
+import { Baris, IsianPanjang } from "@/app/(dashboard)/tutup-buku/bersama";
+import { Button, EmptyState, KeyValues, MessageStrip, Section, StatusBadge } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactive";
 import { IKATAN, JENIS_BERKAS, JENIS_RANGKAIAN, PRIBADI, type JenisAjuan, type Pribadi } from "@/lib/hr/aturan";
 import type { Rangkaian } from "@/lib/hr/lihat";
@@ -20,20 +20,20 @@ import type { isiSaya } from "@/lib/hr/saya";
 import { hariIniWita, tanggalWita } from "@/lib/tampil";
 import Absen from "./Absen";
 import Aduan from "./Aduan";
+import Penghasilan from "./Penghasilan";
 
 type Semua = Awaited<ReturnType<typeof isiSaya>> & { hariIni: string; terimaAduan: boolean };
 export type IsiSaya = Extract<Semua, { saldo: unknown }>;
-const BAGIAN = { hadir: "Kehadiran", ajuan: "Pengajuan", tim: "Tim saya", tugas: "Pekerjaan untuk saya", data: "Data dan dokumen", insentif: "Insentif", aduan: "Pengaduan" } as const;
+const BAGIAN = { hadir: "Kehadiran", ajuan: "Pengajuan", tim: "Tim saya", tugas: "Pekerjaan untuk saya", penghasilan: "Penghasilan", data: "Data dan dokumen", aduan: "Pengaduan" } as const;
 type Bagian = keyof typeof BAGIAN;
 const kirim = kirimHr("/api/saya");
-const BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 
 export default function Saya({ akun, terimaAduan, awal }: { akun: string; terimaAduan: boolean; awal: string }) {
     // Halaman yang dibiarkan terbuka semalaman dimuat ulang saat harinya berganti; absen masuk tidak tertahan catatan kemarin walau belum ada sinyal.
     const [hariPonsel, setHariPonsel] = useState(hariIniWita), [load, ulang] = useLoad(useCallback(() => baca("/api/saya", (j) => ({ ...j, dimuat: hariPonsel }) as unknown as Semua & { dimuat: string }, "Data Anda gagal dimuat."), [hariPonsel]), { pertahankan: true }), d = load.data, s = d?.karyawan ? d as IsiSaya : null, hariIni = d?.dimuat === hariPonsel ? d.hariIni : hariPonsel;
     // Sinyal yang macet tidak menjawab sama sekali: sesudah 5 detik absen ditawarkan tanpa menunggu datanya.
     const [lama, setLama] = useState(false); useEffect(() => { const t = setTimeout(() => setLama(true), 5_000); return () => clearTimeout(t); }, []);
-    const [pilih, setPilih] = useState(awal), [teks, setTeks] = useState(""), [ajuan, setAjuan] = useState<JenisAjuan | "" | null>(null), [lanjut, setLanjut] = useState<(() => void) | null>(null);
+    const [pilih, setPilih] = useState(awal === "insentif" ? "penghasilan" : awal), [teks, setTeks] = useState(""), [ajuan, setAjuan] = useState<JenisAjuan | "" | null>(null), [lanjut, setLanjut] = useState<(() => void) | null>(null);
     const terisi = useRef(false), jaga = useMemo<Jaga>(() => ({ isian: (x) => { terisi.current = x; }, tanya: (f) => { if (terisi.current) setLanjut(() => f); else f(); } }), []);
     useEffect(() => { siapkanLuring(["/saya"]); }, []);
     useEffect(() => {
@@ -41,7 +41,7 @@ export default function Saya({ akun, terimaAduan, awal }: { akun: string; terima
         window.addEventListener("focus", cek); document.addEventListener("visibilitychange", cek);
         return () => { clearInterval(t); window.removeEventListener("focus", cek); document.removeEventListener("visibilitychange", cek); };
     }, []);
-    const isi: Partial<Record<Bagian, number>> = { ...(s ? { hadir: 0, ajuan: 0, ...(s.tim.length || s.menunggu.length ? { tim: s.menunggu.length } : {}) } : {}), ...(d?.pekerjaan.length ? { tugas: d.pekerjaan.reduce((n, r) => n + r.butir.filter((b) => !b.hasil).length, 0) } : {}), ...(s ? { data: 0, ...(s.insentif.length ? { insentif: 0 } : {}), aduan: 0 } : terimaAduan ? { aduan: 0 } : {}) };
+    const isi: Partial<Record<Bagian, number>> = { ...(s ? { hadir: 0, ajuan: 0, ...(s.tim.length || s.menunggu.length ? { tim: s.menunggu.length } : {}) } : {}), ...(d?.pekerjaan.length ? { tugas: d.pekerjaan.reduce((n, r) => n + r.butir.filter((b) => !b.hasil).length, 0) } : {}), ...(s ? { penghasilan: 0, data: 0, aduan: 0 } : terimaAduan ? { aduan: 0 } : {}) };
     const daftar = (Object.keys(BAGIAN) as Bagian[]).filter((b) => b in isi), kini = daftar.includes(pilih as Bagian) ? pilih as Bagian : daftar[0], nama = (b: Bagian) => `${BAGIAN[b]}${isi[b] ? ` (${isi[b]})` : ""}`;
     const pindah = (b: string) => jaga.tanya(() => { setPilih(b); setTeks(""); window.history.replaceState(null, "", `/saya?bagian=${b}`); }), selesai = (x: string) => { setAjuan(null); setTeks(x); ulang(); };
     return (
@@ -61,7 +61,7 @@ export default function Saya({ akun, terimaAduan, awal }: { akun: string; terima
             {s && kini === "tim" && <Tim d={s} jaga={jaga} onSelesai={selesai} />}
             {d && kini === "tugas" && <Pekerjaan rows={d.pekerjaan} hariIni={d.hariIni} jaga={jaga} onSelesai={selesai} />}
             {s && kini === "data" && <Data d={s} onAjukan={setAjuan} />}
-            {s && kini === "insentif" && <Insentif d={s} />}
+            {s && kini === "penghasilan" && <Penghasilan lama={s.insentif} jaga={jaga} kirim={kirim} onSelesai={setTeks} />}
             {d && kini === "aduan" && <Aduan milik={s?.aduan} penerima={s?.penerima ?? []} terima={terimaAduan} jaga={jaga} kirim={kirim} onSelesai={selesai} />}
             {s && ajuan !== null && <FormAjuan jenisAwal={ajuan} hariIni={s.hariIni} rekan={s.rekan} lama={{ noHp: s.karyawan!.noHp, pribadi: s.pribadi }} jaga={jaga} kirim={kirim} onTutup={() => setAjuan(null)} onJadi={selesai} />}
             <ConfirmDialog open={lanjut !== null} onClose={() => setLanjut(null)} title="Tinggalkan isian ini?" description="Yang sudah diisi belum disimpan dan akan hilang." confirmLabel="Tinggalkan" cancelLabel="Lanjut mengisi" tone="negative" onConfirm={() => { setLanjut(null); lanjut?.(); }} />
@@ -118,18 +118,6 @@ function Data({ d, onAjukan }: { d: IsiSaya; onAjukan: (j: JenisAjuan) => void }
             <Section title="Data pribadi" subtitle="Hanya terbaca Anda dan petugas HRD yang diberi izin" actions={k.bekerja ? <Button onClick={() => onAjukan("data")}>Ajukan perubahan</Button> : undefined}><div className="fi-sect-in"><KeyValues align="start" items={[["Nomor ponsel", k.noHp || "Belum diisi"], ...p]} /></div></Section>
             <Section title="Dokumen saya">{!d.berkas.length ? <EmptyState title="Belum ada dokumen" message="Kontrak dan dokumen lain yang disimpan HRD tampil di sini." /> : <ul style={POLOS}>{d.berkas.map((b) => <Baris key={b.id} judul={b.judul} ket={`${JENIS_BERKAS[b.jenis]}${b.berlakuSampai ? `, berlaku sampai ${tanggalWita(b.berlakuSampai)}` : ""}`}>{b.ada && <span className="fi-btnrow fi-btnrow--teks"><a className="fi-btn fi-btn--tertiary" aria-label={`Buka ${b.judul}`} href={`/api/karyawan/berkas/${b.id}`} target="_blank" rel="noreferrer">Buka</a></span>}</Baris>)}</ul>}</Section>
             <Section title="Surat saya" actions={k.bekerja ? <Button onClick={() => onAjukan("surat")}>Minta surat</Button> : undefined}>{!d.surat.length ? <EmptyState title="Belum ada surat" message="Surat yang sudah diterbitkan HRD bisa diunduh di sini." /> : <ul style={POLOS}>{d.surat.map((x) => <Baris key={x.id} judul={x.judul} ket={`${x.nomor}, ${tanggalWita(x.tanggal)}`}><span className="fi-btnrow fi-btnrow--teks"><a className="fi-btn fi-btn--tertiary" aria-label={`Buka ${x.judul}`} href={`/api/karyawan/surat/${x.id}`} target="_blank" rel="noreferrer">Buka PDF</a></span></Baris>)}</ul>}</Section>
-        </div>
-    );
-}
-const BAYAR = { belum: { tone: "warn", label: "Belum dibayar" }, lunas: { tone: "pos", label: "Sudah dibayar" }, tunggakan: { tone: "neg", label: "Tertunggak" } } as const;
-function Insentif({ d }: { d: IsiSaya }) {
-    const masa = (x: IsiSaya["insentif"][number]) => `${BULAN[x.bulan - 1]} ${x.tahun}`, lencana = (x: IsiSaya["insentif"][number]) => <StatusBadge tone={BAYAR[x.status].tone}>{BAYAR[x.status].label}</StatusBadge>, belum = d.insentif.filter((x) => x.status !== "lunas");
-    return (
-        <div className="grid gap-4">
-            {belum.length > 0 && <Section title="Belum dibayar"><div className="fi-sect-in"><DaftarNilai label="Insentif belum dibayar" items={belum.map((x) => ({ key: `${x.tahun}${x.bulan}${x.principal}`, nama: x.principal, ket: masa(x), nilai: uang(x.nilai) }))} /></div></Section>}
-            <Section title="Insentif yang sudah dihitung" subtitle="Nilai yang disimpan Finance di Insentif Sales"><ResponsiveTable title="Insentif yang sudah dihitung" count={d.insentif.length} rows={d.insentif} rowKey={(x) => `${x.tahun}-${x.bulan}-${x.principal}`} empty={{ title: "Belum ada" }}
-                columns={[{ key: "masa", header: "Bulan", cell: masa }, { key: "principal", header: "Principal", cell: (x) => x.principal }, { key: "nilai", header: "Nilai", align: "end", cell: (x) => uang(x.nilai) }, { key: "status", header: "Pembayaran", cell: (x) => <>{lencana(x)}{x.dibayar && <span className="fi-small fi-muted"> {tanggalWita(x.dibayar)}</span>}</> }]}
-                mobileItem={(x) => <ListItem nama={x.principal} amount={uang(x.nilai)} title={masa(x)} meta={x.dibayar ? tanggalWita(x.dibayar) : ""} badge={lencana(x)} />} /></Section>
         </div>
     );
 }

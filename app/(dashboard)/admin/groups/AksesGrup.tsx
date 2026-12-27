@@ -27,7 +27,7 @@ import { labelRole, perkiraanRole, selisihIzin } from "@/components/admin/admin-
 import { HOME_ITEM, WORKSPACE_GROUPS, activeNavigationItem } from "@/config/workspace-navigation";
 import { actionLabels, permissionKeyLabel, permissionModuleLabels } from "@/lib/rbac";
 import { KOSONG as KOSONG_TEKS } from "@/lib/tampil";
-import { CAPABILITY_KEYS, PERMISSION_MODULES, PERMISSION_REGISTRY, isValidPermissionKey, moduleAllOn, toggleModuleKeys, type PermissionModule } from "@/lib/rbac/registry";
+import { CAPABILITY_KEYS, PERMISSION_MODULES, PERMISSION_REGISTRY, isValidPermissionKey, moduleAllOn, moduleKhusus, toggleModuleKeys, type PermissionModule } from "@/lib/rbac/registry";
 
 type Anggota = { userId: string; userName: string; userEmail: string; isPrimary: boolean };
 type DetailGrup = { group: { id: string; name: string; description: string | null; isPreset: boolean }; permissions: string[]; members: Anggota[] };
@@ -245,9 +245,9 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                                     <fieldset key={mod} style={{ border: "1px solid var(--line)", borderRadius: "var(--r-md)", padding: "6px 10px 10px", margin: 0, minWidth: 0 }}>
                                         <legend style={{ padding: "0 4px" }}>
                                             <label className="fi-check">
-                                                <input type="checkbox" aria-label={`Semua izin ${label}`} checked={semua} disabled={Boolean(kunciSimpan)}
-                                                    ref={(el) => { if (el) el.indeterminate = nyala > 0 && !semua; }} onChange={() => toggleModul(mod)} />
-                                                <b>{label}</b><span className="fi-small fi-subtle">{nyala}/{aksi.length}</span>
+                                                <input type="checkbox" aria-label={`Semua izin ${label}`} checked={semua} disabled={Boolean(kunciSimpan) || (moduleKhusus(mod) && !nyala)}
+                                                    ref={(el) => { if (el) el.indeterminate = nyala > 0 && (!semua || nyala < aksi.length && moduleKhusus(mod)); }} onChange={() => toggleModul(mod)} />
+                                                <b>{label}</b><span className="fi-small fi-subtle">{nyala}/{aksi.length}{moduleKhusus(mod) && !nyala ? ", dicentang satu per satu" : ""}</span>
                                             </label>
                                         </legend>
                                         <ul className="fi-chips" style={{ margin: 0 }}>

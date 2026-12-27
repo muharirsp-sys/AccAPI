@@ -12,7 +12,7 @@ import type { resolveRequestPermissions } from "@/lib/rbac/resolve";
 import { tanggalWita } from "@/lib/tampil";
 import { IZIN_HR, IZIN_HR_SEMUA } from "./aturan";
 
-export { SUDAH_ADA, baris, isiSama, tolak, type Tolak } from "@/lib/gudang/db";
+export { SUDAH_ADA, baris, isiSama, jalankan, tolak, type Tolak } from "@/lib/gudang/db";
 export type Isian = Record<string, unknown>;
 /** `kelola` = petugas HRD. `lihat` ikut terbuka bagi yang mengelola, mencatat kehadiran, atau mengatur; data pribadi dan pengaduan tidak pernah ikut terbuka. */
 export type Aktor = { id: string; nama: string; lihat: boolean; kelola: boolean; pribadi: boolean; hadir: boolean; aduan: boolean; atur: boolean };

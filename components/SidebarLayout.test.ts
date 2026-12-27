@@ -64,7 +64,8 @@ test("all existing modules appear exactly once across seven groups", () => {
     // 60 sejak Manajemen (Q267): laba, perkiraan penjualan, anggaran, dan keputusan.
     // 62 sejak Tutup Buku dan Pemeriksaan (Q552-Q633).
     // 64 sejak Halaman Saya dan Karyawan (Q343-Q371), dalam kelompok sendiri.
-    assert.equal(items.length, 64);
+    // 65 sejak Gaji (Q372-Q404).
+    assert.equal(items.length, 65);
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "settings")?.items.find(item => item.href === "/data-principal")?.name, "Data Principal");
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "operations")?.items.find(item => item.href === "/supervisor-review")?.name, "Supervisor Review");
     assert.ok(items.some(item => item.href === "/pelunasan"));

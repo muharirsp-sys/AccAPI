@@ -1,9 +1,10 @@
 /*
- * Tujuan: Halaman Saya (owner Q356, Q360, Q368-Q370, Q432, Q433, Q438). GET = data milik akun ini; ?jumlah=1 untuk Beranda; ?bagian=aduan = pengaduan yang ditujukan kepadanya. POST { aksi, ... }; lampiran pengajuan dikirim sebagai form-data (data = JSON, berkas).
- * Caller: app/(dashboard)/saya, app/(dashboard)/page.tsx (ubin). Dependensi: lib/hr/*, lib/rbac/resolve. Izin: semua akun yang masuk; tiap tindakan hanya untuk dirinya, timnya, atau pekerjaan yang ditugaskan kepadanya.
- * Main Functions: GET, POST. Side Effects: tulis hr.hadir, hr.ajuan, hr.rangkaian_butir, hr.aduan. Tidak memanggil Accurate.
+ * Tujuan: Halaman Saya (owner Q356, Q360, Q368-Q370, Q432, Q433, Q438). GET = data milik akun ini; ?jumlah=1 untuk Beranda; ?bagian=aduan = pengaduan yang ditujukan kepadanya; ?bagian=penghasilan = slip dan insentif milik sendiri (Q381, Q400). POST { aksi, ... }; lampiran pengajuan dikirim sebagai form-data (data = JSON, berkas).
+ * Caller: app/(dashboard)/saya, app/(dashboard)/page.tsx (ubin). Dependensi: lib/hr/*, lib/gaji/saya, lib/rbac/resolve. Izin: semua akun yang masuk; tiap tindakan hanya untuk dirinya, timnya, atau pekerjaan yang ditugaskan kepadanya.
+ * Main Functions: GET, POST. Side Effects: tulis hr.hadir, hr.ajuan, hr.rangkaian_butir, hr.aduan, hr.gaji_tanya. Tidak memanggil Accurate.
  */
 import { witaToday } from "@/lib/beranda";
+import { isiPenghasilan, tanyaSlip } from "@/lib/gaji/saya";
 import { absen } from "@/lib/hr/absen";
 import { alihkanAduan, buatAduan, daftarAduan, tulisAduan } from "@/lib/hr/aduan";
 import { ajukan, putuskan } from "@/lib/hr/ajuan";
@@ -23,6 +24,8 @@ export async function GET(req: Request) {
         const a = akunHr(gate.session, gate.perms), q = new URL(req.url).searchParams, hariIni = witaToday();
         if (q.get("bagian") === "aduan") return a.aduan ? jawab({ hariIni, rows: await daftarAduan(a, "penerima") }) : galat(403, "Akun Anda tidak menerima pengaduan.");
         const k = await karyawanAkun(a.id);
+        // Dibaca tersendiri supaya membuka Halaman Saya tidak menunggu hitungan insentif.
+        if (q.get("bagian") === "penghasilan") return jawab({ hariIni, ...k ? await isiPenghasilan(k, hariIni) : { slip: [], insentif: [] } });
         if (q.get("jumlah") === "1") { const n = await jumlahSaya(a, k, hariIni); return jawab({ terdaftar: Boolean(k), jumlah: n.ajuan + n.pekerjaan + n.aduan, ...n }); }
         return jawab({ hariIni, kini: new Date().toISOString(), terimaAduan: a.aduan, ...await isiSaya(a, k, hariIni) });
     } catch (e) { console.error("[saya] baca", sebabGalat(e)); return galat(500, "Data Anda gagal dibaca."); }
@@ -33,6 +36,7 @@ type Tindakan = { berkas?: true; jalan: (b: Isian, a: Aktor, k: Karyawan | null,
 const TINDAKAN: Record<string, Tindakan> = {
     absen: { jalan: async (b, a, k) => (k ? absen(b, k, a) : BELUM) }, ajukan: { berkas: true, jalan: async (b, a, k, h, f) => (k ? ajukan(b, f, k, a, h) : BELUM) }, putus: { jalan: (b, a, k, h) => putuskan(b, a, k, h) },
     butir: { jalan: (b, a) => isiButir(b, a) }, aduan: { jalan: async (b, a, k, h) => (k ? buatAduan(b, k, a, h) : BELUM) }, tulisAduan: { jalan: (b, a) => tulisAduan(b, a) }, alihkanAduan: { jalan: (b, a) => alihkanAduan(b, a) },
+    tanyaSlip: { jalan: async (b, _a, k) => (k ? tanyaSlip(b, k) : BELUM) },
 };
 export async function POST(req: Request) {
     try {
