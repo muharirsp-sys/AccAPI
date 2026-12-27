@@ -82,13 +82,14 @@ export type BahanRapat = NonNullable<Awaited<ReturnType<typeof bahanRapat>>>;
 
 /** Notulis yang sudah menulis tidak ditagih lagi; tinggal ketuanya yang menerbitkan. */
 const NOTULEN_LEWAT = (akunId: string) => sql`r.status = 'jadwal' AND (r.ketua_id = ${akunId} OR (r.notulis_id = ${akunId} AND coalesce(r.notulen->>'masalah', '') = '' AND coalesce(jsonb_array_length(r.notulen->'keputusan'), 0) = 0)) AND r.mulai + r.menit * interval '1 minute' < now()`;
-const PERIKSA = (akunId: string, hariIni: string) => sql`r.ketua_id = ${akunId} AND (k.status = 'lapor' OR (k.status = 'selesai' AND k.evaluasi <= ${hariIni}::date AND k.dampak = ''))`;
+/** `semua` = yang punya izin melihat semua rapat ikut memeriksa milik ketua yang akunnya sudah tidak aktif. */
+const PERIKSA = (akunId: string, hariIni: string, semua: boolean) => sql`(r.ketua_id = ${akunId}${semua ? sql` OR NOT EXISTS (SELECT 1 FROM "user" u WHERE u.id = r.ketua_id AND ${AKTIF})` : sql``}) AND (k.status = 'lapor' OR (k.status = 'selesai' AND k.evaluasi <= ${hariIni}::date AND k.dampak = ''))`;
 /** Yang dikerjakan akun ini, yang menunggu diperiksanya sebagai ketua, dan notulen yang belum diterbitkan. */
 export async function tugasRapat(a: Pick<AktorRapat, "id" | "izin">, hariIni: string) {
-    const [milik, periksa, notulen] = await Promise.all([putusan(a, hariIni, sql`k.pic_id = ${a.id} AND k.status IN ('jalan', 'lapor')`), putusan(a, hariIni, PERIKSA(a.id, hariIni)), baris<{ id: string; nomor: string; judul: string; mulai: string; ketua: boolean }>(sql`SELECT r.id::text AS id, r.nomor, r.judul, ${iso(sql`r.mulai`)} AS mulai, r.ketua_id = ${a.id} AS ketua FROM rapat r WHERE ${NOTULEN_LEWAT(a.id)} ORDER BY r.mulai LIMIT 100`)]);
+    const [milik, periksa, notulen] = await Promise.all([putusan(a, hariIni, sql`k.pic_id = ${a.id} AND k.status IN ('jalan', 'lapor')`), putusan(a, hariIni, PERIKSA(a.id, hariIni, a.izin.has(IZIN_RAPAT.semua))), baris<{ id: string; nomor: string; judul: string; mulai: string; ketua: boolean }>(sql`SELECT r.id::text AS id, r.nomor, r.judul, ${iso(sql`r.mulai`)} AS mulai, r.ketua_id = ${a.id} AS ketua FROM rapat r WHERE ${NOTULEN_LEWAT(a.id)} ORDER BY r.mulai LIMIT 100`)]);
     return { milik, periksa, notulen };
 }
-export const jumlahRapat = async (akunId: string, hariIni: string): Promise<number> => (await baris<{ n: number }>(sql`SELECT ((SELECT count(*) FROM rapat_keputusan k JOIN rapat r ON r.id = k.rapat_id WHERE (k.pic_id = ${akunId} AND k.status = 'jalan') OR (${PERIKSA(akunId, hariIni)})) + (SELECT count(*) FROM rapat r WHERE ${NOTULEN_LEWAT(akunId)}))::int AS n`))[0].n;
+export const jumlahRapat = async (akunId: string, hariIni: string, semua = false): Promise<number> => (await baris<{ n: number }>(sql`SELECT ((SELECT count(*) FROM rapat_keputusan k JOIN rapat r ON r.id = k.rapat_id WHERE (k.pic_id = ${akunId} AND k.status = 'jalan') OR (${PERIKSA(akunId, hariIni, semua)})) + (SELECT count(*) FROM rapat r WHERE ${NOTULEN_LEWAT(akunId)}))::int AS n`))[0].n;
 
 /** Pilihan di form jadwal: hanya untuk yang boleh membuat rapat atau sedang menjadi ketua atau notulis. */
 export async function isianRapat(a: AktorRapat) {

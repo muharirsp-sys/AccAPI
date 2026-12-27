@@ -70,7 +70,7 @@ export async function simpanRapat(v: Isian, a: AktorRapat, hariIni: string): Pro
         let pesanId = ruangId && pakai?.ruangId === ruangId && pakai.mulai.getTime() === mulai.getTime() && pakai.selesai.getTime() === selesai.getTime() ? pakai.id : null;
         if (ruangId && !pesanId) {
             // Judul rapat hanya untuk yang diundang; petugas ruangan cukup tahu jenisnya.
-            const h = await pesanTx(tx, { id: crypto.randomUUID(), ruangId, mulai: mulai.toISOString(), selesai: selesai.toISOString(), keperluan: `Rapat: ${JENIS_RAPAT[jenis]}` }, a.umum, hariIni, pakai?.id ?? null);
+            const h = await pesanTx(tx, { id: crypto.randomUUID(), ruangId, mulai: mulai.toISOString(), selesai: selesai.toISOString(), keperluan: jenis === "sales" ? JENIS_RAPAT.sales : `Rapat: ${JENIS_RAPAT[jenis]}` }, a.umum, hariIni, pakai?.id ?? null);
             if ("galat" in h) return h;
             pesanId = h.id;
         } else if (pakai && !ruangId) await lepasPesan(tx, pakai.id, "Rapatnya pindah tempat", a);
