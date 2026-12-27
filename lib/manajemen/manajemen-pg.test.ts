@@ -183,7 +183,7 @@ test("dokumen yang gagal dibaca tidak menghapus salinan lama; yang dihapus di Ac
     gagalDokumen.clear(); isiAccurate.set("journal-voucher", isiAccurate.get("journal-voucher")!.filter((j) => j !== baru)); await cermin.bacaHari(creds, K);
     assert.deepEqual(await biaya(), [["EXP/1", 250]]);
     // Salinan jurnal untuk Tutup Buku yang gagal tetap disebut, tanpa menahan labanya; tanggalnya dibaca lagi.
-    const kapan = async () => String((await q(`SELECT dibaca_pada FROM laba_hari WHERE tanggal = $1`, [K]))[0].dibaca_pada), semula = await kapan(); await q(`DELETE FROM jurnal_hari WHERE tanggal = $1`, [K]); await q(`ALTER TABLE jurnal_daftar RENAME TO jurnal_daftar_x`);
+    const kapan = async () => Number((await q(`SELECT dibaca_pada FROM laba_hari WHERE tanggal = $1`, [K]))[0].dibaca_pada), semula = await kapan(); await q(`DELETE FROM jurnal_hari WHERE tanggal = $1`, [K]); await q(`ALTER TABLE jurnal_daftar RENAME TO jurnal_daftar_x`);
     await assert.rejects(cermin.bacaHari(creds, K), /salinan jurnal belum tersimpan/); await q(`ALTER TABLE jurnal_daftar_x RENAME TO jurnal_daftar`); assert.notEqual(await kapan(), semula); assert.ok((await cermin.hariBaca(HARI, 500, nanti)).includes(K)); await cermin.bacaHari(creds, K); assert.equal((await q(`SELECT count(*)::int AS n FROM jurnal_hari WHERE tanggal = $1`, [K]))[0].n, 1);
 });
 

@@ -161,6 +161,9 @@ export const PERMISSION_REGISTRY = {
     // Pemeriksaan (owner Q587-Q633): lihat = hasil dan laporan (Owner, Direksi); catat = Internal Audit; tanggapi = penanggung jawab bagian, hanya melihat temuan yang ditugaskan kepadanya; rahasia = temuan sensitif;
     //   atur = batas pemeriksaan otomatis, risiko, dan kewajiban. Bagian yang diperiksa tidak bisa menutup temuannya sendiri. Aturan lengkap: lib/periksa/aturan.ts.
     periksa: ["lihat", "catat", "tanggapi", "rahasia", "atur"],
+    // Karyawan (owner Q343-Q371, Q438): lihat = daftar, susunan, kehadiran, dan pengajuan tanpa data pribadi; kelola = petugas HRD; pribadi = data pribadi dan dokumen; hadir = petugas kehadiran; aduan = penerima
+    //   pengaduan yang ditunjuk; atur = lokasi kantor, jam kerja, jatah cuti, dan contoh surat. pribadi dan aduan = kunci kapabilitas. Halaman Saya terbuka untuk semua akun. Aturan lengkap: lib/hr/aturan.ts.
+    karyawan: ["lihat", "kelola", "pribadi", "hadir", "aduan", "atur"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;
@@ -201,7 +204,7 @@ export const KUNCI_PENSIUN: ReadonlySet<string> = new Set([
 export const CAPABILITY_KEYS: ReadonlySet<string> = new Set([
     "finance.resolve_unknown", "finance.override_duplicate", "finance.repost_payment", "order.resolve_unknown", "order.robot_dome",
     "kasir.buka", "kasir.tutup_accounting", "form_kontrol.noo_ktp", "form_kontrol.noo_tautkan", "form_kontrol.lokasi_bebas",
-    "claim_workflow.tax_review",
+    "claim_workflow.tax_review", "karyawan.pribadi", "karyawan.aduan",
 ]);
 
 const moduleKeys = (mod: PermissionModule) => PERMISSION_REGISTRY[mod].map((a) => `${mod}.${a}`);

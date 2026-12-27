@@ -140,6 +140,18 @@ test("ketuk kartu toko saat macet: permintaan Next.js digagalkan sesudah 3 detik
     expect(belum.isi).toBe("masih menunggu");
 });
 
+test("Halaman Saya terbuka tanpa sinyal supaya absen tetap bisa ditekan, tetapi datanya tidak ikut disimpan", async ({ page }) => {
+    test.setTimeout(60_000);
+    await hangatkan(page, ["/saya"]);
+    await expect.poll(() => tersimpan(page), { timeout: 10_000 }).toContain("/saya");
+    await ambil(page, "/api/saya");
+    expect(await tersimpan(page)).not.toContain("/api/saya");
+    mode = "macet";
+    await page.goto(`${alamat}/saya`, { timeout: 8000 });
+    await expect(page.locator("h1")).toHaveText("kunjungan");
+    expect((await ambil(page, "/api/saya", 4000)).isi).toBe("masih menunggu");
+});
+
 test("siapkan rute: melanjutkan yang belum, mengisi lagi sesudah sesi berakhir, dan hanya membuang berkas versi lama", async ({ page }) => {
     test.setTimeout(90_000);
     const [A, B, H] = ["/api/form-kontrol/visit?custCode=A", "/api/form-kontrol/visit?custCode=B", "/form-kontrol/visit/A?salesCode=S"];

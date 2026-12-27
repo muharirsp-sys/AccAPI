@@ -6,8 +6,9 @@
  * Side Effects: Definisi schema untuk DB read/write PostgreSQL oleh caller.
  */
 import { sql } from "drizzle-orm";
-import { pgTable, text, integer, bigint, bigserial, smallint, numeric, date, doublePrecision, timestamp, boolean, json, jsonb, index, uniqueIndex, unique, foreignKey, primaryKey, check, customType, pgEnum, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, bigint, bigserial, smallint, numeric, date, doublePrecision, timestamp, boolean, json, jsonb, index, uniqueIndex, unique, foreignKey, primaryKey, check, customType, pgEnum, pgSchema, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 import type { ChangeKind, ChangeSource, LineSnapshot } from "../lib/sales-invoice-change";
+import type { Ikatan, JamHari, JenisAjuan, JenisBerkas, JenisJanggal, JenisRangkaian, JenisSurat, JenisTugas, KategoriAduan, Pribadi, StatusAduan, StatusAjuan } from "../lib/hr/aturan";
 // Tipe status (hanya tipe — tidak mengubah DDL): literal status yang salah ketik gagal di tsc.
 import type { OutboxState } from "../lib/accurate-invoice-write";
 import type { HasilGanti, Hubungan, StatusGanti, StatusSementara, StatusUsulan } from "../lib/pusat-barang/aturan";
@@ -4752,3 +4753,75 @@ export const kewajiban = pgTable("kewajiban", {
     status: text("status").$type<"aktif" | "selesai">().notNull().default("aktif"), catatan: text("catatan").notNull().default(""), dibuatNama: text("dibuat_nama").notNull(), dibuatPada: waktu("dibuat_pada").notNull(), diubahNama: text("diubah_nama").notNull(), diubahPada: waktu("diubah_pada").notNull(),
 });
 export const laporanPeriksa = pgTable("laporan_periksa", { id: uuid("id").primaryKey(), bulan: text("bulan").notNull(), isi: jsonb("isi").notNull(), catatan: text("catatan").notNull(), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull() }, (t) => [index("idx_laporan_periksa").on(t.bulan, t.pada)]);
+
+// Karyawan dan kehadiran (owner Q343-Q371, Q414, Q432-Q434, Q438; 0084). Skema `hr` sendiri: akun baca-saja di server mendapat hak baca atas semua tabel `public`, dan data ini tidak boleh ikut terbaca di sana.
+const hrSkema = pgSchema("hr");
+export const hrBagian = hrSkema.table("bagian", { id: uuid("id").primaryKey(), nama: text("nama").notNull(), indukId: uuid("induk_id").references((): AnyPgColumn => hrBagian.id), aktif: boolean("aktif").notNull().default(true), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull() });
+/** `tingkat` 1 = paling atas. `posisi` = jumlah orang yang dibutuhkan; `minimalHadir` = yang harus tetap ada saat ada yang cuti. */
+export const hrJabatan = hrSkema.table("jabatan", {
+    id: uuid("id").primaryKey(), nama: text("nama").notNull(), bagianId: uuid("bagian_id").notNull().references(() => hrBagian.id), tingkat: smallint("tingkat").notNull(), posisi: integer("posisi").notNull().default(0), minimalHadir: integer("minimal_hadir").notNull().default(0),
+    aktif: boolean("aktif").notNull().default(true), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(),
+});
+/** Nomor tidak pernah berubah, juga saat orangnya keluar lalu masuk lagi (Q343, Q358). `pribadi` hanya dikirim ke pemegang izinnya dan ke orangnya sendiri. */
+export const hrKaryawan = hrSkema.table("karyawan", {
+    id: uuid("id").primaryKey(), nomor: text("nomor").notNull().unique(), nama: text("nama").notNull(), noHp: text("no_hp").notNull().default(""), userId: text("user_id").unique(), nomorMesin: text("nomor_mesin").unique(), pribadi: jsonb("pribadi").$type<Partial<Record<Pribadi, string>>>().notNull().default({}),
+    digabungKe: uuid("digabung_ke").references((): AnyPgColumn => hrKaryawan.id), dibuatNama: text("dibuat_nama").notNull(), dibuatPada: waktu("dibuat_pada").notNull(), diubahPada: waktu("diubah_pada").notNull(),
+});
+/** Kode karyawan Accurate -> orangnya, atau bukan orang (`karyawanId` kosong + alasan). Satu orang boleh punya beberapa kode. */
+export const hrKode = hrSkema.table("kode", { kode: text("kode").primaryKey(), karyawanId: uuid("karyawan_id").references(() => hrKaryawan.id), alasan: text("alasan").notNull().default(""), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull() }, (t) => [index("idx_hr_kode_karyawan").on(t.karyawanId)]);
+/** `awal` = hari pertama bekerja tanpa terputus; `mulai` = mulai berlakunya ikatan ini. `batalAlasan` berisi = salah catat, tidak dihitung. */
+export const hrMasaKerja = hrSkema.table("masa_kerja", {
+    id: uuid("id").primaryKey(), karyawanId: uuid("karyawan_id").notNull().references(() => hrKaryawan.id), ikatan: text("ikatan").$type<Ikatan>().notNull(), awal: date("awal").notNull(), mulai: date("mulai").notNull(), selesai: date("selesai"), ikatanSampai: date("ikatan_sampai"),
+    sebab: text("sebab").notNull().default(""), batalAlasan: text("batal_alasan").notNull().default(""), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(),
+}, (t) => [index("idx_hr_masa_kerja").on(t.karyawanId, t.mulai)]);
+/** Penugasan bertanggal (Q345, Q349). `atasanId` = penyetuju cuti, izin, dan lembur; `pengarah` = yang boleh memberi arahan kerja (Q348). Tidak memberi izin aplikasi. */
+export const hrTugas = hrSkema.table("tugas", {
+    id: uuid("id").primaryKey(), karyawanId: uuid("karyawan_id").notNull().references(() => hrKaryawan.id), jenis: text("jenis").$type<JenisTugas>().notNull(), jabatanId: uuid("jabatan_id").notNull().references(() => hrJabatan.id), divisi: jsonb("divisi").$type<string[]>().notNull().default([]),
+    area: text("area").notNull().default(""), atasanId: uuid("atasan_id").references(() => hrKaryawan.id), pengarah: jsonb("pengarah").$type<string[]>().notNull().default([]), mulai: date("mulai").notNull(), selesai: date("selesai"),
+    alasan: text("alasan").notNull(), batalAlasan: text("batal_alasan").notNull().default(""), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(),
+}, (t) => [index("idx_hr_tugas").on(t.karyawanId, t.mulai), index("idx_hr_tugas_atasan").on(t.atasanId).where(sql`${t.atasanId} IS NOT NULL`)]);
+export const hrBerkasIsi = hrSkema.table("berkas_isi", { id: uuid("id").primaryKey(), nama: text("nama").notNull(), tipe: text("tipe").notNull(), ukuran: integer("ukuran").notNull(), isi: bytea("isi").notNull(), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull() });
+export const hrBerkas = hrSkema.table("berkas", {
+    id: uuid("id").primaryKey(), karyawanId: uuid("karyawan_id").notNull().references(() => hrKaryawan.id), jenis: text("jenis").$type<JenisBerkas>().notNull(), judul: text("judul").notNull(), nomor: text("nomor").notNull().default(""), berlakuSampai: date("berlaku_sampai"), isiId: uuid("isi_id").references(() => hrBerkasIsi.id),
+    status: text("status").$type<"aktif" | "diganti" | "batal">().notNull().default("aktif"), alasan: text("alasan").notNull().default(""), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(),
+}, (t) => [index("idx_hr_berkas").on(t.karyawanId, t.status)]);
+/** Daftar pekerjaan karyawan masuk, pindah, atau keluar (Q357, Q359, Q414). */
+export const hrRangkaian = hrSkema.table("rangkaian", {
+    id: uuid("id").primaryKey(), karyawanId: uuid("karyawan_id").notNull().references(() => hrKaryawan.id), jenis: text("jenis").$type<JenisRangkaian>().notNull(), tanggal: date("tanggal").notNull(), keterangan: text("keterangan").notNull().default(""), status: text("status").$type<"berjalan" | "selesai" | "batal">().notNull().default("berjalan"),
+    alasan: text("alasan").notNull().default(""), dibuatNama: text("dibuat_nama").notNull(), dibuatPada: waktu("dibuat_pada").notNull(), ditutupPada: waktu("ditutup_pada"),
+}, (t) => [index("idx_hr_rangkaian").on(t.status, t.tanggal)]);
+export const hrRangkaianButir = hrSkema.table("rangkaian_butir", {
+    id: uuid("id").primaryKey(), rangkaianId: uuid("rangkaian_id").notNull().references(() => hrRangkaian.id), urut: integer("urut").notNull(), bagian: text("bagian").notNull(), isi: text("isi").notNull(), pjId: text("pj_id"), pjNama: text("pj_nama").notNull().default(""),
+    hasil: text("hasil").$type<"selesai" | "tidak_perlu">(), catatan: text("catatan").notNull().default(""), olehNama: text("oleh_nama"), pada: waktu("pada"),
+}, (t) => [uniqueIndex("rangkaian_butir_rangkaian_id_urut_key").on(t.rangkaianId, t.urut), index("idx_hr_rangkaian_butir_pj").on(t.pjId).where(sql`${t.hasil} IS NULL`)]);
+/** Jam kerja Senin sampai Minggu (7 isian, null = libur). Pulang lebih kecil daripada masuk = lewat tengah malam. */
+export const hrPola = hrSkema.table("pola", { id: uuid("id").primaryKey(), nama: text("nama").notNull(), jam: jsonb("jam").$type<JamHari[]>().notNull(), toleransi: smallint("toleransi").notNull(), aktif: boolean("aktif").notNull().default(true), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull() });
+export const hrPakaiPola = hrSkema.table("pakai_pola", {
+    urut: bigserial("urut", { mode: "number" }).primaryKey(), id: uuid("id").notNull().unique(), lingkup: text("lingkup").$type<"semua" | "bagian" | "orang">().notNull(), lingkupId: uuid("lingkup_id"), polaId: uuid("pola_id").notNull().references(() => hrPola.id), mulai: date("mulai").notNull(), selesai: date("selesai"),
+    alasan: text("alasan").notNull().default(""), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(),
+});
+/** Satu ketukan absen. Tidak pernah diubah: pembetulan petugas menjadi baris baru (Q367). `selisihJam` = jam ponsel dikurangi jam server, menit. */
+export const hrHadir = hrSkema.table("hadir", {
+    id: uuid("id").primaryKey(), karyawanId: uuid("karyawan_id").notNull().references(() => hrKaryawan.id), tanggal: date("tanggal").notNull(), arah: text("arah").$type<"masuk" | "pulang" | "dilewati">().notNull(), sumber: text("sumber").$type<"aplikasi" | "mesin" | "petugas">().notNull(), pada: waktu("pada").notNull(), diterimaPada: waktu("diterima_pada").notNull(),
+    selisihJam: integer("selisih_jam"), lat: doublePrecision("lat"), lng: doublePrecision("lng"), akurasi: doublePrecision("akurasi"), lokasi: text("lokasi").notNull().default(""), kegiatan: text("kegiatan").notNull().default(""), catatan: text("catatan").notNull().default(""), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(),
+}, (t) => [index("idx_hr_hadir").on(t.tanggal, t.karyawanId), index("idx_hr_hadir_orang").on(t.karyawanId, t.tanggal), uniqueIndex("uq_hr_hadir_mesin").on(t.karyawanId, t.pada, t.diterimaPada).where(sql`${t.sumber} = 'mesin'`)]);
+/** Jawaban atas yang janggal pada satu hari; bukan kesimpulan pelanggaran (Q365). */
+export const hrHadirTanya = hrSkema.table("hadir_tanya", { id: uuid("id").primaryKey(), karyawanId: uuid("karyawan_id").notNull().references(() => hrKaryawan.id), tanggal: date("tanggal").notNull(), jenis: text("jenis").$type<JenisJanggal>().notNull(), rinci: text("rinci").notNull(), catatan: text("catatan").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull() }, (t) => [index("idx_hr_hadir_tanya").on(t.tanggal, t.karyawanId)]);
+export const hrAjuan = hrSkema.table("ajuan", {
+    id: uuid("id").primaryKey(), nomor: text("nomor").notNull().unique(), karyawanId: uuid("karyawan_id").notNull().references(() => hrKaryawan.id), jenis: text("jenis").$type<JenisAjuan>().notNull(), dari: date("dari"), sampai: date("sampai"), hari: integer("hari"), alasan: text("alasan").notNull(), isi: jsonb("isi").$type<Record<string, unknown>>().notNull().default({}),
+    penggantiId: uuid("pengganti_id").references(() => hrKaryawan.id), lampiranId: uuid("lampiran_id").references(() => hrBerkasIsi.id), atasanId: uuid("atasan_id").references(() => hrKaryawan.id), status: text("status").$type<StatusAjuan>().notNull(), dibuatPada: waktu("dibuat_pada").notNull(), diubahPada: waktu("diubah_pada").notNull(),
+}, (t) => [index("idx_hr_ajuan_status").on(t.status, t.dari), index("idx_hr_ajuan_orang").on(t.karyawanId, t.dari)]);
+export const hrAjuanEvent = hrSkema.table("ajuan_event", { id: uuid("id").primaryKey(), ajuanId: uuid("ajuan_id").notNull().references(() => hrAjuan.id), langkah: text("langkah").notNull(), catatan: text("catatan").notNull().default(""), isi: jsonb("isi"), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull() }, (t) => [index("idx_hr_ajuan_event").on(t.ajuanId, t.pada)]);
+export const hrCutiUbah = hrSkema.table("cuti_ubah", { id: uuid("id").primaryKey(), karyawanId: uuid("karyawan_id").notNull().references(() => hrKaryawan.id), tahun: smallint("tahun").notNull(), hari: integer("hari").notNull(), alasan: text("alasan").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull() }, (t) => [index("idx_hr_cuti_ubah").on(t.karyawanId, t.tahun)]);
+export const hrSurat = hrSkema.table("surat", {
+    id: uuid("id").primaryKey(), nomor: text("nomor").unique(), jenis: text("jenis").$type<JenisSurat>().notNull(), karyawanId: uuid("karyawan_id").notNull().references(() => hrKaryawan.id), ajuanId: uuid("ajuan_id").references(() => hrAjuan.id), judul: text("judul").notNull(), isi: text("isi").notNull(), tanggal: date("tanggal").notNull(),
+    status: text("status").$type<"draf" | "terbit" | "batal">().notNull().default("draf"), dibuatNama: text("dibuat_nama").notNull(), dibuatPada: waktu("dibuat_pada").notNull(), diubahPada: waktu("diubah_pada").notNull(), terbitNama: text("terbit_nama"), terbitPada: waktu("terbit_pada"), alasanBatal: text("alasan_batal").notNull().default(""),
+}, (t) => [index("idx_hr_surat").on(t.karyawanId, t.status)]);
+/** Hanya terbuka bagi pelapor dan penerima yang dipilihnya (Q438). */
+export const hrAduan = hrSkema.table("aduan", {
+    id: uuid("id").primaryKey(), nomor: text("nomor").notNull().unique(), karyawanId: uuid("karyawan_id").notNull().references(() => hrKaryawan.id), pelaporId: text("pelapor_id").notNull(), kategori: text("kategori").$type<KategoriAduan>().notNull(), uraian: text("uraian").notNull(), penerimaId: text("penerima_id").notNull(), penerimaNama: text("penerima_nama").notNull(),
+    status: text("status").$type<StatusAduan>().notNull().default("baru"), dibuatPada: waktu("dibuat_pada").notNull(), diubahPada: waktu("diubah_pada").notNull(),
+}, (t) => [index("idx_hr_aduan_penerima").on(t.penerimaId, t.status), index("idx_hr_aduan_pelapor").on(t.pelaporId)]);
+export const hrAduanEvent = hrSkema.table("aduan_event", { id: uuid("id").primaryKey(), aduanId: uuid("aduan_id").notNull().references(() => hrAduan.id), status: text("status").$type<StatusAduan>().notNull(), catatan: text("catatan").notNull(), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull() }, (t) => [index("idx_hr_aduan_event").on(t.aduanId, t.pada)]);
+/** Urutan kejadian tiap orang (Q434) sekaligus catatan siapa mengubah apa. Tidak ditulis ke kontrol_audit_log karena tabel itu ada di skema `public`. */
+export const hrJejak = hrSkema.table("jejak", { id: uuid("id").primaryKey(), karyawanId: uuid("karyawan_id").references(() => hrKaryawan.id), jenis: text("jenis").notNull(), keterangan: text("keterangan").notNull(), pribadi: boolean("pribadi").notNull().default(false), isi: jsonb("isi"), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull() }, (t) => [index("idx_hr_jejak").on(t.karyawanId, t.pada)]);
