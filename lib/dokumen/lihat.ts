@@ -25,9 +25,8 @@ export const isiDokumen = (a: AktorDokumen, hanya: SQL = sql`true`) => baris<Bar
 export async function rinciDokumen(id: string, a: AktorDokumen) {
     const versi = await baris<BarisDokumen>(sql`SELECT ${KOLOM} FROM ${DARI} WHERE d.rangkai = (SELECT rangkai FROM dokumen WHERE id = ${id}::uuid) AND ${terbuka(a)} ORDER BY d.versi DESC`), d = versi.find((x) => x.id === id);
     if (!d) return null;
-    const [{ n }] = await baris<{ n: number }>(sql`SELECT count(*)::int AS n FROM dokumen WHERE rangkai = ${d.rangkai}::uuid`);
-    // Riwayatnya bisa menyebut versi yang rahasia, jadi hanya dikirim bila semua versinya boleh dibuka.
-    return { d, versi, jejak: n === versi.length ? await jejakUmum(d.rangkai) : [] };
+    // Catatan tentang versi rahasia tidak ikut dikirim ke yang tidak boleh membukanya.
+    return { d, versi, jejak: await jejakUmum(d.rangkai, 100, sql`NOT EXISTS (SELECT 1 FROM dokumen d WHERE d.id::text = j.isi ->> 'versi' AND (${terbuka(a)}) IS NOT TRUE)`) };
 }
 const habis = (hariIni: string) => sql`(d.status = 'berlaku' AND (d.sampai <= ${hariIni}::date + ${TAHAP_INGAT[0]}::int OR d.evaluasi <= ${hariIni}::date) AND NOT EXISTS (SELECT 1 FROM dokumen t WHERE t.rangkai = d.rangkai AND t.status = 'diterima'))`;
 /** Yang menunggu disahkan akun ini, dan yang masa berlakunya tinggal 60 hari atau sudah lewat tanpa versi baru yang menunggu. */

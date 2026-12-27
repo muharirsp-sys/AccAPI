@@ -19,7 +19,7 @@ const iso = (k: SQL) => sql`to_char(${k}, 'YYYY-MM-DD')`, jam = (k: SQL) => sql`
 const PEGANG = sql`(SELECT DISTINCT ON (aset_id) aset_id, ke_id, kembali, diterima_pada FROM umum_pegang WHERE status = 'diterima' ORDER BY aset_id, urut DESC)`;
 /** Biaya satu perbaikan: jasa yang sudah datang dan suku cadang yang dipakai. Tidak pernah diketik lagi (Q531). */
 const BIAYA_RUSAK = sql`((SELECT coalesce(sum(m.nilai), 0) FROM umum_minta m WHERE m.rusak_id = r.id AND m.status IN ('diserahkan', 'selesai')) + (SELECT coalesce(sum(-g.jumlah * g.harga), 0) FROM umum_gerak g WHERE g.rusak_id = r.id))::float8`;
-export const jejakUmum = (refId: string, maks = 100) => baris<{ id: string; ket: string; oleh: string; pada: string }>(sql`SELECT id, ket, oleh_nama AS oleh, ${jam(sql`pada`)} AS pada FROM umum_jejak WHERE ref_id = ${refId}::uuid ORDER BY urut DESC LIMIT ${maks}`);
+export const jejakUmum = (refId: string, maks = 100, hanya: SQL = sql`true`) => baris<{ id: string; ket: string; oleh: string; pada: string }>(sql`SELECT id, ket, oleh_nama AS oleh, ${jam(sql`pada`)} AS pada FROM umum_jejak j WHERE ref_id = ${refId}::uuid AND ${hanya} ORDER BY urut DESC LIMIT ${maks}`);
 
 // ---------------------------------------------------------------- permintaan dan pembelian
 export type BarisMinta = { id: string; nomor: string; jenis: JenisMinta; barangId: string | null; rusak: string | null; nama: string; spek: string; jumlah: number; satuan: string; alasan: string; sebelum: string; mendesak: string; stok: boolean; karyawanId: string | null; bagian: string; olehId: string; oleh: string; pada: string; status: StatusMinta; beliId: string | null; beli: string | null; statusBeli: StatusBeli | null; nilai: number | null; ket: string; sisa: number | null; diganti: number };

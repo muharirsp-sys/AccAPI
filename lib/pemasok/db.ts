@@ -21,7 +21,7 @@ export const hakPemasok = (izin: ReadonlySet<string>): HakPemasok => ({ lihat: i
 export const akunPemasok = (session: { user: { id: string; name?: string | null } }, izin: ReadonlySet<string>): AktorPemasok => ({ id: session.user.id, nama: session.user.name ?? session.user.id, hak: hakPemasok(izin) });
 
 /** Akun yang tidak boleh mengesahkan usulan `u`: pengusulnya. Untuk pendaftaran juga setiap orang yang pernah mengajukannya atau mengubah datanya sesudah diajukan, supaya selalu ada orang kedua (Q482). */
-export const PIHAK = sql`(CASE WHEN u.jenis = 'periksa' THEN ARRAY(SELECT s.oleh_id FROM pemasok_usul s WHERE s.pemasok_id = u.pemasok_id AND s.jenis = 'periksa' UNION SELECT j.oleh_id FROM umum_jejak j WHERE j.ref_id = u.pemasok_id AND j.pada >= u.pada AND j.ket = ${DIUBAH}) ELSE ARRAY[u.oleh_id] END)`;
+export const PIHAK = sql`(CASE WHEN u.jenis = 'periksa' OR (u.jenis = 'gabung' AND EXISTS (SELECT 1 FROM pemasok b WHERE b.id = u.pemasok_id AND b.sah_pada IS NULL)) THEN ARRAY(SELECT u.oleh_id UNION SELECT s.oleh_id FROM pemasok_usul s WHERE s.pemasok_id = u.pemasok_id AND s.jenis = 'periksa' UNION SELECT j.oleh_id FROM umum_jejak j WHERE j.ref_id = u.pemasok_id AND j.ket = ${DIUBAH}) ELSE ARRAY[u.oleh_id] END)`;
 /** Ciri tiap pemasok yang masih berdiri sendiri, untuk mencari yang sama. */
 export async function muatCiri(x?: Pick<Tx, "execute">): Promise<(Ciri & { kode: string })[]> {
     return baris<Ciri & { kode: string }>(sql`SELECT p.id, p.kode, p.nama, coalesce(nullif(p.npwp, ''), (SELECT max(npwp) FROM pemasok_accurate a WHERE a.pemasok_id = p.id), '') AS npwp, coalesce(nullif(p.telepon, ''), (SELECT max(telepon) FROM pemasok_accurate a WHERE a.pemasok_id = p.id), '') AS telepon,
@@ -46,7 +46,7 @@ export async function simpanPemasok(v: Isian, a: AktorPemasok): Promise<object |
         if (ada && ada.diubahPada.toISOString() !== v.versi) return BERUBAH;
         if (ada && ada.nama !== isi.nama && (await tx.select({ id: pemasokAccurate.id }).from(pemasokAccurate).where(eq(pemasokAccurate.pemasokId, id))).length) return tolak(409, "Nama pemasok yang ada di Accurate mengikuti Accurate. Ubah di sana, lalu tunggu paling lama tiga jam.");
         // Penahanan dan pembatasan mengikuti namanya saat pembelian diketik, jadi yang tidak bisa melepasnya juga tidak bisa mengganti namanya.
-        if (ada && ada.nama !== isi.nama && (ada.status === "terbatas" || tahanBeli(ada.status)) && !a.hak.sahkan) return tolak(403, `Pemasok ini berstatus ${STATUS_PEMASOK[ada.status].toLowerCase()}. Namanya hanya bisa diganti oleh yang mengesahkan pemasok.`);
+        if (ada && ada.nama !== isi.nama && (ada.status === "terbatas" || tahanBeli(ada.status)) && !a.hak.sahkan) return tolak(403, `Pemasok ini berstatus ${STATUS_PEMASOK[ada.status].toLowerCase()}. ${ada.status === "mati" && !ada.sahPada ? "Kalau namanya salah ketik, daftarkan lagi dengan nama yang benar." : "Namanya hanya bisa diganti petugas yang juga boleh mengesahkan pemasok."}`);
         const semua = (await muatCiri(tx)).filter((c) => c.id !== id), [kembar] = semua.filter((c) => c.nama.toUpperCase() === isi.nama.toUpperCase());
         if (kembar) return tolak(409, `${isi.nama} sudah terdaftar sebagai ${kembar.kode}.`);
         const mirip = dugaanSama([{ id, nama: isi.nama, npwp: isi.npwp, telepon: isi.telepon, rekening: [] }, ...semua]).filter((d) => d.a === id || d.b === id).map((d) => { const c = semua.find((s) => s.id === (d.a === id ? d.b : d.a))!; return `${c.kode} ${c.nama} (${d.sebab.join(" dan ")} sama)`; });
