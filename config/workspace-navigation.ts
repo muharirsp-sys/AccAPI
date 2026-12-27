@@ -171,7 +171,7 @@ export const ROLE_PROFILES: Array<{ id: string; label: string; when?: string; sh
     // utama mereka menang, Admin Incaso hanya bila tidak ada peran lain yang cocok.
     { id: "incaso", label: "Admin Incaso", when: "pelunasan.kirim", shortcuts: ["/pelunasan", "/tagihan-kunjungan"] },
     { id: "spv", label: "Supervisor", shortcuts: ["/supervisor-review", "/form-kontrol", "/insentif-sales"] },
-    { id: "om", label: "Operational Manager", shortcuts: ["/persetujuan", "/kasir", "/pelunasan", "/finance"] },
+    { id: "om", label: "Operational Manager", shortcuts: ["/kasir", "/pelunasan", "/finance"] },
     { id: "kasir", label: "Kasir", shortcuts: ["/kasir"] },
 ];
 
