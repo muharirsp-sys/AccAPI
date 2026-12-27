@@ -6,7 +6,7 @@
  *   dipakai strip "Rekap Pembayaran Tahunan"); POST create/update payment record.
  *   Baris SPV & SM ikut di tabel yang sama, ditandai sales_code berprefiks "SPV:"/"SM:"
  *   (lihat lib/insentif-payee.ts) — tanpa migrasi DB.
- *   Nominal baris yang sudah lunas tidak bisa ditimpa (409); nominal baris yang belum lunas boleh berubah dan jejaknya dicatat.
+ *   Hak yang dimasukkan ke gaji ditolak (409, lib/gaji/jalur). Nominal baris yang sudah lunas tidak bisa ditimpa (409); nominal baris yang belum lunas boleh berubah dan jejaknya dicatat.
  * Side Effects: DB read + write, kontrol_audit_log (relunas, ubah_nominal).
  */
 
@@ -21,6 +21,7 @@ import { parsePayee } from "@/lib/insentif-payee";
 import { isOfficeRow } from "@/lib/insentif-sm-calc";
 import { STATUS_BAYAR_INSENTIF, perubahanLunas, resolvePaidAt, tolakMundurLunas, tolakUbahNominalLunas } from "@/lib/insentif-payment-date";
 import { tolakLunasTanpaKonstanta } from "@/lib/insentif-settings";
+import { tolakJalurGaji } from "@/lib/gaji/jalur";
 
 export async function GET(req: NextRequest) {
     const gate = await requirePermission(req, "insentif_sales.view");
@@ -179,6 +180,9 @@ export async function POST(req: NextRequest) {
     // Transaksi: baris yang SUDAH lunas lalu dilunasi lagi menimpa tanggal/pencatat — nilai lamanya
     // dicatat di kontrol_audit_log bersama penimpaannya (tinjauan PR #134).
     const row = await db.transaction(async (tx) => {
+        // Satu hak satu jalur: yang sudah dimasukkan ke gaji tidak dibayar lagi di sini (owner Q378).
+        const lewatGaji = await tolakJalurGaji(tx, { kode: body.salesCode, principle: body.principle, tahun: body.periodYear, bulan: body.periodMonth });
+        if (lewatGaji) return { tolak: lewatGaji };
         // Baris selalu dikunci: yang SUDAH lunas tidak boleh mundur (tolakMundurLunas) dan nominalnya tidak boleh ditimpa.
         const [lama] = await tx.select({
             paymentStatus: incentivePayments.paymentStatus,

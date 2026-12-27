@@ -15,6 +15,7 @@ import { requirePermission } from "@/lib/rbac/resolve";
 import { getScopeForUser, getUserHierarchyIdentity, payeeInScope } from "@/lib/insentif-hierarchy-scope";
 import { STATUS_BAYAR_INSENTIF, perubahanLunas, resolvePaidAt, tolakMundurLunas } from "@/lib/insentif-payment-date";
 import { tolakLunasTanpaKonstanta } from "@/lib/insentif-settings";
+import { tolakJalurGaji } from "@/lib/gaji/jalur";
 
 export async function PATCH(
     req: NextRequest,
@@ -53,6 +54,7 @@ export async function PATCH(
         .select({
             id: incentivePayments.id,
             salesCode: incentivePayments.salesCode,
+            principle: incentivePayments.principle,
             periodMonth: incentivePayments.periodMonth,
             periodYear: incentivePayments.periodYear,
         })
@@ -94,6 +96,8 @@ export async function PATCH(
     // transaksi yang sama (tinjauan PR #134).
     // Baris dikunci juga saat status dipindah DARI lunas: pemeriksaan dan tulisnya satu transaksi.
     const tolakMundur = await db.transaction(async (tx) => {
+        const lewatGaji = await tolakJalurGaji(tx, { kode: existing.salesCode, principle: existing.principle, tahun: existing.periodYear, bulan: existing.periodMonth });
+        if (lewatGaji) return lewatGaji;
         const [lama] = paidAt || body.paymentStatus
             ? await tx.select({
                 paymentStatus: incentivePayments.paymentStatus,

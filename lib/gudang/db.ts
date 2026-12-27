@@ -2,6 +2,7 @@
  * Tujuan: Isi gudang yang dicatat petugas (owner Q148-Q161, Q195): rak, letak dan tanggal kedaluwarsa barang, barang bermasalah, barcode, aturan per divisi, dan pencarian barang.
  * Caller: app/api/gudang/**, ./datang, ./hitung, ./pindah, ./persediaan. Uji: ./gudang-pg.test.ts. Dependensi: ./aturan, ./cermin, lib/order-cabang, lib/pemulihan/jejak, lib/pengiriman/foto.
  * Main Functions: akunGudang, daftarGudang, cariBarang, simpanRak, isiGudang, simpanLetak, pindahRak, laporMasalah, putusMasalah, selesaiMasalah, daftarMasalah, usulBarcode, putusBarcode, simpanAturan.
+ *   jalankan = transaksi yang ikut batal bila ditolak, dipakai juga paket lain.
  *   Akun yang tidak melihat stok tidak bisa menebaknya dari penolakan: sesudah tiga kali ditolak untuk satu barang, Kepala Gudang yang mencatat (bolehCoba).
  * Side Effects: tulis gudang_rak, gudang_isi, gudang_masalah, gudang_barcode, gudang_aturan, kontrol_audit_log. Tidak menulis ke Accurate.
  */
@@ -24,6 +25,9 @@ import { belumStokSql, ikutiStok, iso, koreksiSql, kunciBarang, lpbLepasSql, rap
 export type Aktor = { id: string; nama: string; angka: boolean; catat: boolean; atur: boolean; setuju: boolean };
 export type Tolak = { galat: { status: number; error: string } };
 export const tolak = (status: number, error: string): Tolak => ({ galat: { status, error } });
+class Batal extends Error { constructor(readonly jawab: Tolak) { super(jawab.galat.error); } }
+/** Transaksi yang penolakannya membatalkan semua yang sudah ditulis sebelumnya. Dengan db.transaction biasa, `return tolak(...)` di tengah jalan tetap menyimpan bagian yang sudah ditulis. */
+export const jalankan = <T extends object>(f: (tx: Tx) => Promise<T | Tolak>): Promise<T | Tolak> => db.transaction(async (tx) => { const r = await f(tx); if ("galat" in r) throw new Batal(r as Tolak); return r as T; }).catch((e: unknown) => { if (e instanceof Batal) return e.jawab; throw e; });
 /** Kiriman ulang (sinyal putus sesudah tersimpan) dijawab berhasil hanya bila isinya memang sama; yang sudah diubah tidak boleh hilang diam-diam. */
 export const isiSama = (ada: object, isi: object) => Object.entries(isi).every(([k, x]) => isDeepStrictEqual((ada as Obj)[k], x));
 export const SUDAH_ADA = tolak(409, "Isian ini sudah tersimpan sebelum Anda mengubahnya. Muat ulang layar, lalu periksa yang tersimpan.");

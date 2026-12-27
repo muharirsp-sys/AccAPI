@@ -12,7 +12,7 @@ import { id as idSah, tanggal, teks } from "@/lib/gudang/aturan";
 import type { Tx } from "@/lib/gudang/cermin";
 import { tanggalWita } from "@/lib/tampil";
 import { IKATAN, JENIS_BERKAS, JENIS_TUGAS, PRIBADI, geser, type Ikatan, type JenisBerkas, type JenisTugas, type Pribadi } from "./aturan";
-import { ASING, BERUBAH, SUDAH_ADA, TIADA, baris, catat, isiSama, kunci, muatKaryawan, tolak, type Aktor, type Isian, type Karyawan, type Tolak } from "./dasar";
+import { ASING, BERUBAH, SUDAH_ADA, TIADA, baris, catat, isiSama, jalankan, kunci, muatKaryawan, tolak, type Aktor, type Isian, type Karyawan, type Tolak } from "./dasar";
 import { susunRangkaian } from "./rangkaian";
 
 type Oleh = { id: string; nama: string };
@@ -197,7 +197,8 @@ export async function gabungkan(v: Isian, a: Aktor): Promise<object | Tolak> {
         if (!a.pribadi && (await adaPribadi(tx, d) || await adaPribadi(tx, k))) return tolak(403, "Data pribadinya sudah terisi, jadi hanya bisa digabungkan petugas yang boleh melihat data pribadi.");
         // Pengaduan tidak ikut dihitung: penolakannya akan memberi tahu HRD bahwa orang ini pernah mengadu.
         const [{ n }] = await baris<{ n: number }>(sql`SELECT ((SELECT count(*) FROM hr.hadir WHERE karyawan_id = ${dari}::uuid) + (SELECT count(*) FROM hr.hadir_tanya WHERE karyawan_id = ${dari}::uuid) + (SELECT count(*) FROM hr.ajuan WHERE ${dari}::uuid IN (karyawan_id, atasan_id, pengganti_id)) + (SELECT count(*) FROM hr.surat WHERE karyawan_id = ${dari}::uuid) + (SELECT count(*) FROM hr.cuti_ubah WHERE karyawan_id = ${dari}::uuid)
-            + (SELECT count(*) FROM hr.berkas WHERE karyawan_id = ${dari}::uuid) + (SELECT count(*) FROM hr.tugas WHERE ${dari}::uuid IN (karyawan_id, atasan_id)) + (SELECT count(*) FROM hr.masa_kerja WHERE karyawan_id = ${dari}::uuid) + (SELECT count(*) FROM hr.rangkaian WHERE karyawan_id = ${dari}::uuid) + (SELECT count(*) FROM hr.pakai_pola WHERE lingkup_id = ${dari}::uuid))::int AS n`, tx);
+            + (SELECT count(*) FROM hr.berkas WHERE karyawan_id = ${dari}::uuid) + (SELECT count(*) FROM hr.tugas WHERE ${dari}::uuid IN (karyawan_id, atasan_id)) + (SELECT count(*) FROM hr.masa_kerja WHERE karyawan_id = ${dari}::uuid) + (SELECT count(*) FROM hr.rangkaian WHERE karyawan_id = ${dari}::uuid) + (SELECT count(*) FROM hr.pakai_pola WHERE lingkup_id = ${dari}::uuid)
+            + (SELECT count(*) FROM hr.gaji_orang WHERE karyawan_id = ${dari}::uuid) + (SELECT count(*) FROM hr.gaji_isian WHERE karyawan_id = ${dari}::uuid) + (SELECT count(*) FROM hr.gaji_nilai WHERE lingkup_id = ${dari}::uuid) + (SELECT count(*) FROM hr.insentif_hak WHERE karyawan_id = ${dari}::uuid AND status <> 'lepas'))::int AS n`, tx);
         if (n) return tolak(409, `${d.nama} (${d.nomor}) sudah punya catatan kerja. Gabungkan ke arah sebaliknya, atau akhiri masa kerjanya.`);
         if (d.userId && k.userId) return tolak(409, "Keduanya punya akun aplikasi. Lepas dulu akun yang tidak dipakai.");
         const userId = k.userId ?? d.userId, nomorMesin = k.nomorMesin ?? d.nomorMesin, pada = new Date();
@@ -356,7 +357,7 @@ export async function simpanBerkas(v: Isian, f: BerkasMasuk | null, a: Aktor): P
     const id = idSah(v.id), karyawanId = idSah(v.karyawanId), jenis = teks(v.jenis, 20) as JenisBerkas, judul = teks(v.judul, 160), nomor = teks(v.nomor, 80), berlakuSampai = v.berlakuSampai ? tanggal(v.berlakuSampai) : null, ganti = v.ganti ? idSah(v.ganti) : null;
     if (!id || !karyawanId || !Object.hasOwn(JENIS_BERKAS, jenis) || (v.ganti && !ganti)) return ASING;
     if (!judul || (v.berlakuSampai && !berlakuSampai)) return tolak(400, "Isi nama dokumennya.");
-    return db.transaction(async (tx) => {
+    return jalankan(async (tx) => {
         await kunci(tx);
         const [ada] = await tx.select().from(hrBerkas).where(eq(hrBerkas.id, id));
         if (ada) {

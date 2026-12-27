@@ -164,6 +164,9 @@ export const PERMISSION_REGISTRY = {
     // Karyawan (owner Q343-Q371, Q438): lihat = daftar, susunan, kehadiran, dan pengajuan tanpa data pribadi; kelola = petugas HRD; pribadi = data pribadi dan dokumen; hadir = petugas kehadiran; aduan = penerima
     //   pengaduan yang ditunjuk; atur = lokasi kantor, jam kerja, jatah cuti, dan contoh surat. pribadi dan aduan = kunci kapabilitas. Halaman Saya terbuka untuk semua akun. Aturan lengkap: lib/hr/aturan.ts.
     karyawan: ["lihat", "kelola", "pribadi", "hadir", "aduan", "atur"],
+    // Gaji (owner Q372-Q384, Q395-Q404): lihat = nominal semua orang; kelola = penyusun; periksa = pemeriksa dan yang memasukkan insentif; sahkan = pengesah cara hitung, nilai, dan gaji; unduh = Excel bernominal; bayar = mencatat
+    //   pembayaran. Semuanya kunci kapabilitas. Slip milik sendiri terbuka di Halaman Saya tanpa izin ini. Aturan lengkap: lib/gaji/aturan.ts.
+    gaji: ["lihat", "kelola", "periksa", "sahkan", "unduh", "bayar"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;
@@ -205,13 +208,16 @@ export const CAPABILITY_KEYS: ReadonlySet<string> = new Set([
     "finance.resolve_unknown", "finance.override_duplicate", "finance.repost_payment", "order.resolve_unknown", "order.robot_dome",
     "kasir.buka", "kasir.tutup_accounting", "form_kontrol.noo_ktp", "form_kontrol.noo_tautkan", "form_kontrol.lokasi_bebas",
     "claim_workflow.tax_review", "karyawan.pribadi", "karyawan.aduan",
+    "gaji.lihat", "gaji.kelola", "gaji.periksa", "gaji.sahkan", "gaji.unduh", "gaji.bayar",
 ]);
 
 const moduleKeys = (mod: PermissionModule) => PERMISSION_REGISTRY[mod].map((a) => `${mod}.${a}`);
 
-/** Status centang modul di UI grup: semua kunci NON-kapabilitas modul aktif. */
+/** Modul yang semua kuncinya kapabilitas (gaji): tidak bisa dinyalakan sekaligus, hanya dicabut sekaligus. */
+export const moduleKhusus = (mod: PermissionModule) => moduleKeys(mod).every((k) => CAPABILITY_KEYS.has(k));
+/** Status centang modul di UI grup: semua kunci NON-kapabilitas modul aktif; modul khusus = ada kunci yang aktif. */
 export function moduleAllOn(current: ReadonlySet<string>, mod: PermissionModule): boolean {
-    return moduleKeys(mod).filter((k) => !CAPABILITY_KEYS.has(k)).every((k) => current.has(k));
+    return moduleKhusus(mod) ? moduleKeys(mod).some((k) => current.has(k)) : moduleKeys(mod).filter((k) => !CAPABILITY_KEYS.has(k)).every((k) => current.has(k));
 }
 
 /** Centang modul di UI grup: sudah `moduleAllOn` -> cabut SEMUA kunci modul (termasuk kapabilitas); selain itu

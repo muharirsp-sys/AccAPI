@@ -138,6 +138,8 @@ test("jawaban principal: yang dipesan tetap, dua orang tidak saling menimpa", { 
     const { p: { versi } } = await rinci(P1), jawab = { id: P1, versi, janji: hari(3), nomorLuar: "SO-9", baris: [{ baris: 1, dikonfirmasi: 24 }, { baris: 2, dikonfirmasi: 24, ganti: "F" }] };
     await tolak(post("catat", "konfirmasi", { ...jawab, baris: jawab.baris.slice(0, 1) }), 409, /diubah orang lain/);
     await tolak(post("catat", "konfirmasi", { ...jawab, janji: hari(-9) }), 400, /sebelum tanggal pesan/);
+    // Baris kedua ditolak: baris pertama juga tidak tersimpan.
+    await tolak(post("catat", "konfirmasi", { ...jawab, baris: [{ baris: 1, dikonfirmasi: 24 }, { baris: 2, dikonfirmasi: 24, ganti: "G" }] }), 400, /harus barang lain/); assert.deepEqual((await rinci(P1)).baris.map((b: J) => b.dikonfirmasi), [null, null]);
     await ok(post("catat", "konfirmasi", jawab));
     await tolak(post("dua", "konfirmasi", jawab), 409, /diubah orang lain/);
     const d = await rinci(P1);

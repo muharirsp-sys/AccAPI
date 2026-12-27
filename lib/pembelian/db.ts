@@ -11,7 +11,7 @@ import { barangSementara, beliAturan, beliBaris, beliLpb, beliPesanan, beliTarge
 import { db } from "@/lib/db";
 import { selisihHari } from "@/lib/form-kontrol/saran-stok";
 import { bulat, id as idSah, jumlah, teks } from "@/lib/gudang/aturan";
-import { SUDAH_ADA, baris, isiSama, muatBarang, teksJumlah, tolak, type Barang, type Tolak } from "@/lib/gudang/db";
+import { SUDAH_ADA, baris, isiSama, jalankan, muatBarang, teksJumlah, tolak, type Barang, type Tolak } from "@/lib/gudang/db";
 import { polaLike } from "@/lib/order-cabang";
 import { daftarDivisi } from "@/lib/pelanggan/db";
 import { tulisJejak } from "@/lib/pemulihan/jejak";
@@ -180,7 +180,7 @@ async function bukaPesanan(tx: Tx, id: string, versi: unknown): Promise<Tolak | 
 export async function konfirmasiPesanan(id: string, v: Obj, a: Aktor): Promise<Tolak | { id: string }> {
     const u = uraiKonfirmasi(v);
     if ("error" in u) return tolak(400, u.error);
-    return db.transaction(async (tx): Promise<Tolak | { id: string }> => {
+    return jalankan(async (tx): Promise<Tolak | { id: string }> => {
         const s = await bukaPesanan(tx, id, v.versi);
         if ("galat" in s) return s;
         const { k, b } = s, isi = new Map(u.isi.baris.map((x) => [x.baris, x]));

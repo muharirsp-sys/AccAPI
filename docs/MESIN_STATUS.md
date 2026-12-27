@@ -130,6 +130,16 @@ Hasil syarat tutup buku, keadaan kewajiban, dan tingkat risiko tidak disimpan: d
 
 Status kehadiran sehari dan sisa cuti tidak disimpan: dihitung saat dibaca dari `lib/hr/aturan.ts` (`nilaiHari`, `jatahCuti`). Yang hanya punya absen pulang tetap dihitung hadir dan masuk daftar "perlu ditanyakan" (`tanpa_masuk`).
 
+### Gaji
+
+| Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
+|---|---|---|---|---|
+| Gaji satu orang satu periode | `hr.gaji_orang.status` | draf ⇄ diperiksa → disetujui → siap → proses → bank → terbayar; proses / bank → gagal → proses; proses → terbayar | satu | `lib/gaji/aturan.ts` `LANGKAH`, `lib/gaji/periode.ts` `langkahGaji` + CHECK (0085). Sejak disetujui tidak pernah kembali: koreksinya di periode berikutnya. Siap hanya bila hitungan pernah dinyatakan sama dengan hitungan perusahaan. Terbayar wajib bertanggal dan berbukti. |
+| Usulan cara hitung dan nilai komponen | `hr.gaji_aturan.status`, `hr.gaji_nilai.status` | usul → sah / tolak / batal | satu | `lib/gaji/komponen.ts` `putusUsul` + CHECK (0085). Hanya yang sah dipakai menghitung. Batal = ditarik penyusun gaji (`gaji.kelola`). |
+| Hak insentif lewat gaji | `hr.insentif_hak.status` | gaji → dibayar / lepas | satu | `lib/gaji/insentif.ts`, `lib/gaji/periode.ts` `lunaskanHak` + CHECK (0085). Lepas hanya sebelum gajinya disahkan, lalu haknya kembali ke jalur Insentif Sales. Bila semua bagiannya dibayar, `incentive_payments` ikut lunas. Hitungan yang berubah sesudah dibayar tidak mengubah statusnya: diputuskan sekali sebagai koreksi (`selesaikanSelisih`). |
+
+Keadaan satu periode (`statusPeriode`) dan keadaan insentif yang tampil (`statusHak`) tidak disimpan: dihitung saat dibaca dari `lib/gaji/aturan.ts`.
+
 ### Kamus KPI
 
 | Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
@@ -218,7 +228,7 @@ Status kehadiran sehari dan sisa cuti tidak disimpan: dihitung saat dibaca dari 
 | Baca pelunasan kasir | `kasir_pelunasan_baca.status` | berjalan, lengkap, sebagian, gagal | satu | `lib/kasir/baca-pelunasan.ts` + CHECK + lease 2 menit. |
 | Run Laporan Harian | `report_run.status` (+ jam klaim di `note`) | dry_run, sending, sent, failed | satu | `lib/laporan-harian/send-state.ts` (`canClaimReportRun`, `runMacet`, `catatSendingAt`). Run macet > 10 menit bisa diklaim ulang. |
 | Penerima Laporan Harian | `report_run_recipient.send_status` | pending, sent, failed, skipped | sebagian | idem. |
-| Pembayaran insentif | `incentive_payments.payment_status` | belum, lunas, tunggakan | sebagian | Daftar sah `STATUS_BAYAR_INSENTIF` + `tolakMundurLunas` di `lib/insentif-payment-date.ts`: lunas tidak mundur. |
+| Pembayaran insentif | `incentive_payments.payment_status` | belum, lunas, tunggakan | sebagian | Daftar sah `STATUS_BAYAR_INSENTIF` + `tolakMundurLunas` di `lib/insentif-payment-date.ts`: lunas tidak mundur. Hak yang masuk gaji ditolak di sini (`lib/gaji/jalur.ts`) dan ditandai lunas saat gajinya terbayar. |
 | Batch order principal | `principal_order_batch.status`, `principal_order_line.status` | parsed/review/validated; pending/ok/review | tersebar | Status batch tidak dibaca siapa pun (gerbang memakai `validatedAt`). |
 | Master Barang | `master_barang.status` + `confirmation_state` | blocked_similarity, draft, review, ready | satu | `lib/master-barang/status.ts` (`MasterStatus`, `tolakNamaMirip` — gerbang upload, simpan kamus, finalisasi). Penulis: `lib/master-barang/service.ts`. |
 
