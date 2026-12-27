@@ -187,10 +187,12 @@ function jadwalkan(d: DasarKas, hariIni: string): { rows: BarisBayar[]; bisa: bo
 }
 export async function urutanBayar(hariIni: string) {
     const d = await muatDasar(hariIni), { rows, bisa } = jadwalkan(d, hariIni);
+    // Faktur bersisa minus = retur ke pemasok yang belum dipotongkan. Tidak mengurangi jadwal, karena belum tentu dipotong pada pembayaran yang mana.
+    const retur = await baris<{ pemasok: string; n: number; nilai: number; tertua: string }>(sql`SELECT pemasok, count(*)::int AS n, -sum(sisa)::float8 AS nilai, min(tanggal)::text AS tertua FROM kas_utang WHERE sisa <= -0.5 GROUP BY 1 ORDER BY 3 DESC, 1`);
     const ajuan = await baris<Ajuan>(sql`SELECT ${AJUAN} FROM kas_ajuan WHERE NOT muka AND ((NOT ditransfer AND tanggal < ${hariIni}::date - ${AJUAN_LAMA}::int) OR (ditransfer AND NOT dibukukan AND tanggal >= ${hariIni}::date - ${AJUAN_LAMA}::int)) ORDER BY ditransfer DESC, tanggal`);
     const lama = new Map<string, { pemasok: string; n: number; nilai: number; tertua: string }>();
     for (const u of d.utangLama) { const x = lama.get(u.pemasok) ?? { pemasok: u.pemasok, n: 0, nilai: 0, tertua: u.jatuhTempo }; lama.set(u.pemasok, { ...x, n: x.n + 1, nilai: x.nilai + u.nilai, tertua: u.jatuhTempo < x.tertua ? u.jatuhTempo : x.tertua }); }
-    return { rows, bisa, belum: d.awal.belum, minimum: d.setelan.minimum, lama: [...lama.values()].sort((a, b) => b.nilai - a.nilai), ajuan };
+    return { rows, bisa, belum: d.awal.belum, minimum: d.setelan.minimum, lama: [...lama.values()].sort((a, b) => b.nilai - a.nilai), retur, ajuan };
 }
 
 // ---------------------------------------------------------------- penerimaan per toko

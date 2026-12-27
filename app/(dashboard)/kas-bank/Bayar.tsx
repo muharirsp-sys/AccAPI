@@ -39,13 +39,15 @@ export default function Bayar({ onBuka }: Dasar) {
             </Section>
             {buku.length > 0 && <Ajuan judul="Sudah ditransfer, belum dibukukan" ket="Buat pembayarannya di Accurate supaya utangnya berkurang. Bayar di muka menunggu barangnya datang" rows={buku} />}
             {lama.length > 0 && <Ajuan judul="Pengajuan lama belum ditransfer" ket={`LPB-nya dihitung menurut jatuh tempo selama belum lewat ${BATAS.utangLama} hari, yang lain tidak ikut perkiraan. Tandai sudah ditransfer atau batalkan di layar Pembayaran`} rows={lama} />}
-            {d.lama.length > 0 && <Section title="Faktur pembelian lama belum lunas" subtitle={`Lewat lebih dari ${BATAS.utangLama} hari, tidak ikut perkiraan. Periksa apakah pembayarannya belum dibukukan`}>
-                <ResponsiveTable title="Pemasok" count={d.lama.length} rows={d.lama} rowKey={(r) => r.pemasok}
-                    columns={[{ key: "p", header: "Pemasok", cell: (r) => r.pemasok }, { key: "n", header: "Faktur", align: "end", cell: (r) => angka(r.n) }, { key: "v", header: "Nilai", align: "end", cell: (r) => rupiah(r.nilai) }, { key: "t", header: "Jatuh tempo tertua", cell: (r) => tanggalWita(r.tertua) }]}
-                    mobileItem={(r) => <ListItem nama={r.pemasok} amount={rupiah(r.nilai)} title={`${angka(r.n)} faktur, tertua ${tanggalWita(r.tertua)}`} />} empty={{ title: "Tidak ada" }} />
-            </Section>}
+            {d.retur.length > 0 && <PerPemasok judul="Retur ke pemasok yang belum dipotongkan" ket={`Senilai ${rupiah(nilai(d.retur))}. Potongkan di Accurate saat membayar pemasoknya. Urutan pembayaran di atas belum dikurangi retur ini`} dokumen="retur" tanggal="Retur tertua" rows={d.retur} />}
+            {d.lama.length > 0 && <PerPemasok judul="Faktur pembelian lama belum lunas" ket={`Lewat lebih dari ${BATAS.utangLama} hari, tidak ikut perkiraan. Periksa apakah pembayarannya belum dibukukan`} dokumen="faktur" tanggal="Jatuh tempo tertua" rows={d.lama} />}
         </div>
     );
+}
+function PerPemasok({ judul, ket, dokumen, tanggal, rows }: { judul: string; ket: string; dokumen: "faktur" | "retur"; tanggal: string; rows: IsiBayar["lama"] }) {
+    return <Section title={judul} subtitle={ket}><ResponsiveTable title="Pemasok" count={rows.length} rows={rows} rowKey={(r) => r.pemasok}
+        columns={[{ key: "p", header: "Pemasok", cell: (r) => r.pemasok }, { key: "n", header: dokumen === "faktur" ? "Faktur" : "Retur", align: "end", cell: (r) => angka(r.n) }, { key: "v", header: "Nilai", align: "end", cell: (r) => rupiah(r.nilai) }, { key: "t", header: tanggal, cell: (r) => tanggalWita(r.tertua) }]}
+        mobileItem={(r) => <ListItem nama={r.pemasok} amount={rupiah(r.nilai)} title={`${angka(r.n)} ${dokumen}, tertua ${tanggalWita(r.tertua)}`} />} empty={{ title: "Tidak ada" }} /></Section>;
 }
 function Ajuan({ judul, ket, rows }: { judul: string; ket: string; rows: IsiBayar["ajuan"] }) {
     return <Section title={judul} subtitle={ket}><ResponsiveTable title="Pengajuan" count={rows.length} rows={rows} rowKey={(r) => r.id}

@@ -35,6 +35,9 @@ export async function register() {
       // Kas dan Bank (Q109, Q304): saldo buku, utang, pembayaran, pengajuan, dan perkiraan penerimaan disiapkan sebelum layarnya dibuka.
       const { mulaiJadwalKas } = await import("./lib/kas/jadwal");
       mulaiJadwalKas();
+      // Dana Marketing dan Profil Principal (Q241-Q258): angka tiap principal, potongan pembayaran pemasok, dan kwitansi promo toko disiapkan sebelum layarnya dibuka.
+      const { mulaiJadwalDana } = await import("./lib/dana/jadwal");
+      mulaiJadwalDana();
     }
   }
 

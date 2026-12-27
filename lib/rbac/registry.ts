@@ -146,6 +146,12 @@ export const PERMISSION_REGISTRY = {
     // Kas dan Bank (owner Q109-Q112, Q304-Q314): lihat = posisi uang, arus kas, dan modal kerja (manajemen); catat = petugas Finance: konfirmasi saldo, impor rekening koran, pasangan mutasi, biaya rutin;
     //   atur = Kepala Finance: saldo minimum dan akun yang dihitung. Aturan lengkap: lib/kas/aturan.ts.
     kas: ["lihat", "catat", "atur"],
+    // Dana Marketing (owner Q241-Q247): lihat = saldo dana tiap principal (manajemen); catat = petugas Promo: sumber dana, dana masuk, pilihan sumber, laporan principal, dan permintaan pindah;
+    //   setuju = OM atau Finance: koreksi, pemindahan yang diminta orang lain, dan izin membayar saat dana kurang. Aturan lengkap: lib/dana/aturan.ts.
+    dana: ["lihat", "catat", "setuju"],
+    // Profil Principal (owner Q248-Q258): lihat = profil, perbandingan, dan bahan rapat tanpa harga beli; angka = untung, utang, harga beli, dan bahan negosiasi (jangan diberikan ke Sales);
+    //   catat = kesepakatan dan janji; atur = Kepala Finance mengesahkan cara membagi biaya. Aturan lengkap: lib/profil-principal/aturan.ts.
+    profil_principal: ["lihat", "angka", "catat", "atur"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;

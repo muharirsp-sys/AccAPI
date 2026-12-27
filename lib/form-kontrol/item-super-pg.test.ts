@@ -133,3 +133,13 @@ test("PG sepanjang hari: faktur tanpa rincian diisi sendiri lalu hari ini ikut t
     const { AccurateInvoiceGoneError } = await import("../sync.ts"); diambil.length = 0;
     assert.equal((await sg.isiRincianKosong(HARI, async (id) => { diambil.push(id); await pool.query(`DELETE FROM sales_invoice WHERE id = $1`, [id]); throw new AccurateInvoiceGoneError(id); }, menit(200), 0)).dihapus, 6); assert.equal(diambil.length, 6);
 });
+
+test("PG rincian tertinggal: total faktur berubah di Accurate selagi kirimannya mati, barangnya diambil ulang sekali", { skip: pgSkip }, async () => {
+    const HARI = "2026-12-24", KINI = Date.parse("2026-12-24T12:00:00Z"), diambil: number[] = [];
+    // [total di daftar, total di rincian tersimpan, dpp dari rincian]: tertinggal; cocok ber-PPN; cocok tanpa PPN; totalnya tidak sama dengan DPP karena biaya lain, tetapi rinciannya memang yang terbaru.
+    const buat = async (total: number, rinci: number, dpp: number) => { const n = await faktur("22/12/2026", "T1", 1, null); await pool.query(`UPDATE sales_invoice SET total_amount = $2, dpp = $3, jumlah_item = 1, raw_data = to_jsonb($4::text) WHERE id = $1`, [n, total, dpp, JSON.stringify({ totalAmount: rinci, detailItem: [{ item: { no: "A" }, dppAmount: dpp, quantity: 1, unitRatio: 12, unitPrice: 1000 }] })]); return n; };
+    const [lama] = [await buat(1110, 2220, 2000), await buat(1110, 1110, 1000), await buat(1000, 1000, 1000), await buat(1500, 1500, 1000)];
+    const ambil = async (id: number) => { diambil.push(id); await pool.query(`UPDATE sales_invoice SET dpp = 1000, raw_data = to_jsonb($2::text) WHERE id = $1`, [id, JSON.stringify({ totalAmount: 1110, detailItem: [{ item: { no: "A" }, dppAmount: 1000, quantity: 1, unitRatio: 12, unitPrice: 1000 }] })]); };
+    assert.deepEqual(await sg.isiRincianKosong(HARI, ambil, KINI, 0), { kosong: 1, terisi: 1, dihapus: 0, gagal: 0 }); assert.deepEqual(diambil, [lama]);
+    assert.equal((await sg.isiRincianKosong(HARI, ambil, KINI, 0)).kosong, 0, "yang sudah cocok tidak diambil lagi");
+});

@@ -60,7 +60,8 @@ test("all existing modules appear exactly once across six groups", () => {
     // 55 sejak Isi Gudang (Q148): letak, tanggal kedaluwarsa, barang bermasalah, hitung stok, dan pindah gudang.
     // 56 sejak Pembelian (Q442): saran beli, pesanan ke principal, harga beli, dan target.
     // 57 sejak Kas dan Bank (Q109, Q304): posisi uang, arus kas, mutasi bank, dan modal kerja.
-    assert.equal(items.length, 57);
+    // 59 sejak Dana Marketing (Q241) dan Profil Principal (Q248).
+    assert.equal(items.length, 59);
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "settings")?.items.find(item => item.href === "/data-principal")?.name, "Data Principal");
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "operations")?.items.find(item => item.href === "/supervisor-review")?.name, "Supervisor Review");
     assert.ok(items.some(item => item.href === "/pelunasan"));

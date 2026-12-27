@@ -702,5 +702,59 @@
 "tanya": "bagaimana rute hari ini",
 "halaman": "/",
 "harap": "rute"
+},
+{
+"peran": "AdminPromo",
+"tanya": "Dana Marketing mana yang hampir berakhir?",
+"halaman": "/",
+"harap": "dana"
+},
+{
+"peran": "AdminPromo",
+"tanya": "berapa sisa dana principal",
+"halaman": "/dana-marketing",
+"harap": "dana"
+},
+{
+"peran": "Direksi",
+"tanya": "saldo dana marketing sekarang",
+"halaman": "/",
+"harap": "dana"
+},
+{
+"peran": "Gudang",
+"tanya": "berapa dana marketing yang tersedia",
+"halaman": "/",
+"harap": "ditolak:dana"
+},
+{
+"peran": "Direksi",
+"tanya": "Principal mana yang kondisinya perlu diperhatikan?",
+"halaman": "/",
+"harap": "principal"
+},
+{
+"peran": "Direksi",
+"tanya": "kenapa principal ini turun",
+"halaman": "/profil-principal",
+"harap": "principal"
+},
+{
+"peran": "Direksi",
+"tanya": "untung principal mana yang paling kecil",
+"halaman": "/",
+"harap": "principal"
+},
+{
+"peran": "Direksi",
+"tanya": "apakah kas cukup untuk bayar principal",
+"halaman": "/",
+"harap": "kas"
+},
+{
+"peran": "Incaso",
+"tanya": "berapa untung principal bulan ini",
+"halaman": "/",
+"harap": "ditolak:principal"
 }
 ]

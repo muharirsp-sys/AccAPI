@@ -6,6 +6,9 @@ import { db } from "@/lib/db";
 import { offBatch, offBatchItem, offPayment, offPotongTagihan } from "@/db/schema";
 import { PESAN_CARA_BAYAR, canProcessFinancePayment, computeOffFinancePaymentSummary, computeOffPaymentSummary, generateOffPaymentProofPdf, getBatchWithItems, isOffPeriodClosedForBatch, normalizeOffPaymentMethod, publicBatch, publicPayment, requireOffSession, writeOffAudit } from "@/lib/off-program-control";
 import { cariFakturPotong, kunciFakturPotong, potonganTerpakai } from "@/lib/off-program-control/potong-tagihan-db";
+import { periksaBayarDana } from "@/lib/dana/db";
+import { witaToday } from "@/lib/beranda";
+import { bebanItem } from "@/lib/off-program-control/constants";
 import { nomorFakturKunci, parseAlokasi, periksaAlokasi, type AlokasiPotong } from "@/lib/off-program-control/potong-tagihan";
 import { resolveRequestPermissionsH } from "@/lib/rbac/resolve";
 
@@ -111,6 +114,12 @@ export async function POST(request: Request, context: Context) {
             if (!proofMimeOk(proofFile.type)) return NextResponse.json({ ok: false, error: "Bukti pembayaran harus PDF, PNG, JPG, atau JPEG." }, { status: 400 });
             if (proofFile.size > 5 * 1024 * 1024) return NextResponse.json({ ok: false, error: "Ukuran berkas maksimal 5 MB." }, { status: 400 });
             uploadedProofName = proofFile.name;
+        }
+
+        // Q243: item yang memakai Dana Marketing menunggu sumber dananya dipilih dan cukup, atau izin penyetujunya. Diperiksa paling akhir, supaya isian yang salah disebut lebih dulu. Principal yang belum memakai buku dana tidak ditahan.
+        if (selectedItems.some((item) => bebanItem(item.beban) === "DM")) {
+            const tahan = await periksaBayarDana(id, witaToday());
+            if (tahan) return NextResponse.json({ ok: false, error: tahan }, { status: 409 });
         }
 
         const totalNominal = computeOffPaymentSummary(data.items).total;
