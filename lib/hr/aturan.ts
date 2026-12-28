@@ -210,11 +210,13 @@ export function namaOrang(nama: string): string {
 }
 /** Kode milik kantor atau kanvas, bukan nama orang. */
 export const bukanOrang = (nama: string) => /^(OFFICE|MTR|SPV|KANTOR|MOTORIS)$/.test(namaOrang(nama)) || !namaOrang(nama);
-const GELAR = /^((s|m)\.? ?(e|h|t|m|si|ak|ip|p|pd|pdi|kom|i\.?kom|sos|ked|kep|kes|farm|psi|hut|ag|sn|kn|ba|tr\.? ?\w*)|a\.? ?md\b.*|s\.? ?st|apt|amd)\.?$/i;
+// Dibaca tanpa titik dan spasi, supaya "S.Pd.I" dan "SPdI" sama. Ir., dr., dan H. tidak di sini: tempatnya memang di depan nama.
+const GELAR = /^([sm](e|h|t|m|a|si|ak|ip|p|pd|pdi|pdk|ei|sy|kom|ikom|sos|sosi|ked|kep|keb|km|kes|farm|psi|hut|ag|sn|kn|ba|stat|gz|tp|pi|pt|ap|ab|ds|hi|th|tr(ak|ab|ap|t|m|p|kom|kes|kep|keb|gz|ds|pt|par)?)|amd(ak|ap|t|kom|kes|kep|keb|farm|gz|pd|par)?|sst(p|kes|keb|ft|par)?|apt|ns)$/;
+const gelar = (s: string) => GELAR.test(s.replace(/[.\s]/g, "").toLowerCase());
 /** Nama untuk ditampilkan: tanpa kode rute, "NAMA BELAKANG, DEPAN" dibalik. Gelar sesudah koma tetap di belakang seperti tertulis. */
 export function namaTampil(nama: string): string {
-    const dasar = (nama.includes("_ ") ? nama.slice(0, nama.lastIndexOf("_ ")) : nama).trim(), [b, ...sisa] = dasar.split(",").map((s) => s.trim()).filter(Boolean), gelar = sisa.filter((s) => GELAR.test(s)), depan = sisa.filter((s) => !GELAR.test(s));
-    return [[...depan, b ?? ""].join(" ").replace(/\s+/g, " ").toLowerCase().replace(/(^|[\s.'(-])([a-z])/g, (_, a: string, c: string) => a + c.toUpperCase()), ...gelar].join(", ");
+    const dasar = (nama.includes("_ ") ? nama.slice(0, nama.lastIndexOf("_ ")) : nama).trim(), [b, ...sisa] = dasar.split(",").map((s) => s.trim()).filter(Boolean), akhiran = sisa.filter(gelar), depan = sisa.filter((s) => !gelar(s));
+    return [[...depan, b ?? ""].join(" ").replace(/\s+/g, " ").toLowerCase().replace(/(^|[\s.'(-])([a-z])/g, (_, a: string, c: string) => a + c.toUpperCase()), ...akhiran].join(", ");
 }
 
 // ---------------------------------------------------------------- contoh surat (Q355)

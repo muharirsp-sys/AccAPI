@@ -38,6 +38,7 @@ test("laporan yang memuat jadwal dan scan berdampingan: yang dibaca jam scan, bu
 test("nomor KTP tidak pernah menjadi nomor mesin, di kolom mana pun", () => {
     const ktp = "7300000000000001", baris = (pin: string) => [pin, "RINA CONTOH", "26-11-2026", "07:51", "17:09"];
     for (const judul of ["NIK", "No. ID"]) assert.match(bacaMesin([[judul, "Nama", "Tanggal", "Scan Masuk", "Scan Pulang"], baris(ktp)]) as string, /nomor KTP/);
+    for (const pin of ["7300 0000 0000 0001", "7300.0000.0000.0001", "'7300000000000001", "7.30000000000000E+15", "7,3E+15"]) assert.match(bacaMesin([["No. ID", "Nama", "Tanggal", "Scan Masuk", "Scan Pulang"], baris(pin)]) as string, /nomor KTP/, pin);
     const h = baca([["NIK", "Nama", "Tanggal", "Scan Masuk", "Scan Pulang"], baris("0012"), baris(ktp)]); assert.deepEqual([h.orang.map((o) => o.pin), h.lewat], [["12"], 1]); assert.doesNotMatch(JSON.stringify(h), /7300000000000001/);
 });
 test("jadwal yang terbaca sebagai jam absen ditolak, bukan disimpan sebagai hadir tepat waktu", () => {

@@ -50,9 +50,9 @@ export function bacaMesin(rows: readonly (readonly unknown[])[]): IsiMesin | str
     const isiRows = rows.slice(kepala + 1).filter((r) => r.some((c) => isi(c))), kolom = k.waktu ?? k.tanggal!;
     // Urutan hari dan bulan dibaca dari seluruh berkas: satu tanggal di atas 12 sudah memastikannya.
     const bagian = isiRows.flatMap((r) => { const m = TGL.exec(isi(r[kolom])); return m && m[1].length < 4 ? [[Number(m[1]), Number(m[2])]] : []; }), bulanDulu = !bagian.some(([a]) => a > 12) && bagian.some(([, b]) => b > 12);
-    const KTP = /^\d{16}$/, ketukan: Ketukan[] = [], orang = new Map<string, IsiMesin["orang"][number]>(), alasan = new Map<string, number>(), kata = (r: readonly unknown[], n: keyof Kolom) => (k[n] === undefined ? "" : isi(r[k[n]!])); let lewat = 0, ktp = 0;
+    const berKtp = (s: string) => /^\d{16}$/.test(s.replace(/[\s.'`-]/g, "")) || /^\d([.,]\d+)?e\+?15$/i.test(s), ketukan: Ketukan[] = [], orang = new Map<string, IsiMesin["orang"][number]>(), alasan = new Map<string, number>(), kata = (r: readonly unknown[], n: keyof Kolom) => (k[n] === undefined ? "" : isi(r[k[n]!])); let lewat = 0, ktp = 0;
     for (const r of isiRows) {
-        const asli = isi(r[k.pin!]), pin = KTP.test(asli) ? "" : asli.replace(/^0+(?=.)/, ""), nama = kata(r, "nama"), sebelum = ketukan.length, sebab = kata(r, "alasan");
+        const asli = isi(r[k.pin!]), pin = berKtp(asli) ? "" : asli.replace(/^0+(?=.)/, ""), nama = kata(r, "nama"), sebelum = ketukan.length, sebab = kata(r, "alasan");
         if (asli && !pin) ktp++;
         if (pin) { const o = orang.get(pin); orang.set(pin, { pin, nama: nama || o?.nama || "", bagian: kata(r, "bagian") || o?.bagian || "" }); if (sebab) alasan.set(sebab, (alasan.get(sebab) ?? 0) + 1); }
         if (k.waktu !== undefined) {

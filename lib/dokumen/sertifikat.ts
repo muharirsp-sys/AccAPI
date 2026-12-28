@@ -37,7 +37,8 @@ function satu(isi: Buffer, der: Buffer, menurutPdf: string | null): Omit<SatuTan
     if (!luar || oid(jenis) !== OID.data) return null;
     const data = anak(simpul(luar.isi, 0).isi), sert = data.find((s) => s.tag === 0xa0), penanda = data.at(-1);
     if (!sert || penanda?.tag !== 0x31) return null;
-    const cert = anak(sert.isi).filter((s) => s.tag === 0x30).map((s) => new X509Certificate(s.penuh)), p = anak(anak(penanda.isi)[0].isi), atribut = p.find((s) => s.tag === 0xa0), alg = p.filter((s) => s.tag === 0x30), hash = HASH[oid(anak(alg[1].isi)[0])], cara = oid(anak(alg.at(-1)!.isi)[0]), ttd = p.find((s) => s.tag === 0x04);
+    // Paling banyak 10 sertifikat: rantai asli tidak sampai lima, dan tiap percobaan bisa menghitung ulang seluruh berkas.
+    const cert = anak(sert.isi).filter((s) => s.tag === 0x30).slice(0, 10).map((s) => new X509Certificate(s.penuh)), p = anak(anak(penanda.isi)[0].isi), atribut = p.find((s) => s.tag === 0xa0), alg = p.filter((s) => s.tag === 0x30), hash = HASH[oid(anak(alg[1].isi)[0])], cara = oid(anak(alg.at(-1)!.isi)[0]), ttd = p.find((s) => s.tag === 0x04);
     if (!cert.length || !ttd) return null;
     const a = atribut ? anak(atribut.isi).map((s) => anak(s.isi)) : [], nilai = (k: string) => { const x = a.find((s) => oid(s[0]) === k); return x ? anak(x[1].isi)[0] : null; };
     // Yang ditandatangani adalah daftar atributnya, dengan tanda SET sebagai kepala; atributnya memuat sidik isi PDF.
