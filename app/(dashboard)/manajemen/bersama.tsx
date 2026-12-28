@@ -17,12 +17,12 @@ import type { Kepala } from "@/lib/manajemen/lihat";
 import { tanggalWita, waktuWita } from "@/lib/tampil";
 
 const URL_M = "/api/manajemen";
-export const BAGIAN = { ringkas: "Ringkasan", laba: "Laba", perkiraan: "Perkiraan penjualan", anggaran: "Anggaran", keputusan: "Keputusan", simulasi: "Simulasi", atur: "Batas untung" } as const;
+export const BAGIAN = { ringkas: "Ringkasan", semua: "Setiap bagian", laba: "Laba", perkiraan: "Perkiraan penjualan", anggaran: "Anggaran", keputusan: "Keputusan", simulasi: "Simulasi", atur: "Batas untung" } as const;
 export type Bagian = keyof typeof BAGIAN;
 export type Hak = { lihat: boolean; catat: boolean; setuju: boolean; atur: boolean; id: string };
 export type Tujuan = { bagian: Bagian; periode?: string; tingkat?: string; cari?: string };
-/** `kabar` = pesan berhasil. `buka` = pindah bagian, ditanya dulu bila ada isian yang belum disimpan. */
-export type Dasar = { kabar: (teks: string) => void; jaga: Jaga; buka: (t: Tujuan) => void };
+/** `kabar` = pesan berhasil. `buka` = pindah bagian, ditanya dulu bila ada isian yang belum disimpan. `ingat` = pilihan di dalam bagian ikut di alamat dan di favorit; masa kosong berarti selalu yang terbaru. */
+export type Dasar = { kabar: (teks: string) => void; jaga: Jaga; buka: (t: Tujuan) => void; ingat: (t: Omit<Tujuan, "bagian">) => void };
 export const tindak = (aksi: string, isi: Record<string, unknown>) => kirim(URL_M, { aksi, ...isi });
 export function useManajemen<T>(kueri: Record<string, string>) {
     const k = new URLSearchParams(kueri).toString();

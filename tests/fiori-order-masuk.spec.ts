@@ -134,6 +134,7 @@ async function pasang(page: Page, opsi: Opsi = {}): Promise<Log> {
         const x = opsi.status ?? { body: { ok: true, outbox: OUTBOX } };
         return r.fulfill(json(x.body, x.status));
     });
+    await page.route((u) => /^\/api\/orders\/[^/]+\/untung$/.test(u.pathname), (r) => r.fulfill(json({ ok: true, rows: [{ code: "BRG-A2", unit: "KRT", nama: "BARANG A2", untung: 0.031, batas: 0.08 }] })));
     await page.route((u) => /^\/api\/orders\/[^/]+\/invoice$/.test(u.pathname), (r) => {
         const req = r.request();
         if (req.method() === "GET") {
@@ -508,6 +509,7 @@ test("Object Page: harga order vs master; Antrekan WAJIB salesman dan payload me
     await expect(m.locator("table tr", { hasText: "BRG-A2" })).toContainText("Beda master");
     await expect(m.locator("table tr", { hasText: "BRG-A1" })).toContainText("Sama dengan master");
     await expect(m.getByText("1 barang beda dari master (tetap bisa masuk antrean)")).toBeVisible();
+    await expect(m.getByText("Untung 1 barang di bawah batas perusahaan.")).toBeVisible(); await expect(m.getByText("BARANG A2 (KRT): untung 3,1%, batasnya 8%")).toBeVisible();
     await page.getByRole("button", { name: "Masukkan ke antrean…" }).click();
     const dlg = page.getByRole("dialog", { name: "Masukkan faktur Order 8f1c0000 ke antrean?" });
     const tombolAntre = dlg.getByRole("button", { name: "Masukkan ke antrean", exact: true });

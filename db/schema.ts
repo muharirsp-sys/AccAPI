@@ -4669,6 +4669,11 @@ export const ramalJual = pgTable("ramal_jual", {
     bulan: text("bulan").notNull(), divisi: text("divisi").notNull(), dasar: date("dasar").notNull(), nilai: uang("nilai").notNull(), rendah: uang("rendah").notNull(), tinggi: uang("tinggi").notNull(), sederhana: uang("sederhana").notNull(), target: uang("target"), berjalan: uang("berjalan").notNull(),
     hari: integer("hari").notNull(), sisa: integer("sisa").notNull(), dihitungPada: waktu("dihitung_pada").notNull(),
 }, (t) => [primaryKey({ name: "ramal_jual_pkey", columns: [t.bulan, t.divisi, t.dasar] })]);
+/** Perkiraan bulan ini dan bulan depan per principal, kategori, barang, toko, dan kota (Q324, 0094); diisi ulang tiap malam. `nilai` null = belum cukup sering terjual. `rata` = penjualan sebulan, tiga bulan sebelumnya. */
+export const ramalRinci = pgTable("ramal_rinci", {
+    bulan: text("bulan").notNull(), tingkat: text("tingkat").$type<"principal" | "kategori" | "barang" | "toko" | "kota">().notNull(), kunci: text("kunci").notNull(), nama: text("nama").notNull(), nilai: uang("nilai"), rendah: uang("rendah"), tinggi: uang("tinggi"),
+    berjalan: uang("berjalan").notNull(), rata: uang("rata").notNull(), hariJual: integer("hari_jual").notNull(), dasar: date("dasar").notNull(), dihitungPada: waktu("dihitung_pada").notNull(),
+}, (t) => [primaryKey({ name: "ramal_rinci_pkey", columns: [t.bulan, t.tingkat, t.kunci] })]);
 export const ramalKoreksi = pgTable("ramal_koreksi", {
     id: uuid("id").primaryKey(), bulan: text("bulan").notNull(), divisi: text("divisi").notNull(), semula: uang("semula").notNull(), nilai: uang("nilai").notNull(), alasan: text("alasan").notNull(), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(),
 }, (t) => [index("idx_ramal_koreksi").on(t.bulan, t.divisi, t.pada)]);

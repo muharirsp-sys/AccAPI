@@ -25,7 +25,7 @@ from order_duplicate import duplicate_message, find_duplicate
 from pydantic import ValidationError
 from shared import get_current_user, read_upload_file_limited, user_has_permission, validate_csrf_request
 from summary_store import JsonStore, connect, identity
-from summary_rules import Program, RasioKosong, calculate, suggestions
+from summary_rules import Program, RasioKosong, calculate, dukungan_principal, suggestions
 import kuota_beli
 import order_cabang
 import outlet_class
@@ -359,7 +359,8 @@ async def preview_order(request: Request):
     except (ValueError, KeyError, TypeError) as error:
         raise HTTPException(400, public_error(error)) from None
     return {"ok": True, "result": hasil["result"], "suggestions": hasil["suggestions"], "sources": hasil["sources"],
-            "sidik": hasil["sidik"], "channel_masalah": channel_masalah, "kuota_sisa": hasil["kuota_sisa"]}
+            "sidik": hasil["sidik"], "channel_masalah": channel_masalah, "kuota_sisa": hasil["kuota_sisa"],
+            "dukungan": dukungan_principal(hasil["rules"], hasil["result"])}
 
 
 @router.post("")
@@ -745,4 +746,4 @@ def order_detail(request: Request, order_id: str):
     order = order_detail_row(order_id, user, user_has_permission(user, "order", "edit"))
     if order is None:
         raise HTTPException(404, "Order tidak ditemukan")
-    return {"ok": True, "order": order}
+    return {"ok": True, "order": order, "dukungan": dukungan_principal(order["rules"] or [], order["result"] or {})}

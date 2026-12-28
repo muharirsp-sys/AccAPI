@@ -1,6 +1,6 @@
 """Tujuan: Kontrak promo terbit dan kalkulator deterministik untuk order.
 Caller: Summary library, simulator, integrasi order berikutnya.
-Dependensi: Pydantic, Decimal stdlib. Main Functions: Program, validate_programs, outlet_allows, calculate, compile_programs, suggestions.
+Dependensi: Pydantic, Decimal stdlib. Main Functions: Program, validate_programs, outlet_allows, calculate, dukungan_principal, compile_programs, suggestions.
 Side Effects: Tidak ada I/O; uang dibulatkan dua desimal, tidak memakai float untuk aritmetika.
 """
 import re
@@ -475,6 +475,37 @@ def calculate(programs, raw_lines, order_date, channel, outlet_classes=(), known
     if terpakai:
         hasil["kuota"] = [dict(surat_program=s, code=c, quantity=teks_kuota(q), unit=satuan_kuota[(s, c)])
                           for (s, c), q in sorted(terpakai.items())]
+    return hasil
+
+
+def dukungan_principal(rules, result):
+    """Bagian potongan tiap baris yang ditanggung principal (owner Q301), untuk menilai untung order. {"KODE|SATUAN": rupiah}.
+
+    `rules` = aturan yang dipakai order itu (pratinjau maupun yang sudah dibekukan), `result` = hasil `calculate`. Beban kosong = principal,
+    sama dengan `jenis_posisi`; potongan rupiah = principal. Baris yang kena beberapa program dibagi menurut besar potongan programnya:
+    jumlah potongannya tepat, pembagiannya antar program perkiraan. Tidak mengubah `result`, jadi sidik order tidak ikut berubah.
+    """
+    program, bagian = {rule["id"]: rule for rule in rules}, []
+    for pakai in result.get("applications") or []:
+        aturan = program.get(pakai["program_id"]) or {}
+        tier = next((t for t in aturan.get("tiers") or [] if t["minimum"] == pakai["minimum"]), None)
+        if tier is None or number(pakai["discount"]) <= 0:
+            continue
+        sisa, persen, milik = Decimal(1), Decimal(0), Decimal(0)
+        for i, p in enumerate(tier.get("percentages") or []):
+            potong = sisa * number(p) / 100
+            sisa, persen = sisa - potong, persen + potong
+            if not tier.get("beban") or tier["beban"][i] == "P":
+                milik += potong
+        bagian.append((set(aturan.get("codes") or []), number(pakai["discount"]), milik / persen if persen else Decimal(1)))
+    hasil = {}
+    for line in result.get("lines") or []:
+        kena = [(besar, porsi) for kode, besar, porsi in bagian if line["code"] in kode]
+        if kena:
+            porsi = sum(besar * p for besar, p in kena) / sum(besar for besar, _ in kena)
+            nilai = ((number(line["gross"]) - number(line["net"])) * porsi).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if nilai > 0:
+                hasil[f"{line['code']}|{line['unit']}"] = str(nilai)
     return hasil
 
 

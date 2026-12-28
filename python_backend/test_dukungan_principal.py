@@ -1,0 +1,32 @@
+"""Tujuan: uji bagian potongan order yang ditanggung principal (owner Q301). Caller: `npm run test:python`. Dependensi: summary_rules. Main Functions: main. Side Effects: tidak ada."""
+from summary_rules import Program, calculate, dukungan_principal
+
+
+def program(id_, codes, tier, **lain):
+    return Program(**{**dict(id=id_, name=id_, principal="CONTOH", channel="GT", start="2026-12-01", end="2026-12-31", codes=codes, threshold="quantity",
+                              unit="KRT", mix=True, tiers=[tier], stacking=True, priority=1, source_page=1, source_quote="contoh"), **lain})
+
+
+def main():
+    baris = [dict(code="A", unit="KRT", quantity="10", price="100000"), dict(code="B", unit="KRT", quantity="1", price="50000")]
+
+    def hitung(*programs):
+        hasil = calculate(list(programs), baris, "2026-12-10", "GT")
+        return dukungan_principal([p.model_dump(mode="json") for p in programs], hasil), hasil
+    # 8% principal lalu 1,5% distributor: 80.000 dan 13.800 dari 1.000.000.
+    d, hasil = hitung(program("P1", ["A"], dict(minimum="1", percentages=["8", "1.5"], beban=["P", "D"])))
+    assert d == {"A|KRT": "80000.00"}, d
+    assert hasil["lines"][0]["net"] == "906200.00" and "dukungan" not in hasil, hasil
+    # Beban kosong dan potongan rupiah = seluruhnya principal; seluruhnya distributor = tidak ada bantuan.
+    assert hitung(program("P1", ["A"], dict(minimum="1", percentages=["5"])))[0] == {"A|KRT": "50000.00"}
+    assert hitung(program("P1", ["A"], dict(minimum="1", rupiah="20000")))[0] == {"A|KRT": "20000.00"}
+    assert hitung(program("P1", ["A"], dict(minimum="1", percentages=["5"], beban=["D"])))[0] == {}
+    # Dua program di baris yang sama: jumlah potongannya tetap tepat dan tidak pernah melebihi potongan barisnya.
+    d, hasil = hitung(program("P1", ["A"], dict(minimum="1", percentages=["10"])), program("P2", ["A", "B"], dict(minimum="1", percentages=["10"], beban=["D"]), priority=2))
+    assert 95_000 < float(d["A|KRT"]) < 105_000 and "B|KRT" not in d, d
+    assert dukungan_principal([], {"pending_price": True}) == {}
+    print("dukungan principal check: OK")
+
+
+if __name__ == "__main__":
+    main()

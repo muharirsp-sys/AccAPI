@@ -1,15 +1,20 @@
 /*
- * Tujuan: Laporan manajemen dan laba (owner Q267-Q284, Q295-Q342). GET ?bagian=ringkas|laba|rinci|telusur|biaya|perkiraan|anggaran|jurnal|keputusan|simulasi|atur, ?jumlah=1 untuk Beranda. POST { aksi, ... }.
+ * Tujuan: Laporan manajemen dan laba (owner Q267-Q284, Q295-Q342). GET ?bagian=ringkas|semua|laba|modal|rinci|telusur|biaya|perkiraan|ramalrinci|anggaran|jurnal|keputusan|simulasi|atur|favorit, ?jumlah=1 untuk Beranda. POST { aksi, ... }.
  * Caller: app/(dashboard)/manajemen, app/(dashboard)/page.tsx (ubin). Dependensi: lib/manajemen/*, lib/rbac/resolve. Izin: IZIN_MANAJEMEN; laba hanya untuk izin lihat, setuju, dan atur; petugas anggaran hanya membuka Anggaran.
  * Main Functions: GET, POST. Side Effects: lihat lib/manajemen/db. Tidak memanggil Accurate.
  */
 import { NextResponse } from "next/server";
 import { witaToday } from "@/lib/beranda";
 import { teks } from "@/lib/gudang/aturan";
+import { setiapBagian } from "@/lib/manajemen/bagian";
 import { ajukan, calonJurnal, daftarDivisi, menunggu, muatSetelan, putusAjuan, putusAnggaran, simpanKeputusan, simpanKoreksi, simpanSetelan, tautkanJurnal, tutupKeputusan, usulAnggaran, type Aktor } from "@/lib/manajemen/db";
+import { daftarFavorit, hapusFavorit, simpanFavorit } from "@/lib/manajemen/favorit";
 import { biayaRinci, isiAnggaran, isiKeputusan, isiSimulasi, laba, perkiraan, rinci, ringkas, telusur } from "@/lib/manajemen/lihat";
 import { masukManajemen } from "@/lib/manajemen/masuk";
-import { TINGKAT, URUT, type Tingkat, type Urut } from "@/lib/manajemen/pilihan";
+import { untungModal } from "@/lib/manajemen/modal";
+import { TINGKAT, TINGKAT_RAMAL, URUT, type Tingkat, type Urut } from "@/lib/manajemen/pilihan";
+import type { TingkatRamal } from "@/lib/manajemen/ramal";
+import { pengaruh, perkiraanRinci } from "@/lib/manajemen/rinci";
 import { resolveRequestPermissions } from "@/lib/rbac/resolve";
 import { sebabGalat } from "@/lib/sebab-galat";
 
@@ -32,6 +37,9 @@ export async function GET(req: Request) {
         if (!a.lihat) return galat(403, "Akun Anda hanya bisa membuka bagian Anggaran.");
         switch (bagian) {
             case "ringkas": return jawab({ hariIni, hak, ...await ringkas(hariIni, gate.perms!) });
+            case "semua": return jawab(await setiapBagian(hariIni, gate.perms!));
+            case "favorit": return jawab({ rows: await daftarFavorit(a.id) });
+            case "modal": return jawab(await untungModal());
             case "laba": return jawab({ hariIni, ...await laba(hariIni, periode) });
             case "rinci": {
                 const urut = q.get("urut") ?? "penjualan";
@@ -40,7 +48,12 @@ export async function GET(req: Request) {
             }
             case "telusur": { if (!Object.hasOwn(TINGKAT, tingkat)) return galat(400, "Pilihannya tidak dikenal."); const r = await telusur(periode, tingkat as Tingkat, kunci); return r ? jawab(r) : galat(404, TIADA); }
             case "biaya": { const r = await biayaRinci(periode, kunci); return r ? jawab(r) : galat(404, TIADA); }
-            case "perkiraan": return jawab({ hariIni, hak, ...await perkiraan(hariIni) });
+            case "perkiraan": {
+                // Yang ikut memengaruhi hanya keterangan: gagal dibaca tidak menutup perkiraannya.
+                const [isi, p] = await Promise.all([perkiraan(hariIni), pengaruh(hariIni).catch((e) => { console.error("[manajemen] pengaruh", sebabGalat(e)); return null; })]);
+                return jawab({ hariIni, hak, ...isi, pengaruh: p });
+            }
+            case "ramalrinci": return !Object.hasOwn(TINGKAT_RAMAL, tingkat) || !/^\d{4}-\d{2}$/.test(periode) ? galat(400, "Pilihannya tidak dikenal.") : jawab(await perkiraanRinci(periode, tingkat as TingkatRamal, teks(q.get("cari"), 80)));
             case "keputusan": return jawab({ hariIni, hak, ...await isiKeputusan(hariIni) });
             case "simulasi": return jawab(await isiSimulasi());
             case "atur": { const [setelan, divisi] = await Promise.all([muatSetelan(), daftarDivisi()]); return jawab({ hak, setelan, divisi }); }
@@ -50,12 +63,13 @@ export async function GET(req: Request) {
 }
 
 type Tindakan = { boleh: (a: Aktor) => boolean; tolak: string; jalan: (b: Obj, a: Aktor, hariIni: string) => Promise<object> };
-const petugas = { boleh: (a: Aktor) => a.catat, tolak: "Tindakan ini hanya untuk petugas anggaran." }, pemutus = { boleh: (a: Aktor) => a.setuju, tolak: "Tindakan ini hanya untuk yang berwenang memutuskan." }, pengatur = { boleh: (a: Aktor) => a.atur, tolak: "Tindakan ini hanya untuk yang berwenang mengatur batas dan perkiraan." };
+const petugas = { boleh: (a: Aktor) => a.catat, tolak: "Tindakan ini hanya untuk petugas anggaran." }, pemutus = { boleh: (a: Aktor) => a.setuju, tolak: "Tindakan ini hanya untuk yang berwenang memutuskan." }, pembaca = { boleh: (a: Aktor) => a.lihat, tolak: "Favorit hanya untuk yang boleh melihat laba." }, pengatur = { boleh: (a: Aktor) => a.atur, tolak: "Tindakan ini hanya untuk yang berwenang mengatur batas dan perkiraan." };
 const TINDAKAN: Record<string, Tindakan> = {
     usul: { ...petugas, jalan: (b, a, h) => usulAnggaran(b, h, a) }, putus: { ...pemutus, jalan: (b, a) => putusAnggaran(b, a) },
     ajukan: { ...petugas, jalan: (b, a) => ajukan(b, a) }, putusAjuan: { ...petugas, jalan: (b, a) => putusAjuan(b, a) }, tautkan: { ...petugas, jalan: (b, a) => tautkanJurnal(b, a) },
     keputusan: { ...pemutus, jalan: (b, a, h) => simpanKeputusan(b, h, a) }, evaluasi: { ...pemutus, jalan: (b, a) => tutupKeputusan(b, a) },
     koreksi: { ...pengatur, jalan: (b, a, h) => simpanKoreksi(b, h, a) }, setelan: { ...pengatur, jalan: (b, a) => simpanSetelan(b, a) },
+    favorit: { ...pembaca, jalan: (b, a) => simpanFavorit(b, a) }, hapusFavorit: { ...pembaca, jalan: (b, a) => hapusFavorit(b, a) },
 };
 
 export async function POST(req: Request) {

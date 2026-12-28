@@ -15,7 +15,7 @@ import { bulanMulai } from "./aturan.ts";
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const skip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
 const skema = `uji_laba_${randomUUID().slice(0, 8)}`, ASAL = "http://accurate.uji";
-const TABEL = ["user", "user_group", "group_permission", "branch", "item", "customer", "kontrol_audit_log", "sync_state", "app_setting", "accurate_oauth_session", "omzet_barang_hari", "sales_invoice", "sales_invoice_line_change", "sales_return", "retur_barang", "principal", "principal_variant", "principal_alias", "jks_master", "accurate_employee", "kalender_kerja", "kasus", "kasus_bantuan", "kasus_petugas",
+const TABEL = ["ramal_rinci", "user", "user_group", "group_permission", "branch", "item", "customer", "kontrol_audit_log", "sync_state", "app_setting", "accurate_oauth_session", "omzet_barang_hari", "sales_invoice", "sales_invoice_line_change", "sales_return", "retur_barang", "principal", "principal_variant", "principal_alias", "jks_master", "accurate_employee", "kalender_kerja", "kasus", "kasus_bantuan", "kasus_petugas",
     "ao_control_daily", "kunjungan_luar_rute", "no_order_reason", "omzet_hari_status", "pengganti_kunjungan", "principal_order_batch", "principal_order_line", "sales_profile", "sales_targets", "usulan_frekuensi"];
 type Obj = Record<string, unknown>;
 /** Jawaban rute, dibaca seperti JSON biasa. */
@@ -339,3 +339,64 @@ test("saldo Accurate dibandingkan lewat perubahannya, bukan angkanya", { skip },
     const c = (await ok(get("lihat", "bagian=laba&periode=28"))).kepala.cocok; assert.deepEqual(c.akun.find((x: J) => x.akun === "400001"), { akun: "400001", accurate: 500, kita: 0 });
     const kita = Object.fromEntries((await q(`SELECT akun, kita::float8 AS k FROM laba_cocok WHERE tanggal = $1`, [hari(-2)])).map((r: Obj) => [r.akun, r.k])); assert.deepEqual(kita, { "400001": 1900, "400002": -100, "400003": -110, "5101": 1140 });
 });
+
+test("Q324, Q325: perkiraan per barang, toko, kota, principal, dan kategori; yang jarang terjual disebut, bukan ditebak", { skip }, async () => {
+    const { hitungRinci } = await import("./rinci.ts"), kini = HARI.slice(0, 7), bulan = (n: number) => hitung.geserBulan(kini, n);
+    await q(`INSERT INTO item (id, no, name) VALUES (4, 'K9-RAMAL', 'SABUN RAMAL')`); await q(`INSERT INTO barang_katalog (item_no, principal, kategori, jenis, diubah_nama) VALUES ('K9-RAMAL', 'KNR', 'Sabun mandi', 'barang', 'UJI')`); await q(`INSERT INTO jks_master (id, sales_code, cust_code, kota, is_active) VALUES ('j1', 'S1', 'C-AA0001-KN', 'Kota Uji', true)`);
+    await q(`INSERT INTO omzet_barang_hari (tanggal, cabang, salesman_id, customer_no, item_no, qty, dpp, bruto, faktur) VALUES ($1, 'KINO NON FOOD', 11, 'C-BB0002-GD', 'K9-B', 1, 9000, 9000, 1) ON CONFLICT DO NOTHING`, [`${bulan(-1)}-10`]);
+    assert.ok(await hitungRinci(HARI) > 0); assert.ok(await hitungRinci(HARI) > 0, "diisi ulang, bukan ditambah");
+    const baca = (tingkat: string, cari = "", b = kini) => ok(get("lihat", `bagian=ramalrinci&periode=${b}&tingkat=${tingkat}&cari=${cari}`)), sebulan = 100000 * 26 * 27 / 2;
+    for (const [tingkat, kunci, nama] of [["barang", "K9-RAMAL", "SABUN RAMAL"], ["toko", "C-AA0001", "TOKO MELATI"], ["kota", "KOTA UJI", "KOTA UJI"], ["principal", "KNR", "PT PRINCIPAL KENARI"], ["kategori", "SABUN MANDI", "SABUN MANDI"]]) {
+        const d = await baca(tingkat), r = d.rows.find((x: J) => x.kunci === kunci); assert.ok(r, `${tingkat}: ${JSON.stringify(d).slice(0, 300)}`);
+        assert.equal(r.nama, nama); assert.ok(r.nilai > 0 && r.rendah <= r.nilai && r.nilai <= r.tinggi && r.rata >= sebulan && r.rata < sebulan * 1.01, JSON.stringify(r));
+        const n = (await baca(tingkat, "", bulan(1))).rows.find((x: J) => x.kunci === kunci); assert.ok(n.nilai > 0 && n.berjalan === 0);
+    }
+    const b = await baca("barang"); assert.ok(b.cakupan > 0.99 && b.cakupan < 1 && b.belum >= 1 && !b.rows.some((r: J) => r.kunci === "K9-B")); const [jarang] = (await baca("barang", "sampo")).rows; assert.deepEqual([jarang.kunci, jarang.nilai, jarang.rata], ["K9-B", null, 3000]);
+    await tolak(get("lihat", `bagian=ramalrinci&periode=${kini}&tingkat=merek`), 400, /tidak dikenal/); await tolak(get("lihat", "bagian=ramalrinci&periode=x&tingkat=toko"), 400, /tidak dikenal/); await tolak(get("catat", `bagian=ramalrinci&periode=${kini}&tingkat=toko`), 403, /Anggaran/);
+    const p = (await ok(get("lihat", "bagian=perkiraan"))).pengaruh; assert.ok(p.hariKerja.kini > 20 && p.hariKerja.lalu > 20 && p.kosong.barang === 0);
+});
+
+test("Q284: favorit milik tiap akun, nama yang sama diganti, dan ada batas banyaknya", { skip }, async () => {
+    const f = (x: object) => ({ nama: "Laba toko", bagian: "laba", periode: "", tingkat: "toko", cari: "", ...x }), daftar = async (id: string) => (await ok(get(id, "bagian=favorit"))).rows;
+    await tolak(post("lihat", "favorit", f({ nama: " " })), 400, /nama/); await tolak(post("lihat", "favorit", f({ periode: "kemarin" })), 400, /tidak dikenal/); await tolak(post("lihat", "favorit", f({ bagian: "../x" })), 400, /tidak dikenal/); await tolak(post("catat", "favorit", f({})), 403, /Favorit hanya/);
+    await ok(post("lihat", "favorit", f({}))); await ok(post("lihat", "favorit", f({ nama: "laba TOKO", cari: "melati" })));
+    assert.deepEqual(await daftar("lihat"), [{ nama: "laba TOKO", bagian: "laba", tingkat: "toko", cari: "melati" }]); assert.deepEqual(await daftar("atur"), []);
+    for (let i = 1; i < 20; i++) await ok(post("lihat", "favorit", f({ nama: `F${i}` }))); await tolak(post("lihat", "favorit", f({ nama: "Kelebihan" })), 400, /Paling banyak 20/);
+    await ok(post("lihat", "hapusFavorit", { nama: "laba TOKO" })); assert.equal((await daftar("lihat")).length, 19);
+});
+
+test("Q302: untung dibanding modal kerja rata-rata, dan yang modalnya terlalu besar disebut", { skip }, async () => {
+    const isi = async (d: string, b: number, piutang: number, persediaan: number, utang: number) => q(`INSERT INTO kas_modal (bulan, divisi, piutang, penjualan, persediaan, pokok, utang, pembelian, dihitung_pada) VALUES ($1, $2, $3, 1, $4, 1, $5, 1, now())`, [hitung.geserBulan(HARI.slice(0, 7), b), d, piutang, persediaan, utang]);
+    assert.deepEqual(await ok(get("lihat", "bagian=modal")), { ok: true, kode: 200, bulan: 0, rows: [], semua: null });
+    const dua = (await q(`SELECT kunci, (dpp - retur - (pokok - retur_pokok))::float8 AS u FROM laba_angka WHERE periode = '28' AND tingkat = 'divisi' ORDER BY 2 DESC`)) as { kunci: string; u: number }[], [a, b] = dua; assert.ok(a.u > b.u && b.u > 0, JSON.stringify(dua));
+    for (const [n, x] of [[-3, 9e9], [-2, 1e6], [-1, 2e6], [0, 3e6]] as const) await isi(a.kunci, n, x, 1e6, 5e5); await isi(b.kunci, 0, 300, 300, 0);
+    const d = await ok(get("lihat", "bagian=modal")), baris = new Map(d.rows.map((r: J) => [r.divisi, r])) as Map<string, J>, x = baris.get(a.kunci)!, y = baris.get(b.kunci)!;
+    assert.deepEqual([d.bulan, x.modal, y.modal, x.berat, y.berat], [3, 2_500_000, 200, true, false], "bulan keempat ke belakang tidak ikut"); assert.equal(x.hasil, a.u / 2_500_000); assert.equal(d.semua.modal, 2_500_200);
+    await q(`UPDATE kas_modal SET utang = 1e9 WHERE divisi = $1`, [b.kunci]); assert.equal((await ok(get("lihat", "bagian=modal"))).rows.find((r: J) => r.divisi === b.kunci).hasil, null, "utang melebihi piutang dan persediaan: tidak ada modal sendiri");
+});
+
+test("Q275: satu bagian yang gagal dibaca tidak menutup yang lain, dan hanya layar yang boleh dibuka yang diberi tautan", { skip }, async () => {
+    const d = await ok(get("lihat", "bagian=semua")); assert.equal(d.bagian.length, 12); const s = d.bagian.find((b: J) => b.kunci === "sales"); assert.ok(s.ukuran.some((u: J) => u.nama === "Toko yang membeli, 28 hari"));
+    // Di skema uji ini tabel pengiriman tidak ada: ditulis belum terbaca, bukan baik.
+    const k = d.bagian.find((b: J) => b.kunci === "distribusi"); assert.deepEqual([k.gagal, k.kondisi], [true, "kurang"]);
+    assert.ok(d.buka.length > 0 && d.buka.every((u: string) => u.startsWith("/manajemen?")), d.buka.join()); await tolak(get("catat", "bagian=semua"), 403, /Anggaran/);
+});
+
+test("Q301: untung barang di order dibanding batas divisinya, dukungan principal ikut dihitung, angkanya hanya untuk yang boleh melihat laba", { skip }, async () => {
+    const { untungTipis } = await import("./untung-order.ts"), { GET } = await import("../../app/api/orders/[id]/untung/route.ts");
+    await q(`INSERT INTO branch (id, name) VALUES (901, 'KINO NON FOOD')`); await q(`UPDATE item SET branch_id = 901, unit1_name = 'PCS', unit2_name = 'CTN', ratio2 = 10`);
+    // Batasnya 50% dan harga beli K9-A 60 per PCS, jadi satu CTN bermodal 600.
+    const l = (code: string, unit: string, quantity: string, net: string) => ({ code, unit, quantity, net });
+    assert.deepEqual(await untungTipis([l("K9-A", "CTN", "1", "1000.00"), l("K9-A", "PCS", "2", "300.00"), l("Z9-C", "PCS", "1", "1"), l("K9-A", "BALL", "1", "1")], {}, false), [{ code: "K9-A", unit: "CTN", nama: "SABUN UJI" }], "tanpa harga beli atau satuan yang dikenal tidak dinilai");
+    assert.deepEqual(await untungTipis([l("K9-A", "CTN", "1", "1000.00")], { "K9-A|CTN": "200.00" }, true), [], "potongan yang diganti principal bukan kerugian");
+    assert.deepEqual(await untungTipis([l("K9-A", "CTN", "1", "0")], {}, true), [{ code: "K9-A", unit: "CTN", nama: "SABUN UJI", untung: null, batas: 0.5 }]);
+    const semula = globalThis.fetch, diminta: string[] = [];
+    try {
+        globalThis.fetch = (async (u: string | URL) => { diminta.push(String(u)); return String(u).endsWith("/orders/ada") ? Response.json({ ok: true, order: { result: { lines: [l("K9-A", "CTN", "1", "800.00")] } }, dukungan: { "K9-A|CTN": "160.00" } }) : Response.json({ detail: "Order tidak ditemukan" }, { status: 404 }); }) as typeof fetch;
+        const buka = async (id: string, order: string) => { sesi = { id, name: id }; return bungkus(await GET(new Request("http://app.test/x"), { params: Promise.resolve({ id: order }) })); };
+        assert.deepEqual((await ok(buka("lihat", "ada"))).rows, [{ code: "K9-A", unit: "CTN", nama: "SABUN UJI", untung: 0.375, batas: 0.5 }]);
+        assert.deepEqual((await ok(buka("luar", "ada"))).rows, [{ code: "K9-A", unit: "CTN", nama: "SABUN UJI" }], "harga beli tidak bisa dihitung balik oleh pembuat order");
+        await tolak(buka("luar", "tidak-ada"), 404, /tidak ditemukan/); assert.equal(diminta.length, 3);
+    } finally { globalThis.fetch = semula; }
+});
+

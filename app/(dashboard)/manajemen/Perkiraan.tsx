@@ -12,18 +12,20 @@ import { Button, DaftarNilai, EmptyState, ListItem, ResponsiveTable, Section, St
 import { FormField } from "@/components/fiori/interactive";
 import type { IsiPerkiraan, Ketepatan } from "@/lib/manajemen/lihat";
 import { waktuWita } from "@/lib/tampil";
-import { TanyaAi, angka, bandingkan, bulanTeks, persen, tindak, useManajemen, useSamar, type Dasar, type Hak } from "./bersama";
+import type { Pengaruh as IsiPengaruh } from "@/lib/manajemen/rinci";
+import { Pengaruh, PerkiraanRinci } from "./PerkiraanRinci";
+import { TanyaAi, angka, bandingkan, bulanTeks, persen, tindak, useManajemen, useSamar, type Dasar, type Hak, type Tujuan } from "./bersama";
 
 type Baris = IsiPerkiraan["rows"][number];
 const pakai = (r: Baris) => r.koreksi?.nilai ?? r.nilai;
-export default function Perkiraan({ kabar, jaga }: Dasar) {
-    const [load, ulang] = useManajemen<IsiPerkiraan & { hak: Hak; hariIni: string }>({ bagian: "perkiraan" }), d = load.data, [bulan, setBulan] = useState(""), [koreksi, setKoreksi] = useState<Baris | null>(null), { uang, teks } = useSamar();
+export default function Perkiraan({ kabar, jaga, ingat, awal }: Dasar & { awal: Tujuan }) {
+    const [load, ulang] = useManajemen<IsiPerkiraan & { hak: Hak; hariIni: string; pengaruh: IsiPengaruh | null }>({ bagian: "perkiraan" }), d = load.data, [bulan, setBulan] = useState(awal.periode ?? ""), [koreksi, setKoreksi] = useState<Baris | null>(null), { uang, teks } = useSamar();
     if (!d) return <Tunggu load={load} ulang={ulang} label="Perkiraan penjualan" />;
-    const pilih = bulan || d.kini, semua = d.rows.find((r) => r.bulan === pilih && r.divisi === ""), rows = d.rows.filter((r) => r.bulan === pilih && r.divisi !== ""), status = (r: Baris) => (!r.target ? null : r.berjalan >= r.target ? <StatusBadge tone="pos">Target tercapai</StatusBadge> : pakai(r) >= r.target ? <StatusBadge tone="pos">Diperkirakan tercapai</StatusBadge> : r.tinggi >= r.target ? <StatusBadge tone="warn">Belum pasti</StatusBadge> : <StatusBadge tone="neg">Diperkirakan kurang</StatusBadge>);
+    const pilih = bulan === d.depan ? bulan : d.kini, semua = d.rows.find((r) => r.bulan === pilih && r.divisi === ""), rows = d.rows.filter((r) => r.bulan === pilih && r.divisi !== ""), status = (r: Baris) => (!r.target ? null : r.berjalan >= r.target ? <StatusBadge tone="pos">Target tercapai</StatusBadge> : pakai(r) >= r.target ? <StatusBadge tone="pos">Diperkirakan tercapai</StatusBadge> : r.tinggi >= r.target ? <StatusBadge tone="warn">Belum pasti</StatusBadge> : <StatusBadge tone="neg">Diperkirakan kurang</StatusBadge>);
     return (
         <div className="grid gap-4">
             <Tunggu load={load} ulang={ulang} label="Perkiraan penjualan" />
-            <div className="flex flex-wrap items-end gap-3"><div className="fi-segs" role="group" aria-label="Bulan">{[d.kini, d.depan].map((b) => <button key={b} type="button" aria-pressed={pilih === b} onClick={() => setBulan(b)}>{bulanTeks(b)}</button>)}</div><TanyaAi tanya={`Bagaimana perkiraan penjualan ${bulanTeks(pilih)} dibanding target, dan divisi mana yang tertinggal?`} /></div>
+            <div className="flex flex-wrap items-end gap-3"><div className="fi-segs" role="group" aria-label="Bulan">{[d.kini, d.depan].map((b) => <button key={b} type="button" aria-pressed={pilih === b} onClick={() => { setBulan(b); ingat({ periode: b === d.kini ? "" : b }); }}>{bulanTeks(b)}</button>)}</div><TanyaAi tanya={`Bagaimana perkiraan penjualan ${bulanTeks(pilih)} dibanding target, dan divisi mana yang tertinggal?`} /></div>
             {!semua ? <EmptyState title="Belum bisa diperkirakan" message="Perlu penjualan tiga bulan sebelumnya. Angkanya muncul sendiri sesudah lengkap." /> : <>
                 <Section title={`Perkiraan ${bulanTeks(pilih)}`} subtitle={`Sebelum PPN dan sebelum retur. ${semua.hari > 0 ? `Sesudah ${angka(semua.hari)} hari kerja, tersisa ${angka(semua.sisa)}` : "Bulannya belum mulai"}`} actions={d.hak.atur ? <Button onClick={() => setKoreksi(semua)}>Koreksi</Button> : undefined}>
                     <div className="fi-sect-in grid lg:grid-cols-2" style={{ alignItems: "start", gap: "20px 40px" }}>
@@ -39,7 +41,9 @@ export default function Perkiraan({ kabar, jaga }: Dasar) {
                         columns={[{ key: "divisi", header: "Divisi", cell: (r) => <b>{r.divisi}</b> }, { key: "jalan", header: "Sudah terjual", align: "end", cell: (r) => uang(r.berjalan) }, { key: "nilai", header: "Perkiraan", align: "end", cell: (r) => <>{uang(pakai(r))}{r.koreksi && <><br /><span className="fi-small fi-muted">dikoreksi</span></>}</> }, { key: "target", header: "Target", align: "end", cell: (r) => uang(r.target) }, { key: "status", header: "Status", cell: (r) => status(r) ?? <span className="fi-muted">Tanpa target</span> }, { key: "lalu", header: "Tahun lalu", align: "end", secondary: true, cell: (r) => uang(r.tahunLalu) }]}
                         mobileItem={(r) => <ListItem nama={r.divisi} amount={uang(pakai(r))} badge={status(r) ?? undefined} title={`Perkiraan. ${r.target ? `Targetnya ${uang(r.target)}` : "Tanpa target"}, sudah terjual ${uang(r.berjalan)}`} />} />
                 </Section>
+                {d.pengaruh && <Pengaruh p={d.pengaruh} />}
                 <Tepat perusahaan={d.ketepatan.perusahaan} divisi={d.ketepatan.divisi} />
+                <PerkiraanRinci bulan={pilih} berjalan={pilih === d.kini} awal={awal} ingat={ingat} />
             </>}
             {koreksi && <FormKoreksi r={koreksi} jaga={jaga} onTutup={() => setKoreksi(null)} onJadi={() => { setKoreksi(null); ulang(); kabar("Koreksi perkiraan tersimpan. Angka hitungannya tetap ada."); }} />}
         </div>

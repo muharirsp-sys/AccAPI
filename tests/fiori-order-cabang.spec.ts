@@ -1043,6 +1043,18 @@ test("Order Sales + Order baru: angka pratinjau berlabel 'sebelum PPN'; harga da
     await expect(b1).toContainText("harga bawaan cabang · CABANG DEFAULT", NAV);
 });
 
+for (const lebar of [1366, 344]) test(`Untung rendah (Q301) ${lebar} px: barangnya disebut, persennya hanya bila server mengirimnya, dan order tetap bisa dikirim`, async ({ page }) => {
+    const nama = "SABUN CUCI PIRING CONTOH 800 ML ISI 12 BOTOL", { opsi } = await mockOrderCabang(page, { peran: "sales" });
+    const dengan = (untung: object[]) => { opsi.preview = (b) => { const j = pratinjauContoh(b); if (j !== "putus" && j.body) Object.assign(j.body, { untung }); return j; }; };
+    dengan([{ code: "A-1", unit: "KRT", nama }]);
+    await mockWebsales(page, { cabang: opsi }); await bukaSales(page); if (lebar < 700) await page.setViewportSize({ width: lebar, height: 780 });
+    const { main, b1 } = await isiSalesSiap(page), panel = main.getByRole("group", { name: "Perkiraan nilai order" });
+    await expect(panel).toContainText("Untung 1 barang di bawah batas perusahaan.", NAV); await expect(panel).toContainText(`${nama} (KRT)`); await expect(panel).not.toContainText("batasnya");
+    await expect(main.getByRole("button", { name: "Kirim order…" })).toBeEnabled(); await noOverflow(page); await panel.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOT_DIR ?? "test-results/order-cabang"}/untung-sales-${lebar}.png` });
+    dengan([{ code: "A-1", unit: "KRT", nama, untung: -0.021, batas: 0.08 }]); await b1.getByLabel("Jumlah").fill("3"); await expect(panel).toContainText("untung \u22122,1%, batasnya 8%", NAV);
+    dengan([]); await b1.getByLabel("Jumlah").fill("4"); await expect(panel).not.toContainText("batas perusahaan", NAV);
+});
+
 test("Order baru: ringkasan 'sebelum PPN' + PPN 11% + total faktur; BONUS_TIDAK_BISA_DIORDER = program promo tidak bisa dipakai (kalimat + tindakan), Simpan terkunci", async ({ page }) => {
     const { opsi } = await mockOrderCabang(page);
     await mockOrdersInternal(page, { cabang: opsi });

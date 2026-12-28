@@ -21,6 +21,7 @@ import {
 import { useLoad, type Load } from "@/components/fiori/interactive";
 import { KurangTertunda, StokOrderTersimpan } from "@/components/order/KurangStok";
 import { PeriksaKredit } from "@/components/order/PeriksaKredit";
+import { UntungOrderTersimpan } from "@/components/order/UntungTipis";
 import { rupiah } from "@/lib/promo-ui";
 import { KOSONG, tanggalWita, waktuWita } from "@/lib/tampil";
 import { kalimatAccurate } from "../antrean-faktur/bersama";
@@ -195,6 +196,7 @@ export default function OrderDetail({ id, baru, permKeys }: { id: string; baru: 
                 <KurangTertunda />
                 {antrean.status === "siap" && outbox?.state !== "posted" && keys.has("order.view") && o.customer_no && <PeriksaKredit key={outbox?.state ?? ""} id={o.id} nomor={o.id.slice(0, 8)} customerNo={o.customer_no} bolehAjukan={bolehAntre} />}
                 {outbox?.state !== "posted" && <StokOrderTersimpan id={o.id} lines={[...o.lines, ...(o.result?.bonuses ?? [])]} />}
+                {outbox?.state !== "posted" && !o.result?.pending_price && <UntungOrderTersimpan id={o.id} />}
                 <Section id="barang" title="Barang" subtitle={`${o.lines.length} barang${o.result?.pending_price ? " · belum berharga" : ` · netto ${nilai(o.result?.net)}`}`}>
                     <ResponsiveTable<Baris> title="Barang order" columns={kolom} rows={baris} rowKey={(b) => b.key}
                         empty={{ title: "Order tanpa barang" }}
