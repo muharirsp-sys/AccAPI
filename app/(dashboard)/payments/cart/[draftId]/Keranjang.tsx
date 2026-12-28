@@ -149,7 +149,8 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
     const dfvaKosong = panin ? baris.filter((b) => b.v.jenis === "DF" && rekeningOf(b.it.principle)?.kosong).map((b) => b.it.principle) : [];
     // No. VA per invoice (jenis VA): isian layar menimpa yang tersimpan; dibersihkan seperti server (spasi, titik, strip dibuang).
     // Wajib untuk SPPD (rute Panin). Owner 19 Des 2026: satu VA boleh untuk beberapa invoice principal yang sama (satu transfer sebesar
-    // jumlahnya); dipakai principal lain = ditolak (server juga menolak VA milik rekaman di luar keranjang ini).
+    // jumlahnya); dipakai principal lain = ditolak (server juga menolak VA milik rekaman di luar keranjang ini,
+    // kecuali VA tetap URC: shared._PRINCIPAL_VA_TETAP).
     const bersihVa = (x: string) => x.replace(/[ .-]/g, "");
     const vaRekaman = (r: RekamanKeranjang) => va[r.record_id] ?? r.nomor_va ?? "";
     const galatVa: Record<string, string | undefined> = {};

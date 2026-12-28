@@ -9,7 +9,7 @@ Main Functions: main; assert (1) render 1/3/15 penerima (nama PT sangat panjang,
   (6) pencocok rekening: master berformat "PT." (Des 2026) cocok persis tanpa tanda baca, GT/MT tetap beda, baris master yang
   hanya beda tanda baca = ambigu (bukan "matched" tanpa data); (7) VA per transaksi (Forisa MT, KETERANGAN "VA PER TRANSAKSI"):
   TRF ditolak, No. VA wajib/angka/tidak kembar/tidak bentrok, potongan ditolak, SPPD satu blok per VA tanpa nomor master,
-  No. VA tersimpan, buat ulang memuat VA yang sama; (8) /payments/finance/data nilai_transfer (dasar kelebihan bayar di Accurate) =
+  No. VA tersimpan, buat ulang memuat VA yang sama; URC (VA tetap): VA yang sama boleh diajukan berkali-kali; (8) /payments/finance/data nilai_transfer (dasar kelebihan bayar di Accurate) =
   jumlah "Rp …" yang benar-benar tercetak di suratnya, per principal dan per No. VA, termasuk ujung ,50; Non Panin tanpa kunci itu.
 Side Effects: file sementara di direktori temp saja.
 Geometri cetak (posisi titik dua/nilai di Word) diperiksa manual lewat Word 16 + PDF; uji ini mengunci XML yang menghasilkannya.
@@ -428,6 +428,41 @@ def check_va_per_transaksi():
         raise AssertionError(f"No. VA {buruk!r} lolos")
 
 
+def check_va_tetap_urc():
+    """Owner 28 Des 2026: URC hanya punya satu No. VA untuk semua tagihannya, jadi VA yang sama boleh diajukan berkali-kali.
+    Principal lain (Forisa MT) tetap satu VA satu pembayaran."""
+    payments.get_current_user = lambda request: "betterauth|admin|adm@x.test"
+    payments.user_has_permission = lambda user, module, action: True
+    payments.validate_csrf_request = lambda request, token: True
+    client = TestClient(_app(payments.router))
+    urc, fmt, va, va_fmt = "PT Urc Indonesia", "PT. FORISA NUSAPERSADA (MT)", "7000000000000001", "8001000000000001"
+    write_db({"lpb": {"C1": lpb("C1", "PT. URC INDONESIA"), "C2": lpb("C2", urc), "C3": lpb("C3", urc), "C4": lpb("C4", urc),
+                      "C5": lpb("C5", urc), "U1": lpb("U1"), "F1": lpb("F1", fmt), "F2": lpb("F2", fmt)}})
+
+    def ajukan(ids, principle, nomor, potongan=0):
+        d = client.post("/payments/cart/create", json={"method": "NON_PANIN", "record_ids": ids, "target_payment_date": "2026-12-28"}).json()["draft_id"]
+        return client.post("/payments/cart/submit", json={"draft_id": d, "nomor_va": {k: nomor for k in ids},
+                           "items": [{"group_key": f"{principle}||LPB", "jenis_pembayaran": "VA", "potongan": potongan}]})
+    # Pengajuan pertama, lalu berkali-kali dengan VA yang sama (penulisan nama principal di rekaman lama boleh berbeda).
+    for ids, nama, potongan in ((["C1"], "PT. URC INDONESIA", 0), (["C2", "C3"], urc, 500), (["C4"], urc, 0)):
+        r = ajukan(ids, nama, va, potongan)
+        assert r.status_code == 200, (ids, r.text[:300])
+    db = shared.load_payments_db()
+    assert [db["lpb"][k]["nomor_va"] for k in ("C1", "C2", "C3", "C4")] == [va] * 4
+    assert len({db["lpb"][k]["submission_id"] for k in ("C1", "C2", "C4")}) == 3
+    # Invoice yang sama tetap tidak bisa diajukan dua kali: pagarnya per rekaman, bukan per VA.
+    r = client.post("/payments/cart/create", json={"method": "NON_PANIN", "record_ids": ["C2"], "target_payment_date": "2026-12-28"})
+    assert r.status_code >= 400, r.text[:200]
+    # VA URC tidak boleh dipakai principal lain, dan URC tidak boleh memakai VA principal lain.
+    r = ajukan(["U1"], "PT UJI", va)
+    assert r.status_code == 409 and "satu VA dibayar satu kali" in r.json()["error"], r.text[:200]
+    assert ajukan(["F1"], fmt, va_fmt).status_code == 200
+    r = ajukan(["C5"], urc, va_fmt)
+    assert r.status_code == 409 and "sudah dipakai rekaman F1" in r.json()["error"], r.text[:200]
+    r = ajukan(["F2"], fmt, va_fmt)
+    assert r.status_code == 409 and "sudah dipakai rekaman F1" in r.json()["error"], r.text[:200]
+
+
 def check_nilai_transfer_finance():
     """Bank mentransfer nominal yang dicetak (rupiah bulat); Finance harus memakai angka yang sama, bukan nilai bayar berpecahan. Nilai rekaan."""
     for mod in (payments, finance):
@@ -496,6 +531,7 @@ def main():
     check_preview_endpoint()
     check_submit_and_regenerate()
     check_va_per_transaksi()
+    check_va_tetap_urc()
     check_nilai_transfer_finance()
     print("OK test_sppd_docx_print")
 
