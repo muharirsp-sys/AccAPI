@@ -38,7 +38,7 @@ function Memulai({ jaga, onTutup, onJadi }: Omit<Bentuk, "onJadi"> & { onJadi: (
     const [load, ulang] = useAlur<Akun & { rows: AlurMulai[] }>({ bagian: "mulai" }), rows = load.data?.rows, [id] = useState(uuid), [f, setF] = useState({ alurId: "", judul: "", uraian: "", rujukan: "" }), ubah = (x: Partial<typeof f>) => setF((l) => ({ ...l, ...x })), alur = rows?.find((r) => r.id === f.alurId);
     return (
         <DialogIsian jaga={jaga} terisi={Object.values(f).some(Boolean)} open onClose={onTutup} title="Mulai pekerjaan" confirmLabel="Mulai" cancelLabel="Kembali" confirmDisabled={!alur ? "Pilih alurnya" : f.judul.trim().length < 5 ? "Tulis judulnya, paling sedikit lima huruf" : undefined}
-            onConfirm={async () => { const h = await tindak("mulai", { id, ...f }) as { id: string; nomor: string }; onJadi(`${h.nomor} dimulai.`, h.id); }}>
+            onConfirm={async () => { const h = await tindak("mulai", { id, ...f }) as { id: string; nomor: string }; jaga.isian(false); onJadi(`${h.nomor} dimulai.`, h.id); }}>
             <Tunggu load={load} ulang={ulang} label="Alur yang bisa dimulai" />
             {rows && !rows.length && <EmptyState title="Belum ada alur yang bisa Anda mulai" message="Alur tampil di sini sesudah disahkan, berlaku hari ini, dan terbuka untuk jabatan, bagian, atau grup Anda." />}
             {rows && rows.length > 0 && <div className="grid gap-3">

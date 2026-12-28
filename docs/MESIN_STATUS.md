@@ -153,6 +153,16 @@ Keadaan satu periode (`statusPeriode`) dan keadaan insentif yang tampil (`status
 
 Lulus, perlu diulang, dan lewat batas waktu tidak disimpan: dihitung saat dibaca dari `lib/pelatihan/aturan.ts` (`keadaanBelajar`) memakai jawaban yang tersimpan di `hr.belajar`.
 
+### Alur Kerja
+
+| Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
+|---|---|---|---|---|
+| Versi alur | `alur.status` | draf → ajukan → sah → henti; ajukan → draf (ditarik atau dikembalikan); draf → batal | satu | `lib/alur/aturan.ts` `langkahVersi` (aturannya sama dengan `langkahAturan`), dijalankan `lib/alur/db.ts` + CHECK (0092). Diajukan dan disahkan hanya sesudah percobaannya lolos; pengesahnya bukan penyusunnya. Satu rancangan terbuka per alur (`uq_alur_rancangan`). |
+| Pekerjaan | `alur_kerja.status` | jalan → selesai / henti | satu | `lib/alur/kerja.ts` + CHECK (0092). Selesai sendiri saat tidak ada lagi langkah terbuka; dihentikan wajib beralasan. |
+| Langkah pekerjaan | `alur_tugas.status` | tunggu → buka → selesai; tunggu / buka → lewat | satu | `lib/alur/aturan.ts` `maju`. Dikerjakan ulang menjadi baris baru dengan `putaran` berikutnya; yang sudah selesai tidak berubah. |
+
+Belum mulai, berlaku, dan lewat batas waktu tidak disimpan: dihitung saat dibaca.
+
 ### Pusat Aturan
 
 | Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
