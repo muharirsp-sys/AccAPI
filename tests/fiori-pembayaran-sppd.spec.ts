@@ -434,3 +434,24 @@ test("Keranjang VA per transaksi (Forisa MT): wajib VA, No. VA per invoice (waji
         nomor_va: { "LPB/2612/FRMT0001": "8001000000000001", "LPB/2612/FRMT0002": "8001000000000002" },
     });
 });
+
+test("Keranjang VA Non Panin (URC): baris transfer menulis nilai sesudah potongan, per No. VA; potongan salah = tanda kosong", async ({ page }) => {
+    const URC = "PT CONTOH VA TETAP";
+    const inv = (n: number, nilai: number) => ({ record_id: `LPB-V${n}`, no_lpb: `LPB-V${n}`, invoice_no: `INV-V${n}`, nilai_invoice: nilai, nomor_va: "7000000000000001" });
+    await mock(page, (p, r) => (p === "/payments/cart-info" ? json(r, { ok: true, method: "NON_PANIN", method_label: "Non Panin", target_payment_date: "2099-01-05", items: [
+        { no: 1, group_key: `${URC}||LPB`, principle: URC, tipe_pengajuan: "LPB", total: 10_000_000, invoice_concat: "INV-V1, INV-V2, INV-V3", potongan: 0, nilai_pembayaran: 10_000_000, jenis_pembayaran: "VA", keterangan: "", gap_nilai: 0,
+            rekaman: [inv(1, 4_000_000), inv(2, 1_000_000), inv(3, 5_000_000)] },
+    ] }) : "lewat"));
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto("/payments/cart/7f3c91ab", NAV);
+    const main = page.locator("main");
+    const potongan = main.getByLabel(`Potongan klaim ${URC}`);
+    await expect(main.getByText(/^1 transfer: VA 7000000000000001 · 3 invoice · Rp\s10\.000\.000$/)).toBeVisible(NAV);
+    await potongan.fill("7500000");
+    await expect(main.getByText(/^1 transfer: VA 7000000000000001 · 3 invoice · Rp\s2\.500\.000$/)).toBeVisible();
+    await page.screenshot({ path: "test-results/sppd-transfer-sesudah-potongan.png", fullPage: true });
+    await main.getByLabel("No. VA INV-V3").fill("7000000000000002");
+    await expect(main.getByText(/^2 transfer: VA 7000000000000001 · 2 invoice · Rp\s1\.250\.000; VA 7000000000000002 · 1 invoice · Rp\s1\.250\.000$/)).toBeVisible();
+    await potongan.fill("abc");
+    await expect(main.getByText(/^2 transfer: VA 7000000000000001 · 2 invoice · -; VA 7000000000000002 · 1 invoice · -$/)).toBeVisible();
+});

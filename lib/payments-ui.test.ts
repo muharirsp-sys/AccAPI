@@ -6,7 +6,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ISIAN, alasanHubungkanCbd, cbdBerjalan, angka, angkaJawaban, besokWita, bisaDiajukan, dalamRentang, galatTemplat, izinPembayaran, keYmd, kurangLengkap, namaAkun, nilaiAwal, pratinjauNomor, statusRekaman, tanggalTampil, type Rekaman } from "@/lib/payments-ui";
+import { ISIAN, alasanHubungkanCbd, cbdBerjalan, angka, angkaJawaban, besokWita, bisaDiajukan, dalamRentang, galatTemplat, izinPembayaran, keYmd, kurangLengkap, namaAkun, nilaiAwal, pratinjauNomor, statusRekaman, tanggalTampil, transferPerVa, type Rekaman } from "@/lib/payments-ui";
 
 const LENGKAP: Rekaman = { record_id: "LPB-1", tipe_pengajuan: "LPB", no_lpb: "LPB-1", tgl_setor: "2026-10-07", principle: "PRINCIPLE A", tgl_invoice: "2026-10-06", jt_invoice: "2026-11-05", invoice_no: "INV-1", nilai_invoice: "12.500.000", locked_reason: "" };
 
@@ -174,4 +174,20 @@ test("owner 16 Des 2026: LPB bertanda CBD tidak bisa diajukan sampai dihubungkan
     for (const x of [{ status_pembayaran: "Ajukan Ulang" }, { accurate_post_status: "posted" }, { submission_id: "" }, { tipe_pengajuan: "LPB" }]) assert.equal(cbdBerjalan({ ...cbd, ...x }), false, JSON.stringify(x));
     assert.deepEqual([["finance.update"], ["payments.update"]].map(alasanHubungkanCbd), [undefined, undefined]);
     assert.match(alasanHubungkanCbd(["payments.view", "finance.view"]) ?? "", /belum punya izin/);
+});
+
+test("transfer per No. VA: nilai sesudah potongan, dibagi menurut nilai invoice seperti cart/submit", () => {
+    const inv = (...x: Array<[string, number]>) => x.map(([va, nilai]) => ({ va, nilai }));
+    const semua = inv(["70000001", 4_000_000], ["70000001", 1_000_000], ["70000001", 5_000_000]);
+    assert.deepEqual(transferPerVa(semua, 10_000_000, 2_500_000), [{ va: "70000001", invoice: 3, jumlah: 2_500_000 }]);
+    // Tanpa potongan = jumlah invoicenya, termasuk pecahan sen.
+    assert.deepEqual(transferPerVa(inv(["70000001", 1_000_000.4], ["70000001", 2_500_000.2]), 3_500_000.6, 3_500_000.6), [{ va: "70000001", invoice: 2, jumlah: 3_500_000.6 }]);
+    // Dua VA: potongan ikut terbagi, jumlahnya tetap sama dengan nilai bayar. Invoice tanpa VA tidak dihitung.
+    assert.deepEqual(transferPerVa(inv(["70000001", 4_000_000], ["70000002", 6_000_000]), 10_000_000, 2_500_000),
+        [{ va: "70000001", invoice: 1, jumlah: 1_000_000 }, { va: "70000002", invoice: 1, jumlah: 1_500_000 }]);
+    assert.deepEqual(transferPerVa(inv(["70000001", 4_000_000], ["", 6_000_000]), 10_000_000, 10_000_000), [{ va: "70000001", invoice: 1, jumlah: 4_000_000 }]);
+    // Potongan penuh = Rp 0; potongan belum sah = NaN, bukan angka karangan.
+    assert.equal(transferPerVa(semua, 10_000_000, 0)[0].jumlah, 0);
+    assert.ok(Number.isNaN(transferPerVa(semua, 10_000_000, NaN)[0].jumlah));
+    assert.deepEqual(transferPerVa([], 0, 0), []);
 });
