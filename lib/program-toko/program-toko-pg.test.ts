@@ -118,8 +118,8 @@ test("PG program: Sales mengirim bukti toko rutenya sesudah check-in; satu bukti
 });
 
 test("PG program: pengirim tidak memeriksa sendiri; kantor menyusulkan bulan lalu; yang sudah diterima masih bisa dibatalkan", { skip }, async () => {
-    const id = await buat({ tiapBulan: true, dari: hari(-60), sampai: hari(20) }), lalu = hari(-28).slice(0, 7), b = await bukti(id, 1, { masa: lalu });
-    if (lalu !== HARI.slice(0, 7)) assert.equal((await post("sa", { bukti: b, kunjungan: KUNJUNGAN })).kode, 200, "masa dari ponsel diabaikan, selalu bulan berjalan");
+    const id = await buat({ tiapBulan: true, dari: hari(-60), sampai: hari(20) }), lalu = new Date(Date.parse(`${HARI.slice(0, 7)}-01`) - 864e5).toISOString().slice(0, 7), b = await bukti(id, 1, { masa: lalu });
+    assert.equal((await post("sa", { bukti: b, kunjungan: KUNJUNGAN })).kode, 200, "masa dari ponsel diabaikan, selalu bulan berjalan");
     assert.equal((await q("SELECT masa FROM program_toko_bukti"))[0].masa, HARI.slice(0, 7));
     const s = await bukti(id, 2, { masa: lalu }); assert.equal((await post("cek", { bukti: s, kode: "C-2" })).kode, 403); assert.equal((await post("ap", { bukti: s, kode: "C-3" })).kode, 409, "bukan peserta"); assert.equal((await post("ap", { bukti: s, kode: "C-2" })).kode, 200);
     assert.equal((await post("ap", { putusan: s.id, terima: true })).kode, 403, "buktinya sendiri"); assert.equal((await post("sa", { putusan: s.id, terima: true })).kode, 403);
