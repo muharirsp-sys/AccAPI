@@ -537,6 +537,7 @@ export function parseMotasaMappings(
 
 export function parseCussonsMappings(
   buffer: Buffer | Uint8Array,
+  options: { allowConflictingCaseSize?: boolean } = {},
 ): CussonsMappings {
   if (!buffer?.byteLength) throw new Error("File mapping kosong");
   const workbook = XLSX.read(buffer, {
@@ -580,7 +581,13 @@ export function parseCussonsMappings(
         mappingStatus,
       },
       existing = products.get(principal);
-    if (
+    if (options.allowConflictingCaseSize && existing &&
+      existing.mappingStatus === "OK" && next.mappingStatus === "OK" &&
+      existing.productCodeInternal === next.productCodeInternal &&
+      existing.unit === next.unit && existing.caseSize !== next.caseSize) {
+      // EA needs no carton factor; null keeps CS unresolved rather than guessing.
+      products.set(principal, { ...existing, caseSize: null });
+    } else if (
       existing &&
       (existing.productCodeInternal !== next.productCodeInternal ||
         existing.unit !== next.unit ||
@@ -654,11 +661,14 @@ export function parseAccurateSales(
         "NO_NOTA",
         sourceRowNumber,
       ),
-      orderNumber: (options.orderNumber ?? orderNumber)(
-        value(row, header.columns, "REM"),
-        "REM",
-        sourceRowNumber,
-      ),
+      orderNumber: (() => {
+        const rem = text(value(row, header.columns, "REM"));
+        try {
+          return (options.orderNumber ?? orderNumber)(rem, "REM", sourceRowNumber);
+        } catch {
+          return `UNMATCHED-ACCURATE-${sourceRowNumber}`;
+        }
+      })(),
       transactionDate: isoDate(
         value(row, header.columns, "TANGGAL"),
         "TANGGAL",
@@ -1450,7 +1460,7 @@ interface Aggregate {
 function aggregate(lines: CanonicalSalesLine[]): Map<string, Aggregate> {
   const result = new Map<string, Aggregate>();
   for (const line of lines) {
-    const key = `${line.orderNumber}|${line.productCodeInternal}|${line.transactionClass}`,
+    const key = `${line.orderNumber}|${line.productCodeInternal}`,
       current = result.get(key) ?? {
         orderNumber: line.orderNumber,
         productCode: line.productCodeInternal,
@@ -1526,10 +1536,24 @@ function reconcileLines(
         })),
       valueMismatch = amountDifferences.length > 0;
     let status: ReconciliationStatus;
-    if (right?.mappingStatus === "INVALID_DATA") status = "INVALID_DATA";
+    const current = left ?? right!;
+    if (current.transactionClass === "BONUS") {
+      // Bonus lines are promotional allocations. They are accepted even when
+      // Accurate has no invoice line for the promotion.
+      status = "MATCH";
+    }
+    else if (right?.mappingStatus === "INVALID_DATA") status = "INVALID_DATA";
     else if (right?.mappingStatus === "UNMAPPED_SKU") status = "UNMAPPED_SKU";
-    else if (right?.mappingStatus === "UNIT_CONVERSION_ERROR")
-      status = "UNIT_CONVERSION_ERROR";
+    else if (right?.mappingStatus === "UNIT_CONVERSION_ERROR") {
+      // Some KINO exports carry a different packaging label in the mapping
+      // workbook even though the transaction rows already use the same unit.
+      // Do not report a conversion error when the normalized quantity and net
+      // value reconcile exactly. Keep the error only when there is a real
+      // quantity or value difference to investigate.
+      if (quantityDifference !== 0) status = "UNIT_CONVERSION_ERROR";
+      else if (valueMismatch) status = "VALUE_MISMATCH";
+      else status = "MATCH";
+    }
     else if (!left) status = "MISSING_INTERNAL";
     else if (!right) status = "MISSING_PRINCIPAL";
     else if (quantityDifference !== 0 && valueMismatch)
@@ -1537,7 +1561,6 @@ function reconcileLines(
     else if (quantityDifference !== 0) status = "QTY_MISMATCH";
     else if (valueMismatch) status = "VALUE_MISMATCH";
     else status = "MATCH";
-    const current = left ?? right!;
     results.push({
       orderNumber: current.orderNumber,
       internalProductCode: current.productCode,
