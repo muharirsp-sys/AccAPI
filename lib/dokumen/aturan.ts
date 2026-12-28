@@ -50,7 +50,7 @@ export function tolakBagikan(d: { status: StatusDokumen; rahasia: boolean; berka
 }
 export const KEADAAN_TAUTAN = { aktif: "Bisa dibuka", lewat: "Sudah lewat waktunya", cabut: "Dicabut", kunci: "Terkunci, kode salah berkali-kali", tutup: "Tertutup, dokumennya tidak berlaku lagi" } as const;
 export type KeadaanTautan = keyof typeof KEADAAN_TAUTAN;
-/** Dihitung saat dibuka, jadi dokumen yang diganti, diakhiri, atau dirahasiakan langsung menutup tautannya. */
+/** Dihitung saat dibuka, jadi dokumen yang diganti, diakhiri, atau dirahasiakan langsung menutup tautannya. Yang dirahasiakan juga dicabut (./db samakanRahasia). */
 export const keadaanTautan = (t: { sampai: Date; cabutPada: Date | null; salah: number }, d: { status: StatusDokumen; rahasia: boolean }, kini: Date): KeadaanTautan =>
     t.cabutPada ? "cabut" : t.sampai <= kini ? "lewat" : d.status !== "berlaku" || d.rahasia ? "tutup" : t.salah >= BATAS_TAUTAN.salah ? "kunci" : "aktif";
 export const PERNYATAAN = "Saya sudah membaca dan menyetujui isi dokumen ini.";

@@ -1,16 +1,18 @@
 /*
  * Tujuan: Membaca tanda tangan elektronik bersertifikat di dalam PDF (owner Q801): siapa, penerbit sertifikatnya, dan apakah isinya masih sama seperti saat ditandatangani. Tanda tangannya dibuat di layanan penyelenggara, di sini hanya diperiksa.
- *   Yang TIDAK diperiksa: apakah penerbitnya terdaftar di Komdigi dan apakah sertifikatnya pernah dicabut. Layar menyebutkannya.
+ *   Nama dan penerbitnya dibaca dari sertifikat itu sendiri, jadi siapa pun bisa menuliskannya. Yang TIDAK diperiksa: apakah sertifikatnya benar keluaran penerbit itu, terdaftar di Komdigi, atau pernah dicabut. Layar menyebutkannya.
  * Caller: ./berkas (saat disimpan). Uji: ./sertifikat.test.ts. Dependensi: node:crypto. Main Functions: bacaTanda. Side Effects: tidak ada. Berkas yang tidak terbaca menghasilkan null, tidak pernah menggagalkan penyimpanan.
  */
 import { X509Certificate, constants, createHash, verify } from "node:crypto";
 
-export type SatuTanda = { nama: string; penerbit: string; /** Masa sertifikatnya, yyyy-mm-dd. */ dari: string; sampai: string; /** Waktu menurut penanda tangan, ISO; null = tidak ditulis. */ pada: string | null; /** Isi yang ditandatangani masih sama dan tanda tangannya cocok dengan sertifikatnya. */ utuh: boolean };
-export type TandaPdf = { rows: SatuTanda[]; /** Ada isi yang ditambahkan sesudah tanda tangan terakhir. */ tambahan: boolean };
+export type SatuTanda = { nama: string; penerbit: string; /** Masa sertifikatnya, yyyy-mm-dd. */ dari: string; sampai: string; /** Waktu menurut penanda tangan, ISO; null = tidak ditulis. */ pada: string | null; /** Isi yang ditandatangani masih sama dan tanda tangannya cocok dengan sertifikatnya. */ utuh: boolean; /** Mencakup sampai akhir berkas. false = ada bagian yang ditambahkan sesudahnya, misalnya tanda tangan berikutnya. */ akhir: boolean };
+export type TandaPdf = { rows: SatuTanda[] };
 
 type Simpul = { tag: number; isi: Buffer; /** Termasuk kepala. */ penuh: Buffer };
 /** Satu simpul DER di posisi `i`. */
 function simpul(b: Buffer, i: number): Simpul {
+    // Tanpa ini, satu bita sisa di ujung isinya membuat panjangnya bukan angka dan `anak` berputar sampai memorinya habis.
+    if (i + 2 > b.length) throw new Error("DER");
     let n = b[i + 1], k = i + 2;
     if (n & 0x80) { const p = n & 0x7f; if (p === 0 || p > 4) throw new Error("DER"); n = b.readUIntBE(k, p); k += p; }
     if (k + n > b.length) throw new Error("DER");
@@ -30,7 +32,7 @@ function waktuPdf(t: string): string | null {
     return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
-function satu(isi: Buffer, der: Buffer, menurutPdf: string | null): SatuTanda | null {
+function satu(isi: Buffer, der: Buffer, menurutPdf: string | null): Omit<SatuTanda, "akhir"> | null {
     const [jenis, luar] = anak(simpul(der, 0).isi);
     if (!luar || oid(jenis) !== OID.data) return null;
     const data = anak(simpul(luar.isi, 0).isi), sert = data.find((s) => s.tag === 0xa0), penanda = data.at(-1);
@@ -48,7 +50,6 @@ function satu(isi: Buffer, der: Buffer, menurutPdf: string | null): SatuTanda | 
 export function bacaTanda(b: Buffer): TandaPdf | null {
     if (b.subarray(0, 5).toString("latin1") !== "%PDF-") return null;
     const t = b.toString("latin1"), rows: SatuTanda[] = [];
-    let ujung = 0;
     for (const m of [...t.matchAll(/\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/g)].slice(0, 20)) {
         const [a, n, c, d] = m.slice(1).map(Number);
         // Harus dari awal berkas, dan celahnya persis satu isian heksadesimal: selain itu ada bagian yang tidak ikut ditandatangani.
@@ -56,8 +57,8 @@ export function bacaTanda(b: Buffer): TandaPdf | null {
         try {
             const awal = t.lastIndexOf(" obj", m.index), akhir = t.indexOf("endobj", m.index), kepala = t.slice(Math.max(awal, 0), Math.min(n, m.index)) + t.slice(m.index, Math.max(n, m.index)) + t.slice(c, Math.max(akhir, c)).slice(0, 4000);
             const s = satu(Buffer.concat([b.subarray(0, n), b.subarray(c, c + d)]), Buffer.from(t.slice(n + 1, c - 1).replace(/\s+/g, ""), "hex"), waktuPdf(/\/M\s*\(D:([^)]{1,40})\)/.exec(kepala)?.[1] ?? ""));
-            if (s) { rows.push(s); ujung = Math.max(ujung, c + d); }
+            if (s) rows.push({ ...s, akhir: b.length - c - d <= 2 });
         } catch { /* tanda tangan yang bentuknya lain dilewati */ }
     }
-    return rows.length ? { rows, tambahan: b.length - ujung > 2 } : null;
+    return rows.length ? { rows } : null;
 }

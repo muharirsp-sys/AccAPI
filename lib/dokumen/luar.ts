@@ -5,7 +5,7 @@
  * Main Functions: bagikanDokumen, cabutTautan, setujuiAkun, isiLuar, bukaTautan, halamanTautan, berkasTautan, setujuTautan. Side Effects: tulis dokumen_tautan, dokumen_tautan_halaman, dokumen_tautan_catat, dokumen_setuju, umum_jejak.
  */
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { dokumen, dokumenBerkas, dokumenSetuju, dokumenTautan, dokumenTautanCatat, dokumenTautanHalaman } from "@/db/schema";
 import { samaRahasia } from "@/lib/api-security";
 import { db } from "@/lib/db";
@@ -134,6 +134,9 @@ export const bukaTautan = (v: Isian, s: Asal) => lewatKode(v, s, async (tx, t, d
     return { judul: d.judul, nomor: d.nomorAsli || d.nomor, tanggal: d.tanggal, penerima: t.penerima, sampai: t.sampai.toISOString(), halaman: t.halaman, unduh: t.unduh ? f : null, minta: t.minta, setuju: y ? { ...y, pada: y.pada.toISOString() } : null };
 });
 export const halamanTautan = (v: Isian, s: Asal) => lewatKode(v, s, async (tx, t) => {
+    // Halamannya bisa diminta langsung tanpa membuka dulu, jadi tiap jam dan tiap perangkat tetap tercatat (Q743).
+    const c = dokumenTautanCatat, [sudah] = await tx.select({ id: c.id }).from(c).where(and(eq(c.tautanId, t.id), eq(c.jenis, "buka"), eq(c.alamat, s.alamat), eq(c.perangkat, s.perangkat), gt(c.pada, new Date(Date.now() - 3_600_000)))).limit(1);
+    if (!sudah) await catat(tx, t.id, "buka", s);
     const [h] = await tx.select({ isi: dokumenTautanHalaman.isi }).from(dokumenTautanHalaman).where(and(eq(dokumenTautanHalaman.tautanId, t.id), eq(dokumenTautanHalaman.urut, Number.isInteger(v.n) ? v.n as number : 0))).orderBy(asc(dokumenTautanHalaman.urut));
     return h ? { berkas: { nama: "", tipe: "image/jpeg", isi: h.isi } } : tolak(404, "Halamannya tidak ditemukan.");
 });

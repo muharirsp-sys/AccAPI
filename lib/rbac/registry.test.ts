@@ -34,7 +34,7 @@ for (const action of ["resolve_unknown", "override_duplicate", "repost_payment"]
 // AM-057: centang modul di UI grup TIDAK menyalakan kunci kapabilitas Finance (harus satu per satu);
 // mematikan modul mencabut semuanya, termasuk kapabilitas.
 // Kunci ditulis literal (re-review b955f836 #1): iterasi CAPABILITY_KEYS sendiri lulus walau satu kunci dibuang.
-assert.equal(CAPABILITY_KEYS.size, 28); // + order.robot_dome (3 Des 2026), + form_kontrol.lokasi_bebas (12 Des 2026), + kasir.tutup_accounting (23 Des 2026), + claim_workflow.tax_review (24 Des 2026), + karyawan.pribadi dan karyawan.aduan (27 Des 2026), + enam kunci gaji (27 Des 2026), + tiga kunci urusan umum, + pemasok.sahkan, dokumen.sahkan, dokumen.rahasia, rapat.semua, aturan.sahkan, dan alur.sahkan (28 Des 2026)
+assert.equal(CAPABILITY_KEYS.size, 29); // + order.robot_dome (3 Des 2026), + form_kontrol.lokasi_bebas (12 Des 2026), + kasir.tutup_accounting (23 Des 2026), + claim_workflow.tax_review (24 Des 2026), + karyawan.pribadi dan karyawan.aduan (27 Des 2026), + enam kunci gaji (27 Des 2026), + tiga kunci urusan umum, + pemasok.sahkan, dokumen.sahkan, dokumen.rahasia, rapat.semua, aturan.sahkan, dan alur.sahkan (28 Des 2026), + dokumen.bagikan (28 Des 2026)
 const moduleOn = toggleModuleKeys(new Set(), "finance");
 assert.ok(moduleOn.has("finance.view") && moduleOn.has("finance.post_accurate"), "centang modul menyalakan kunci biasa");
 for (const k of ["finance.resolve_unknown", "finance.override_duplicate", "finance.repost_payment"]) {

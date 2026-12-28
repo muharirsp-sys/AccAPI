@@ -3,8 +3,8 @@
  * Caller: app/api/dokumen, ./luar. Uji: ../pemasok/pemasok-pg.test.ts. Dependensi: ./aturan, ./berkas, lib/umum/dasar (kunci, catat), lib/hr/dasar. Main Functions: akunDokumen, simpanDokumen, langkahDokumen, aturDokumen, pinjamDokumen, terimaLagi.
  * Side Effects: tulis dokumen, dokumen_berkas, umum_jejak (ref_id = rangkai).
  */
-import { and, eq, ne, notInArray, sql } from "drizzle-orm";
-import { dokumen, pemasok, umumAset } from "@/db/schema";
+import { and, eq, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
+import { dokumen, dokumenTautan, dokumenTautanHalaman, pemasok, umumAset } from "@/db/schema";
 import { id as idSah, tanggal, teks } from "@/lib/gudang/aturan";
 import type { Tx } from "@/lib/gudang/cermin";
 import { ASING, BERUBAH, SUDAH_ADA, TIADA, baris, isiSama, jalankan, karyawanAkun, tolak, type Isian, type Tolak } from "@/lib/hr/dasar";
@@ -39,6 +39,11 @@ async function bolehDibuka(tx: Tx, rangkai: string, rahasia: boolean, a: AktorDo
 /** Kerahasiaannya satu untuk semua versi, supaya versi lama tidak membuka isi yang sudah dirahasiakan. Versi yang belum disahkan hanya menutup dirinya sendiri, jadi catatan yang batal tidak menyembunyikan dokumen yang berlaku. */
 async function samakanRahasia(tx: Tx, rangkai: string, rahasia: boolean, a: AktorDokumen, pada: Date): Promise<string> {
     const n = (await tx.update(dokumen).set({ rahasia, diubahNama: a.nama, diubahPada: pada }).where(rahasiaLain(rangkai, rahasia)).returning({ id: dokumen.id })).length;
+    if (rahasia) {
+        // Dicabut, bukan sekadar tertutup: tautan yang sudah di tangan orang luar tidak boleh hidup lagi saat kerahasiaannya dibuka.
+        const cabut = await tx.update(dokumenTautan).set({ cabutNama: a.nama, cabutPada: pada, cabutKet: "Dokumennya dijadikan rahasia" }).where(and(isNull(dokumenTautan.cabutPada), sql`${dokumenTautan.dokumenId} IN (SELECT id FROM dokumen WHERE rangkai = ${rangkai}::uuid)`)).returning({ id: dokumenTautan.id });
+        if (cabut.length) await tx.delete(dokumenTautanHalaman).where(inArray(dokumenTautanHalaman.tautanId, cabut.map((t) => t.id)));
+    }
     return !n ? "" : rahasia ? " Semua versinya dijadikan rahasia." : " Semua versinya tidak lagi rahasia.";
 }
 
