@@ -8,8 +8,8 @@ import * as Sentry from "@sentry/nextjs";
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
     await import("./sentry.server.config");
-    // Ringkasan WA 16.30 WITA (owner 12 Des 2026). Tanpa WA_URL atau saat next build = tidak dimuat sama sekali.
-    if (process.env.WA_URL && process.env.NEXT_PHASE !== "phase-production-build") {
+    // Ringkasan WA 16.30 WITA (owner 12 Des 2026). Tanpa WA_URL tidak ada yang dikirim; di produksi tetap dimuat supaya layar Pekerjaan Otomatis menyebutnya dimatikan.
+    if ((process.env.WA_URL || (process.env.NODE_ENV === "production" && process.env.DATABASE_URL?.startsWith("postgres"))) && process.env.NEXT_PHASE !== "phase-production-build") {
       const { mulaiJadwalRingkasanWa } = await import("./lib/ringkasan-wa-db");
       mulaiJadwalRingkasanWa();
     }

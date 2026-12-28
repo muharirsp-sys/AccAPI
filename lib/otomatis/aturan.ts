@@ -33,7 +33,7 @@ export const KERJA = {
     enigma: { nama: "Laporan harian Enesis", guna: "Mengunggah laporan Enesis ke portalnya.", jadwal: "20.30, diulang 21.30 dan 22.30 bila gagal", risiko: "menengah", jeda: true, waktu: pada(20.5) },
     puratos: { nama: "Laporan harian Puratos", guna: "Mengirim berkas penjualan dan stok Puratos hari sebelumnya.", jadwal: "10.00, diulang 11.00 dan 12.00 bila gagal", risiko: "menengah", jeda: true, waktu: pada(10) },
     unitama: { nama: "Periksa laporan Unitama", guna: "Mengingatkan bila laporan Unitama kemarin belum terkirim.", jadwal: "12.30", risiko: "internal", jeda: true, waktu: pada(12.5) },
-    ringkasan: { nama: "Ringkasan WhatsApp", guna: "Mengirim ringkasan kunjungan ke grup tiap tim.", jadwal: "16.30", risiko: "menengah", jeda: true, waktu: pada(16.5) },
+    ringkasan: { nama: "Ringkasan WhatsApp", guna: "Mengirim ringkasan kunjungan ke grup tiap tim.", jadwal: "16.30, Senin sampai Sabtu", risiko: "menengah", jeda: true, waktu: { ...pada(16.5), minggu: false } },
     omzet: { nama: "Hitung penjualan", guna: "Menghitung ulang penjualan tiap kali ada faktur atau retur yang berubah.", jadwal: "Tiap 5 menit", risiko: "rendah", waktu: seharian(40) },
     super: { nama: "Hitung Item Super", guna: "Menghitung daftar Item Super dan mencatat rencana kunjungan hari sebelumnya.", jadwal: "01.00", risiko: "rendah", waktu: pada(1, 240) },
     kasus: { nama: "Periksa sebab kasus", guna: "Mencari masalah yang harus dikerjakan, membuat kasusnya, dan menutup yang sudah beres.", jadwal: "Tiap 5 menit, 07.00 sampai 21.00", risiko: "internal", tautan: "/kasus", waktu: siang(40) },
@@ -73,16 +73,18 @@ export function harusSejak(w: Waktu, kini: Date): Date {
 }
 export type CatatanHari = { berhasil: number; gagal: number; dijeda: number };
 export type KeadaanKerja = "jeda" | "gagal" | "telat" | "mati" | "belum" | "sehat";
-export const KEADAAN: Record<KeadaanKerja, string> = { gagal: "Gagal", telat: "Terlambat", jeda: "Dijeda", mati: "Dimatikan di server", belum: "Belum tercatat", sehat: "Berjalan" };
-/** `sejak` = catatan pertama dari pekerjaan mana pun: yang belum pernah tercatat padahal jadwalnya sudah lewat sejak itu juga terlambat. Gagal = yang terakhir berjalan gagal. Terlambat = tidak berjalan padahal seharusnya: pekerjaan yang mati tidak pernah mencatat kegagalan. */
-export function keadaanKerja(k: Kerja, x: { berhasilPada: string | null; gagalPada: string | null; dijedaTerakhir: boolean; jeda: boolean; sejak: string | null }, kini: Date): KeadaanKerja {
+export const KEADAAN: Record<KeadaanKerja, string> = { gagal: "Gagal", telat: "Terlambat", jeda: "Dijeda", mati: "Dimatikan", belum: "Belum tercatat", sehat: "Berjalan" };
+/**
+ * `sejak` = catatan pertama dari pekerjaan mana pun: yang belum pernah tercatat padahal jadwalnya sudah lewat sejak itu juga terlambat. Gagal = yang terakhir berjalan gagal, dan tetap gagal sampai ada yang berhasil. Terlambat = tidak berjalan padahal
+ * seharusnya: pekerjaan yang mati tidak pernah mencatat kegagalan. `dijedaPada` = terakhir dipanggil tetapi dilewati, `mati` = sebabnya sakelarnya sendiri, bukan jeda dari layar; dua-duanya tidak menutupi pekerjaan yang sesudah itu tidak dipanggil lagi.
+ */
+export function keadaanKerja(k: Kerja, x: { berhasilPada: string | null; gagalPada: string | null; dijedaPada: string | null; mati: boolean; jeda: boolean; sejak: string | null }, kini: Date): KeadaanKerja {
     if (x.jeda) return "jeda";
-    const b = Date.parse(x.berhasilPada ?? "") || 0, g = Date.parse(x.gagalPada ?? "") || 0;
-    if (x.dijedaTerakhir) return "mati";
-    const harus = harusSejak(k.waktu, kini).getTime();
-    if (!b && !g) return x.sejak && Date.parse(x.sejak) < harus ? "telat" : "belum";
-    if (Math.max(b, g) < harus) return "telat";
-    return g > b ? "gagal" : "sehat";
+    const [b, g, d] = [x.berhasilPada, x.gagalPada, x.dijedaPada].map((t) => Date.parse(t ?? "") || 0), harus = harusSejak(k.waktu, kini).getTime();
+    const akhir = Math.max(b, g, d), mati = x.mati && d === akhir;
+    if (g > b && !mati) return "gagal";
+    if ((akhir || Date.parse(x.sejak ?? "") || Infinity) < harus) return "telat";
+    return mati ? "mati" : b ? "sehat" : "belum";
 }
 export const PERLU: readonly KeadaanKerja[] = ["gagal", "telat"];
 export const batasJeda = (hariIni: string) => geser(hariIni, JEDA_HARI);

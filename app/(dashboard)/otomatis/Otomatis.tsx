@@ -67,7 +67,7 @@ function Rinci({ r, isi, d, ulang }: { r: BarisKerja; isi: Data; d: Dasar; ulang
                     {r.keadaan === "gagal" && <MessageStrip tone="neg" title="Putaran terakhirnya gagal.">{r.sebab}</MessageStrip>}
                     {r.keadaan === "telat" && <MessageStrip tone="warn" title="Belum berjalan sesuai jadwal.">Terakhir berjalan {terakhir(r)}. Pekerjaan yang berhenti tidak mencatat kegagalan, jadi beri tahu IT.</MessageStrip>}
                     {r.keadaan === "belum" && <MessageStrip tone="info" title="Belum ada catatan.">Pencatatan dimulai sejak putaran berikutnya.</MessageStrip>}
-                    {r.keadaan === "mati" && <MessageStrip tone="info" title="Dimatikan dari setelan server.">Jadwalnya tetap berjalan, tetapi pekerjaannya dilewati.</MessageStrip>}
+                    {r.keadaan === "mati" && <MessageStrip tone="info" title="Pekerjaan ini sedang dimatikan.">Dimatikan dari setelannya sendiri, bukan dijeda dari layar ini, jadi tidak ada yang dikerjakan sampai dinyalakan lagi.</MessageStrip>}
                     <KeyValues items={[["Jadwal (WITA)", k.jadwal], ["Tingkat risiko", `${tingkat}. ${artinya}`], ["Hari ini", hariIni(r)], ["Terakhir berhasil", r.berhasilPada ? `${waktuWita(r.berhasilPada)} WITA` : "Belum pernah"], ["Lama putaran terakhir", r.lamaMs || r.berhasilPada ? lamaTeks(r.lamaMs) : "-"], ["Pemilik", r.pemilik || "Belum ada"], ["Penanggung jawab saat gagal", r.pic || "Belum ada"], ["Bisa dijeda", k.jeda ? "Ya, dengan alasan dan tanggal berjalan lagi" : "Tidak, karena pekerjaan ini menjaga data tetap benar"]]} />
                     {k.tautan && <Link className="fi-link" href={k.tautan}>Buka menunya</Link>}
                 </div>

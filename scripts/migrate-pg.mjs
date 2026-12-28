@@ -6237,6 +6237,8 @@ DO $pt$ BEGIN
           dijeda        integer NOT NULL DEFAULT 0,
           berhasil_pada timestamptz,
           gagal_pada    timestamptz,
+          dijeda_pada   timestamptz,
+          mati          boolean NOT NULL DEFAULT false,
           sebab         text NOT NULL DEFAULT '',
           lama_ms       integer NOT NULL DEFAULT 0,
           PRIMARY KEY (kode, tanggal),

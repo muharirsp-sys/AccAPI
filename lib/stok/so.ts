@@ -9,7 +9,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { ambil, daftar, hariIniWita, keAccurate, type Obj } from "@/lib/accurate-baca";
 import { resolveSyncCredentials } from "@/lib/accurate-session";
-import { terjadwal } from "@/lib/otomatis/catat";
+import { pelangkah, terjadwal } from "@/lib/otomatis/catat";
 import { sebabGalat } from "@/lib/sebab-galat";
 import { fetchAccurate, type AccurateCredentials } from "@/lib/sync";
 import { JEDA_COCOK_MS, MASA_HARI, MODUL_SO } from "./aturan";
@@ -106,15 +106,19 @@ export async function sapuKosong(hariIni = hariIniWita()): Promise<{ mulai: numb
 }
 
 const JEDA_PERIKSA_MS = 10 * 60_000;
-async function putaranStok(): Promise<string[]> {
+const putar = pelangkah("stok");
+async function putaranStok(): Promise<string[] | null> {
+    const { salah, baik, hasil } = putar();
     const { rows: [s] } = await db.execute(sql`SELECT last_sync_timestamp AS t FROM sync_state WHERE module = ${MODUL_SO}`);
-    if (Date.now() - Date.parse(String(s?.t ?? "1970-01-01T00:00:00Z")) < JEDA_COCOK_MS) return [];
+    if (Date.now() - Date.parse(String(s?.t ?? "1970-01-01T00:00:00Z")) < JEDA_COCOK_MS) return hasil();
     await sapuKosong();
     const a = await resolveSyncCredentials();
-    if (!a.creds) { console.error(`[stok] pencocokan SO dilewati: ${a.error}`); return ["masuk Accurate"]; }
+    if (!a.creds) { salah("masuk Accurate", a.error); return hasil(); }
+    baik("masuk Accurate");
     const h = await cocokkanSo(a.creds);
     console.log(`[stok] ${h.so} SO terbuka dicocokkan, ${h.gagal} gagal`);
-    return h.gagal ? [`${h.gagal} Sales Order`] : [];
+    if (h.gagal) salah(`Sales Order (${h.gagal} gagal)`); else baik("Sales Order");
+    return hasil();
 }
 const g = globalThis as { __jadwalStok?: ReturnType<typeof setInterval>; __stokJalan?: boolean };
 /** Tiap 10 menit diperiksa; dicocokkan bila bacaan terakhir lebih dari 3 jam lalu. Di antaranya webhook SALES_ORDER yang menyegarkan. */

@@ -5115,8 +5115,8 @@ export const rapatKeputusan = pgTable("rapat_keputusan", {
 // ---------------------------------------------------------------- pekerjaan otomatis dan usulan perbaikan (0090)
 /** Hasil tiap pekerjaan otomatis per tanggal WITA (Q843, 0090). Ditulis pekerjaannya sendiri lewat lib/otomatis/catat; `sebab` = kegagalan terakhir. */
 export const otomatisHari = pgTable("otomatis_hari", {
-    kode: text("kode").notNull(), tanggal: date("tanggal").notNull(), berhasil: integer("berhasil").notNull().default(0), gagal: integer("gagal").notNull().default(0), dijeda: integer("dijeda").notNull().default(0), berhasilPada: waktu("berhasil_pada"), gagalPada: waktu("gagal_pada"), sebab: text("sebab").notNull().default(""),
-    lamaMs: integer("lama_ms").notNull().default(0),
+    kode: text("kode").notNull(), tanggal: date("tanggal").notNull(), berhasil: integer("berhasil").notNull().default(0), gagal: integer("gagal").notNull().default(0), dijeda: integer("dijeda").notNull().default(0), berhasilPada: waktu("berhasil_pada"), gagalPada: waktu("gagal_pada"), dijedaPada: waktu("dijeda_pada"),
+    mati: boolean("mati").notNull().default(false), sebab: text("sebab").notNull().default(""), lamaMs: integer("lama_ms").notNull().default(0),
 }, (t) => [primaryKey({ columns: [t.kode, t.tanggal] }), check("otomatis_hari_sah", sql`${t.berhasil} >= 0 AND ${t.gagal} >= 0 AND ${t.dijeda} >= 0 AND ${t.lamaMs} >= 0 AND length(${t.sebab}) <= 300`)]);
 /** Pemilik, penanggung jawab, dan jeda satu pekerjaan otomatis (Q837, Q842). */
 export const otomatisAtur = pgTable("otomatis_atur", {

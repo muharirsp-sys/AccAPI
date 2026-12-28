@@ -13,7 +13,7 @@ import { appSetting, barangGantiNama, barangKemasan, barangSementara, barangSisa
 import { tanggalSah } from "@/lib/kasir/pembaca";
 import { muatDataResmi, wajibPrincipal } from "@/lib/principal/pemakai";
 import { polaLike } from "@/lib/order-cabang";
-import { terjadwal } from "@/lib/otomatis/catat";
+import { pelangkah, terjadwal, type HasilPutaran } from "@/lib/otomatis/catat";
 import { sebabGalat } from "@/lib/sebab-galat";
 import { namaLain } from "./nama-lain";
 import { isiSimpan, pintuAccurate, stokGudang, type Pintu } from "./accurate";
@@ -402,9 +402,9 @@ export async function periksaLagi(id: number, a: Aktor, buka: () => Promise<Pint
 /** Sakelar mati, atau ada rencana yang sedang dijalankan / perlu diperiksa. Dibaca ulang tepat sebelum setiap kiriman otomatis. */
 const otomatisBerhenti = async (x: Pick<Tx, "select"> = db) => !await otomatisNyala(x) || (await x.select({ id: G.id }).from(G).where(inArray(G.status, ["dijalankan", "periksa"])).limit(1)).length > 0;
 /** Sapuan otomatis (Q160B), hanya bila dinyalakan. Berhenti selama ada satu saja yang perlu diperiksa, dan paling banyak lima barang per putaran. */
-export async function putaranGantiNama(buka: () => Promise<Pintu> = pintuAccurate, kini = new Date()): Promise<number> {
-    const jam = (kini.getUTCHours() + 8) % 24;
-    if (jam < 7 || jam > 20 || await otomatisBerhenti()) return 0;
+const diJam = (kini: Date) => { const jam = (kini.getUTCHours() + 8) % 24; return jam >= 7 && jam <= 20; };
+export async function putaranGantiNama(buka: () => Promise<Pintu> = pintuAccurate, kini = new Date(), salah: (sebab: string) => void = () => {}): Promise<number> {
+    if (!diJam(kini) || await otomatisBerhenti()) return 0;
     let n = 0;
     for (const g of await db.select({ id: G.id }).from(G).where(eq(G.status, "menunggu_stok")).orderBy(G.id)) {
         if (n >= 5 || await otomatisBerhenti()) break;
@@ -412,9 +412,21 @@ export async function putaranGantiNama(buka: () => Promise<Pintu> = pintuAccurat
         if (!syaratGanti([], await cekTerbaru(db, g.id), kini).siap) continue;
         const h = await jalankanGanti(g.id, { id: "sistem", nama: "Sistem" }, buka, { otomatis: true, kini });
         if (!("galat" in h)) n++;
-        else if (h.galat.kode === "HASIL_TERLAMBAT") break;
+        // Belum siap, sudah diambil orang lain, atau sakelarnya dimatikan bukan kegagalan.
+        else if (!["BELUM_SIAP", "STATUS_BERUBAH", "OTOMATIS_BERHENTI"].includes(h.galat.kode ?? "")) salah(h.galat.error);
+        if ("galat" in h && h.galat.kode === "HASIL_TERLAMBAT") break;
     }
     return n;
+}
+const putar = pelangkah("pusat-barang");
+/** Untuk layar Pekerjaan Otomatis. Rencana yang hasilnya belum pasti menghentikan sapuan, jadi tetap disebut gagal sampai diperiksa orang. */
+export async function jadwalGantiNama(buka: () => Promise<Pintu> = pintuAccurate, kini = new Date()): Promise<HasilPutaran> {
+    if (!await otomatisNyala()) return "mati";
+    const { salah, baik, hasil } = putar(), sebab: string[] = [];
+    await putaranGantiNama(buka, kini, (t) => sebab.push(t));
+    if (sebab.length) salah("ganti nama barang", sebab.join("; ")); else if (diJam(kini)) baik("ganti nama barang");
+    if ((await db.select({ id: G.id }).from(G).where(eq(G.status, "periksa")).limit(1)).length) salah("hasil yang perlu diperiksa di Pusat Barang"); else baik("hasil yang perlu diperiksa di Pusat Barang");
+    return hasil();
 }
 const w = globalThis as unknown as { __jadwalGantiNama?: ReturnType<typeof setInterval>; __gantiNamaJalan?: boolean };
 export function mulaiJadwalGantiNama() {
@@ -422,7 +434,7 @@ export function mulaiJadwalGantiNama() {
     w.__jadwalGantiNama = setInterval(() => {
         if (w.__gantiNamaJalan) return;
         w.__gantiNamaJalan = true;
-        void terjadwal("barang", async () => { await putaranGantiNama(); }).catch((e) => console.error("[pusat-barang] ganti nama otomatis gagal", sebabGalat(e))).finally(() => { w.__gantiNamaJalan = false; });
+        void terjadwal("barang", () => jadwalGantiNama()).catch((e) => console.error("[pusat-barang] ganti nama otomatis gagal", sebabGalat(e))).finally(() => { w.__gantiNamaJalan = false; });
     }, 30 * 60_000);
     w.__jadwalGantiNama.unref?.();
 }

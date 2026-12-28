@@ -149,24 +149,27 @@ export async function klaimHari(tanggal: string): Promise<boolean> {
     return (r.rows?.length ?? 0) > 0;
 }
 
-/** Penjadwal 16.30 WITA (instrumentation.ts). Tanpa WA_URL = tidak berjalan. Satu interval per proses. */
+/** Penjadwal 16.30 WITA (instrumentation.ts). Tanpa WA_URL hanya mencatat bahwa pengirimannya dimatikan. Satu interval per proses. */
 export function mulaiJadwalRingkasanWa() {
     const g = globalThis as { __jadwalRingkasanWa?: NodeJS.Timeout };
     if (g.__jadwalRingkasanWa) return;
-    if (!waSiap()) return void tulisHasil("ringkasan", { mulai: Date.now(), dijeda: true });
-    let sudah = "";
+    const mati = () => tulisHasil("ringkasan", { mulai: Date.now(), dijeda: true, mati: true });
+    if (!waSiap()) void mati();
+    let sudah = "", kosong = "";
     g.__jadwalRingkasanWa = setInterval(() => {
         const t = waktunyaKirim(new Date());
         if (!t || t === sudah) return;
+        if (!waSiap()) { sudah = t; return void mati(); }
         // Belum ada grup terpetakan = hari TIDAK diklaim (grup yang dipilih sore itu tetap dikirimi pada menit berikutnya).
         void bacaSetelanWa().then(({ grup }) => (Object.keys(grup).length === 0 ? null : klaimHari(t))).then(async (menang) => {
-            if (menang === null) return;
+            // Belum ada grup yang dipilih: dicatat sekali sehari supaya layarnya tidak menyebutnya terlambat.
+            if (menang === null) { if (kosong !== t) { kosong = t; await mati(); } return; }
             sudah = t;
             if (!menang) return;
             await terjadwal("ringkasan", async () => {
                 const h = await jalankanRingkasan(t, { pemicu: "jadwal 16.30" });
                 console.log(`[ringkasan-wa] ${t}: terkirim ${h.terkirim.length}, gagal ${h.gagal.length}, lewati ${h.lewati.length}`);
-                return h.gagal.length ? [`${h.gagal.length} pesan`] : [];
+                return h.gagal.length ? [`pengiriman pesan (${h.gagal.length} gagal)`] : [];
             });
         }).catch((e) => console.error("[ringkasan-wa] gagal", e));
     }, 60_000);

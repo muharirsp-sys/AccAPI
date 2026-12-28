@@ -221,10 +221,11 @@ test("jadwal: siang menyalin saldo hari ini, malam menutup saldo kemarin, dan sa
     const jam = (t: string, w: number) => Date.parse(`${t}T00:00:00Z`) + (w - 8) * 3_600_000, buka = async () => ({ creds, error: null }) as never, saldo = async () => (await q(`SELECT DISTINCT tanggal::text AS t FROM akun_saldo ORDER BY 1`)).map((r: Obj) => r.t);
     await q(`UPDATE akun_saldo SET dibaca_pada = now() - interval '2 days'`); assert.deepEqual(await jadwal.putaranBuku(jam(HARI, 11), buka), []); assert.ok(!(await saldo()).includes(HARI), "jam sinkron dilewati");
     assert.deepEqual(await jadwal.putaranBuku(jam(HARI, 10), buka), []); assert.ok((await saldo()).includes(HARI));
-    pemasokGagal = true; assert.deepEqual(await jadwal.putaranBuku(jam(HARI, 2), buka), ["saldo pemasok"]); pemasokGagal = false; assert.ok((await saldo()).includes(hari(-1)));
+    pemasokGagal = true; assert.deepEqual(await jadwal.putaranBuku(jam(HARI, 2), buka), ["saldo pemasok"]); pemasokGagal = false; assert.ok((await saldo()).includes(hari(-1))); assert.equal(await jadwal.putaranBuku(jam(HARI, 5), buka), null, "putaran yang dilewati tidak menghapus tanda gagalnya");
     assert.deepEqual((await q(`SELECT DISTINCT jenis FROM cocok_buku WHERE tanggal = $1 ORDER BY 1`, [hari(-1)])).map((r: Obj) => r.jenis), ["persediaan", "piutang"]);
     // Putaran berikutnya melanjutkan yang gagal, dan sesudah lengkap tidak mengulang lagi.
     const utang = async () => (await q(`SELECT dihitung_pada AS p FROM cocok_buku WHERE tanggal = $1 AND jenis = 'utang' AND kunci = ''`, [hari(-1)])).map((r: Obj) => String(r.p)); assert.deepEqual(await utang(), []);
-    await jadwal.putaranBuku(jam(HARI, 2) + 600_000, buka); assert.deepEqual(await utang(), [], "tidak diulang tiap sepuluh menit"); assert.deepEqual(await jadwal.putaranBuku(jam(HARI, 2) + 1_800_000, buka), []); const [sekali] = await utang(); assert.ok(sekali); await jadwal.putaranBuku(jam(HARI, 2) + 3_600_000, buka); assert.deepEqual(await utang(), [sekali]);
+    assert.equal(await jadwal.putaranBuku(jam(HARI, 2) + 600_000, buka), null); assert.deepEqual(await utang(), [], "tidak diulang tiap sepuluh menit"); assert.deepEqual(await jadwal.putaranBuku(jam(HARI, 2) + 1_800_000, buka), []); const [sekali] = await utang(); assert.ok(sekali); await jadwal.putaranBuku(jam(HARI, 2) + 3_600_000, buka); assert.deepEqual(await utang(), [sekali]);
     assert.ok((await q(`SELECT last_sync_timestamp AS t FROM sync_state WHERE module = 'jurnal_ubahan'`))[0].t);
+    assert.deepEqual(await jadwal.putaranBuku(jam(HARI, 10), async () => ({ creds: null, error: "sesi habis" }) as never), ["masuk Accurate"], "sesi Accurate yang mati bukan putaran yang berhasil");
 });

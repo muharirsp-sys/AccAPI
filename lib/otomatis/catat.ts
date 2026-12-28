@@ -1,6 +1,6 @@
 /*
  * Tujuan: Mencatat hasil tiap pekerjaan otomatis dari pekerjaannya sendiri (owner Q837, Q842, Q843), dan melewati yang sedang dijeda. Pencatatan yang gagal tidak pernah menghentikan pekerjaannya.
- * Caller: jadwal di lib/**, app/api/cron/*. Uji: lib/perbaikan/perbaikan-pg.test.ts. Dependensi: ./aturan, lib/api-security, lib/accurate-redact. Main Functions: terjadwal, rute, rangkai, tulisHasil, dijeda. Side Effects: tulis otomatis_hari.
+ * Caller: jadwal di lib/**, app/api/cron/*. Uji: lib/perbaikan/perbaikan-pg.test.ts. Dependensi: ./aturan, lib/api-security, lib/accurate-redact. Main Functions: terjadwal, rute, rangkai, pelangkah, tulisHasil, dijeda. Side Effects: tulis otomatis_hari.
  */
 import { and, eq, gte, isNotNull, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
@@ -18,11 +18,11 @@ const siap = () => Boolean(process.env.DATABASE_URL?.startsWith("postgres"));
 /** Kunci dan token tidak pernah ikut tersimpan. */
 export const rapikanSebab = (t: string) => redactAccurateSecrets(t.replace(/\u0000/g, "")).replace(/[0-9a-f]{32,}/gi, "[disamarkan]").replace(/(bearer\s+)\S+/gi, "$1[disamarkan]").replace(/\s+/g, " ").trim().slice(0, 300);
 
-export async function tulisHasil(kode: KodeKerja, h: { mulai: number; sebab?: string; dijeda?: boolean }, kini = new Date()): Promise<void> {
+export async function tulisHasil(kode: KodeKerja, h: { mulai: number; sebab?: string; dijeda?: boolean; /** Dilewati karena sakelarnya sendiri dimatikan, bukan dijeda dari layar. */ mati?: boolean }, kini = new Date()): Promise<void> {
     if (!siap()) return;
     const sebab = h.dijeda ? "" : rapikanSebab(h.sebab ?? ""), gagal = !h.dijeda && Boolean(h.sebab), baik = !h.dijeda && !gagal, lamaMs = Math.min(2_000_000_000, Math.max(0, kini.getTime() - h.mulai));
-    await db.insert(H).values({ kode, tanggal: hariIniWita(kini), berhasil: +baik, gagal: +gagal, dijeda: +Boolean(h.dijeda), berhasilPada: baik ? kini : null, gagalPada: gagal ? kini : null, sebab, lamaMs: h.dijeda ? 0 : lamaMs })
-        .onConflictDoUpdate({ target: [H.kode, H.tanggal], set: { berhasil: sql`${H.berhasil} + excluded.berhasil`, gagal: sql`${H.gagal} + excluded.gagal`, dijeda: sql`${H.dijeda} + excluded.dijeda`, berhasilPada: sql`coalesce(excluded.berhasil_pada, ${H.berhasilPada})`, gagalPada: sql`coalesce(excluded.gagal_pada, ${H.gagalPada})`,
+    await db.insert(H).values({ kode, tanggal: hariIniWita(kini), berhasil: +baik, gagal: +gagal, dijeda: +Boolean(h.dijeda), dijedaPada: h.dijeda ? kini : null, mati: Boolean(h.mati), berhasilPada: baik ? kini : null, gagalPada: gagal ? kini : null, sebab, lamaMs: h.dijeda ? 0 : lamaMs })
+        .onConflictDoUpdate({ target: [H.kode, H.tanggal], set: { berhasil: sql`${H.berhasil} + excluded.berhasil`, gagal: sql`${H.gagal} + excluded.gagal`, dijeda: sql`${H.dijeda} + excluded.dijeda`, dijedaPada: sql`coalesce(excluded.dijeda_pada, ${H.dijedaPada})`, mati: sql`CASE WHEN excluded.dijeda > 0 THEN excluded.mati ELSE ${H.mati} END`, berhasilPada: sql`coalesce(excluded.berhasil_pada, ${H.berhasilPada})`, gagalPada: sql`coalesce(excluded.gagal_pada, ${H.gagalPada})`,
             sebab: sql`CASE WHEN excluded.gagal > 0 THEN excluded.sebab ELSE ${H.sebab} END`, lamaMs: sql`CASE WHEN excluded.dijeda > 0 THEN ${H.lamaMs} ELSE excluded.lama_ms END` } })
         .catch((e) => console.error(`[otomatis] ${kode} tidak tercatat`, sebabGalat(e)));
 }
@@ -33,12 +33,16 @@ export async function dijeda(kode: KodeKerja, kini = new Date()): Promise<string
     return r?.sampai ?? null;
 }
 
-/** Menjalankan satu putaran jadwal aplikasi. `jalan` mengembalikan nama langkah yang gagal; galat yang dilempar diteruskan ke pemanggilnya. */
-export async function terjadwal(kode: KodeKerja, jalan: () => Promise<readonly string[] | void>): Promise<void> {
+/** Hasil satu putaran: nama langkah yang gagal. `null` = putaran ini tidak mengulang langkah yang masih gagal, jadi tidak dicatat supaya tanda gagalnya tidak terhapus. `mati` = sakelarnya sendiri dimatikan. */
+export type HasilPutaran = string[] | null | "mati";
+/** Menjalankan satu putaran jadwal aplikasi. Galat yang dilempar `jalan` diteruskan ke pemanggilnya. */
+export async function terjadwal(kode: KodeKerja, jalan: () => Promise<HasilPutaran>): Promise<void> {
     const mulai = Date.now();
     if (await dijeda(kode)) return tulisHasil(kode, { mulai, dijeda: true });
     try {
-        const gagal = await jalan() ?? [];
+        const gagal = await jalan();
+        if (gagal === null) return;
+        if (gagal === "mati") return tulisHasil(kode, { mulai, dijeda: true, mati: true });
         await tulisHasil(kode, { mulai, sebab: gagal.length ? `Gagal di langkah: ${[...new Set(gagal)].join(", ")}` : "" });
     } catch (e) { await tulisHasil(kode, { mulai, sebab: sebabGalat(e) || "Berhenti di tengah jalan." }); throw e; }
 }
@@ -48,12 +52,29 @@ export async function rangkai(kepala: string, langkah: readonly (readonly [strin
     for (const [nama, jalan] of langkah) await jalan().catch((e) => { gagal.push(nama); console.error(`[${kepala}] ${nama} gagal`, sebabGalat(e)); });
     return gagal;
 }
+/**
+ * Langkah-langkah satu pekerjaan yang tidak semuanya diulang tiap putaran. Yang gagal diingat sampai langkah itu sendiri berhasil lagi; nama langkah boleh diakhiri tanggal atau jumlah, misalnya "jurnal 2028-02-01".
+ * ponytail: ingatannya di memori proses. Sesudah aplikasi dipasang ulang tandanya bisa hilang sampai langkah itu dicoba lagi, paling lama tiga jam.
+ */
+export function pelangkah(kepala: string) {
+    const belum = new Set<string>(), kunci = (nama: string) => nama.replace(/\s*[(\d].*$/, "");
+    return () => {
+        const gagal: string[] = [], baik = (nama: string) => { if (!gagal.some((x) => kunci(x) === kunci(nama))) belum.delete(kunci(nama)); };
+        const salah = (nama: string, e?: unknown) => { gagal.push(nama); belum.add(kunci(nama)); if (e !== undefined) console.error(`[${kepala}] ${nama} gagal`, sebabGalat(e)); };
+        return { baik, salah, langkah: async <T>(nama: string, f: () => Promise<T>): Promise<T | undefined> => { try { const h = await f(); baik(nama); return h; } catch (e) { salah(nama, e); return undefined; } }, hasil: (): string[] | null => (gagal.length || !belum.size ? gagal : null) };
+    };
+}
 
 const obj = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {});
+/** Sebagian rute menjawab 200 walau hasilnya gagal: portal menolak berkasnya, sebagian faktur tidak terbaca, atau laporannya ternyata belum terkirim. */
+export function jawabanGagal(isi: unknown, ok: boolean): boolean {
+    const o = obj(isi);
+    return !ok || o.ok === false || o.status === "validation_error" || (o.status === "dilewati" && Array.isArray(o.galat) && o.galat.length > 0);
+}
 /** Sebab gagal dari jawaban rute: tulisan pertama yang ditemukan. */
 export function sebabJawaban(isi: unknown, status: number): string {
     const o = obj(isi), hasil = Object.entries(obj(o.results)).filter(([, v]) => obj(v).success === false).map(([k, v]) => `${k}: ${String(obj(v).error ?? "gagal")}`);
-    for (const v of [o.error, ...(Array.isArray(o.galat) ? o.galat : [o.galat]), hasil.join("; "), ...(Array.isArray(o.gagal) ? o.gagal : []), obj(o.macet).pesan, obj(o.proses).berhenti, ...(Array.isArray(obj(o.faktur).galat) ? obj(o.faktur).galat as unknown[] : []), o.pesan]) if (typeof v === "string" && v.trim()) return v;
+    for (const v of [o.error, ...(Array.isArray(o.galat) ? o.galat : [o.galat]), hasil.join("; "), ...(Array.isArray(o.gagal) ? o.gagal : []), obj(o.macet).pesan, obj(o.proses).berhenti, ...(Array.isArray(obj(o.faktur).galat) ? obj(o.faktur).galat as unknown[] : []), obj(o.pantau).galat, ...(Array.isArray(o.failed) ? o.failed.map((x) => obj(x).error) : []), o.portal, o.pesan]) if (typeof v === "string" && v.trim()) return v;
     return `Selesai dengan kode ${status}.`;
 }
 /** Membungkus rute /api/cron. Percobaan (`check`, `coba`, `pratinjau`) dan panggilan tanpa kunci tidak dicatat dan tidak dijeda. */
@@ -64,7 +85,7 @@ export const rute = (kode: KodeKerja | ((q: URLSearchParams) => KodeKerja), jala
     if (sampai) { await tulisHasil(k, { mulai, dijeda: true }); return NextResponse.json({ ok: true, dijeda: true, pesan: `Dijeda sampai ${tanggalWita(sampai)} dari layar Pekerjaan Otomatis.` }); }
     try {
         const r = await jalan(req), isi = await r.clone().json().catch(() => null);
-        await tulisHasil(k, { mulai, ...(r.ok ? obj(isi).mati === true ? { dijeda: true } : {} : { sebab: sebabJawaban(isi, r.status) }) });
+        await tulisHasil(k, { mulai, ...(jawabanGagal(isi, r.ok) ? { sebab: sebabJawaban(isi, r.status) } : obj(isi).mati === true ? { dijeda: true, mati: true } : {}) });
         return r;
     } catch (e) { await tulisHasil(k, { mulai, sebab: sebabGalat(e) || "Berhenti di tengah jalan." }); throw e; }
 };

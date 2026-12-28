@@ -309,7 +309,7 @@ test("perkiraan: bulan lalu dinilai, koreksi tidak menimpa angka aslinya, dan ja
     await q(`UPDATE retur_barang SET diambil_pada = clock_timestamp()`); await jadwal.putaranManajemen(jam(5), buka); assert.ok(await dibagi() > semula);
     // Sampai semua tanggal sejak September terbaca, tiga tanggal tiap putaran. Jamnya dicari di luar jam sinkron, supaya uji ini lolos kapan pun dijalankan.
     const { sibuk } = await import("../kas/jadwal.ts"); let luang = Math.max(jam(9), Date.now()); while (sibuk(luang)) luang += 600_000;
-    assert.deepEqual(await jadwal.putaranManajemen(luang, buka), []); assert.equal(await terbaca(), 3); void L;
+    assert.deepEqual(await jadwal.putaranManajemen(luang, async () => ({ creds: null, error: "sesi habis" }) as never), ["masuk Accurate"]); assert.deepEqual(await jadwal.putaranManajemen(luang, buka), []); assert.equal(await terbaca(), 3); void L;
     assert.equal((await ok(get("lihat", "bagian=simulasi"))).rows[0].divisi, "");
 });
 
