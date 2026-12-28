@@ -14,7 +14,7 @@ punya browser, jadi tata letaknya digambar ulang dengan ReportLab:
 - hanya isi surat: Form dicetak setelah semuanya jelas, jadi flag kritis/perlu_cek tidak dicetak (tetap di JSON/editor) dan
   daftar outlet tanpa status unggah (pengguna 20 Nov 2026);
 - teks kiri/kanan yang lebih tinggi meregangkan baris barang (tanpa ruang kosong di bawah blok);
-- PINK/MERAH/HIJAU: tiap kolom ketentuan dipecah per penanggung (disc distributor, sell-in, beban principal, dana tactical),
+- PINK/MERAH/HIJAU: tiap kolom ketentuan dipecah per penanggung (sell-in, beban principal, disc distributor, dana tactical),
   penanggung bernilai sama di semua kolom jadi satu kolom "Semua ketentuan", urutan potongan ke Update keterangan (pemilik 14 Des 2026).
 """
 import io
@@ -37,9 +37,9 @@ BULAN_PANJANG = "JANUARI FEBRUARI MARET APRIL MEI JUNI JULI AGUSTUS SEPTEMBER OK
 SUB = 120  # area benefit = 120 sub-kolom: habis dibagi 1..6 kolom ketentuan, cukup halus untuk dipecah per penanggung
 WARNA = {"COKLAT": "#d2b48c", "PINK": "#f4b8c8", "MERAH": "#e88080", "HIJAU": "#a9d4a0"}
 # Pemilik 14 Des 2026: Form yang memuat beban distributor / dana tactical memecah tiap ketentuan per penanggung, masing-masing kolom
-# sendiri (disc distributor, sell-in, beban principal, dana tactical). Urutan = urutan permintaan pemilik; warna = muda dari warna Form.
-KATEGORI = [("distributor", "Disc distributor", "#f6d2d2"), ("sell_in", "Sell-in principal", "#d6e4f2"),
-            ("principal", "Beban principal", "#eee0c8"), ("dana_marketing", "Dana tactical", "#d8ecd2")]
+# sendiri. Urutan kolom pemilik 28 Des 2026: disc distributor di BELAKANG beban principal; warna = muda dari warna Form.
+KATEGORI = [("sell_in", "Sell-in principal", "#d6e4f2"), ("principal", "Beban principal", "#eee0c8"),
+            ("distributor", "Disc distributor", "#f6d2d2"), ("dana_marketing", "Dana tactical", "#d8ecd2")]
 SEBUT = {"distributor": "distributor", "sell_in": "sell-in", "principal": "principal", "dana_marketing": "dana tactical"}
 W_KIRI, W_BEN, W_KANAN = [2.4, 6.4, 6.4, 3.2, 5.4, 4.6, 7.0, 8.0, 4.2], 32.4, [10.0, 10.0]  # % lebar, TEMPLATE hal. 14
 HAL = landscape(A4)

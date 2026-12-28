@@ -110,7 +110,7 @@ def test_form_hanya_isi_surat():
 
 def test_kolom_per_penanggung():
     """Pemilik 14 Des 2026: Form yang memuat beban distributor / dana tactical memecah benefit per penanggung, kolom sendiri
-    (disc distributor, sell-in, beban principal, dana tactical); urutan potongan di faktur pindah ke Update keterangan.
+    (sell-in, beban principal, disc distributor, dana tactical; pemilik 28 Des 2026: distributor di belakang principal); urutan potongan di faktur pindah ke Update keterangan.
     Form COKLAT (semua beban principal) tidak berubah."""
     amago = {"program_id": "P1", "benefit": {"teks_tampilan": "8% + 5.75% + 0.75%", "nominal_per": None, "bonus": None, "komponen": [
         {"nama": "TPR", "nilai": 8, "satuan": "%", "beban": "principal"}, {"nama": "Add Disc", "nilai": 5.75, "satuan": "%", "beban": "principal"},
@@ -127,6 +127,7 @@ def test_kolom_per_penanggung():
     with fitz.open(stream=f.form_pdf([(d, {}), (doc(), {})], date(2026, 12, 14)), filetype="pdf") as pdf:
         pink, coklat = (" ".join(p.get_text().split()) for p in pdf)
     assert "(PINK)" in pink and "Disc distributor" in pink and "Beban principal" in pink, pink[:600]
+    assert pink.index("Beban principal") < pink.index("Disc distributor") and pink.index("8% + 5,75%") < pink.index(" 0,75%"), pink[:900]
     assert "8% + 5,75%" in pink and "0,75%" in pink and "Urutan potongan di faktur" in pink, pink[:900]
     assert "Beban principal" not in coklat and "Disc distributor" not in coklat and "2,5%" in coklat, coklat[:600]
 
