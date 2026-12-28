@@ -71,7 +71,7 @@ export type BarisAlur = { id: string; ke: number; nomor: string; nama: string; t
 export async function daftarAlur(a: AktorAlur, hariIni: string): Promise<BarisAlur[]> {
     const [semua, kerja] = await Promise.all([
         db.select().from(A).where(a.lihat ? undefined : eq(A.pemilikId, a.id)).orderBy(desc(A.dibuatPada)).limit(2000),
-        baris<{ kode: string; jalan: number; lewat: number }>(sql`SELECT k.kode::text AS kode, count(DISTINCT k.id)::int AS jalan, count(DISTINCT k.id) FILTER (WHERE t.batas < now())::int AS lewat FROM alur_kerja k LEFT JOIN alur_tugas t ON t.kerja_id = k.id AND t.status = 'buka' WHERE k.status = 'jalan' GROUP BY k.kode`),
+        baris<{ kode: string; jalan: number; lewat: number }>(sql`SELECT k.kode::text AS kode, count(DISTINCT k.id)::int AS jalan, count(DISTINCT k.id) FILTER (WHERE t.batas < now())::int AS lewat FROM alur_kerja k LEFT JOIN alur_tugas t ON t.kerja_id = k.id AND t.status = 'buka' WHERE k.status = 'jalan' AND (${a.lihat} OR k.alur_id IN (SELECT id FROM alur WHERE pemilik_id = ${a.id})) GROUP BY k.kode`),
     ]);
     const per = new Map<string, Alur[]>(), n = new Map(kerja.map((k) => [k.kode, k]));
     for (const r of semua) per.set(r.kode, [...(per.get(r.kode) ?? []), r]);

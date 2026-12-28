@@ -84,6 +84,39 @@ test("yang dikembalikan selalu dikerjakan ulang, juga pada langkah yang menunggu
         }
     }
 });
+test("langkah gabungan tidak terbuka selama ada yang ditolak dan belum selesai dibetulkan", () => {
+    const YA = "Ya>d", periksa = (tolak: string) => [l("b", [YA, `Tolak>${tolak}`]), l("c", [YA, `Tolak>${tolak}`])], a = l("a", ["Kirim>b,c"]), d = l("d", ["Bayar>"]);
+    // Lewat langkah perbaikan, pada penolakan pertama.
+    const p = [a, ...periksa("p"), d, l("p", ["Beres>a"])]; assert.equal(lihat(jalan(p, ["a", "Kirim"], ["b", "Tolak"], ["c", "Ya"])), "p:buka d:tunggu"); assert.equal(lihat(jalan(p, ["a", "Kirim"], ["b", "Tolak"], ["c", "Ya"], ["p", "Beres"], ["a", "Kirim"], ["c", "Ya"])), "d:tunggu b2:buka");
+    // Perbaikannya hanya kembali ke salah satu pemeriksa.
+    const q = [a, ...periksa("p"), d, l("p", ["Beres>b"])]; assert.equal(lihat(jalan(q, ["a", "Kirim"], ["b", "Ya"], ["c", "Tolak"])), "d:tunggu p:buka"); assert.equal(lihat(jalan(q, ["a", "Kirim"], ["b", "Ya"], ["c", "Tolak"], ["p", "Beres"], ["b", "Ya"])), "d:buka");
+    // Perbaikannya kembali ke semua pemeriksa: pemeriksanya tetap berjalan bersamaan sejak awal.
+    const m = [a, l("b", ["Ya>e", "Tolak>p"]), l("e", [YA, "Tolak>p"]), l("c", [YA, "Tolak>p"]), d, l("p", ["Beres>b,c"])]; assert.equal(lihat(jalan(m, ["a", "Kirim"])), "b:buka c:buka"); assert.equal(lihat(jalan(m, ["a", "Kirim"], ["b", "Tolak"], ["c", "Ya"], ["p", "Beres"])), "d:tunggu b2:buka c2:buka"); assert.deepEqual(susunGambar(m).garis.filter((x) => x.balik).map((x) => x.dari + x.ke), ["pb", "pc"]);
+    // Kembali langsung, dan yang sudah setuju menolak pada putaran kedua.
+    const k = [a, ...periksa("a"), d]; assert.equal(lihat(jalan(k, ["a", "Kirim"], ["b", "Ya"], ["c", "Tolak"], ["a", "Kirim"], ["c", "Ya"], ["b", "Tolak"])), "d:tunggu a3:buka");
+    // Persetujuan yang sedang diulang tidak dihitung, juga pada syarat jumlah.
+    const r = [a, l("b", ["Ya>e"]), l("e", [YA]), l("c", [YA, "Tolak>a"]), d]; assert.equal(lihat(jalan(r, ["a", "Kirim"], ["b", "Ya"], ["e", "Ya"], ["c", "Tolak"], ["a", "Kirim"], ["c", "Ya"])), "d:tunggu b2:buka");
+    const n = [l("a", ["Kirim>b,c,e"]), ...periksa("a"), l("e", [YA, "Tolak>a"]), l("d", ["Bayar>", "Ulang>a"], { jenis: "jumlah", n: 2 })]; assert.equal(lihat(jalan(n, ["a", "Kirim"], ["b", "Ya"], ["c", "Tolak"], ["a", "Kirim"], ["c", "Ya"])), "e:buka d:tunggu b2:buka");
+    // Yang terlambat pada putaran kedua tidak mengulang langkah yang sudah cukup.
+    assert.equal(lihat(jalan(n, ["a", "Kirim"], ["b", "Ya"], ["c", "Ya"], ["e", "Ya"], ["d", "Ulang"], ["a", "Kirim"], ["b", "Ya"], ["c", "Ya"], ["d", "Bayar"], ["e", "Ya"])), "");
+    // Keputusan terakhir yang dihitung: bila tidak ada lagi yang mengirim ke sana, langkahnya dilewati.
+    const z = [a, l("b", [YA, "Tidak perlu>"]), l("c", [YA, "Tolak>a", "Tidak perlu>"]), d]; assert.equal(lihat(jalan(z, ["a", "Kirim"], ["b", "Ya"], ["c", "Tolak"], ["a", "Kirim"], ["b", "Tidak perlu"], ["c", "Tidak perlu"])), "d:lewat");
+    // Terima sebagian: yang diteruskan langsung berjalan, sisanya diulang, dan pemeriksa lain tetap ditunggu.
+    const o = [a, l("b", [YA]), l("c", [YA, "Sebagian>d,a"]), d]; assert.equal(lihat(jalan(o, ["a", "Kirim"], ["b", "Ya"], ["c", "Sebagian"])), "d:buka a2:buka"); assert.equal(lihat(jalan(o, ["a", "Kirim"], ["c", "Sebagian"])), "b:buka d:tunggu a2:buka"); assert.equal(lihat(jalan(o, ["a", "Kirim"], ["c", "Sebagian"], ["a", "Kirim"], ["b", "Ya"])), "d:buka c2:buka");
+    // Susunan acak yang semuanya menunggu semua: saat sebuah langkah terbuka, tidak ada lagi yang menuju ke sana, kecuali yang dikembalikan.
+    let biji = 11, terbuka = 0; const acak = (x: number) => { biji = (biji * 1103515245 + 12345) % 2147483648; return Math.floor(biji / 65536) % x; };
+    for (let i = 0; i < 3000; i++) {
+        const kode = ["a", "b", "c", "d", "e", "f", "g"].slice(0, 4 + acak(4)), s = kode.map((x) => l(x, Array.from({ length: 1 + acak(2) }, (_, h) => `H${h}>${[...new Set(Array.from({ length: 1 + acak(2) }, () => kode[acak(kode.length)]))].join(",")}`).concat(acak(2) ? ["Selesai>"] : [])));
+        if (s.some((x) => x.hasil.some((h) => new Set(h.ke.map((k) => kembaliKe(s, x.kode, [k]))).size > 1))) continue;
+        const menuju = (dari: string) => { const ada = new Set<string>(), antre = [dari]; while (antre.length) { const k = antre.pop()!; for (const ke of s.find((x) => x.kode === k)!.hasil.flatMap((h) => h.ke)) if (!kembaliKe(s, k, [ke]) && !ada.has(ke)) { ada.add(ke); antre.push(ke); } } return ada; };
+        let t = mulaiAlur(s);
+        for (let j = 0; j < 30 && masihJalan(t); j++) {
+            const buka = t.filter((x) => x.status === "buka"), x = buka[acak(buka.length)], h = s.find((y) => y.kode === x.langkah)!.hasil, pilih = h[acak(h.length)], dulu = new Set(buka.map((y) => y.urut)), m = maju(s, t, x.urut, pilih.nama) as Tugas[]; t = m;
+            for (const y of t) if (y.status === "buka" && !dulu.has(y.urut) && !y.dari.some((u) => kembaliKe(s, t[u - 1].langkah, [y.langkah]))) { terbuka++; const masih = t.find((w) => w !== y && (w.status === "buka" || w.status === "tunggu") && menuju(w.langkah).has(y.langkah)); assert.ok(!masih, `${y.langkah}${y.putaran} terbuka selagi ${masih?.langkah} berjalan: ${lihat(t)} ${JSON.stringify(s.map((w) => [w.kode, w.hasil.map((v) => v.ke)]))}`); }
+        }
+    }
+    assert.ok(terbuka > 2000, String(terbuka));
+});
 test("susunan yang salah ditolak dengan sebabnya", () => {
     assert.match(periksaAlur([l("a", ["Ya>"]), l("b", ["Ya>"])])[0], /"B" tidak dituju langkah mana pun/);
     assert.match(periksaAlur([l("a", ["Ya>b"]), l("b", ["Ya>a"])])[0], /berputar terus/);
@@ -93,6 +126,8 @@ test("susunan yang salah ditolak dengan sebabnya", () => {
     const s = [l("a", ["Satu>b", "Dua>c", "Tiga>f"]), l("b", ["Ya>e"]), l("c", ["Ya>e"]), l("f", ["Ya>e"]), l("e", ["Ya>"], { jenis: "jumlah", n: 2 })];
     assert.deepEqual(periksaAlur(s), []); const c = telusuri(s); assert.deepEqual(c.mati, ["E"]);
     assert.match(kurangCoba({ ...c, pada: "", petugas: [], salah: [] })[0], /"E" tidak pernah terbuka/); assert.deepEqual(kurangCoba(null), ["Alurnya belum dicoba."]);
+    // Selesainya selalu disertai pengulangan, jadi pekerjaannya tidak pernah berakhir.
+    const g = [l("a", ["Kirim>b"]), l("b", ["Lanjut>c,a", "Ulang>a"]), l("c", ["Selesai>"])]; assert.deepEqual(periksaAlur(g), []); assert.match(kurangCoba({ ...telusuri(g), pada: "", petugas: [], salah: [] })[0], /Tidak ada kemungkinan yang sampai selesai/);
 });
 test("percobaan menghitung semua akhir, terpendek, terpanjang, dan yang bisa terlewat", () => {
     const s = [l("a", ["Lengkap>b", "Kurang>c"]), l("b", ["Bayar>"]), l("c", ["Beres>a", "Batal!"])], c = telusuri(s);
