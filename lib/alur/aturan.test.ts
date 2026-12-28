@@ -1,7 +1,7 @@
 /* Uji ./aturan: bentuk isian, susunan yang salah, mesin langkah (bersamaan, tiga syarat membuka, mengulang, menutup), percobaan semua jalur, dan pembandingan versi. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bacaLangkah, ikutUrutan, kembaliKe, kurangCoba, lanjutnya, maju, masihJalan, mulaiAlur, pengembali, periksaAlur, putarUlang, susunGambar, tahanPindah, telusuri, type Langkah, type Tugas, type Tunggu } from "./aturan.ts";
+import { bacaLangkah, catatanUrutan, ikutUrutan, kembaliKe, kurangCoba, lanjutnya, maju, masihJalan, mulaiAlur, pengembali, periksaAlur, putarUlang, susunGambar, tahanPindah, telusuri, type Langkah, type Tugas, type Tunggu } from "./aturan.ts";
 
 /** "Lengkap>b,c" = lanjut ke b dan c; "Selesai>" = cabang berakhir; "Tolak!" = seluruh pekerjaan berakhir. */
 const l = (kode: string, hasil: string[], tunggu: Partial<Tunggu> = {}): Langkah => ({ kode, nama: kode.toUpperCase(), tugas: "Periksa", petugas: { jenis: "pemulai", id: "", nama: "" }, jam: 4, tunggu: { jenis: "semua", n: 0, ...tunggu }, bersama: null, hasil: hasil.map((h) => { const [nama, ke = ""] = h.replace("!", "").split(">"); return { nama, ke: ke ? ke.split(",") : [], tutup: h.endsWith("!") }; }) });
@@ -103,10 +103,12 @@ test("langkah gabungan tidak terbuka selama ada yang ditolak dan belum selesai d
     // Pengesahannya keliru ditulis lebih dulu: arahnya terbaca lain, tetapi pemeriksa lain tetap ditunggu, dan percobaannya menyebutkannya.
     const v = [u[0], u[4], u[1], u[2], u[3]]; assert.equal(lihat(jalan(v, ["a", "Biasa"], ["c", "Ya"])), "d:buka e:buka"); assert.equal(lihat(jalan(v, ["a", "Biasa"], ["c", "Ya"], ["d", "Ya"])), "e:buka s:tunggu"); const urut = (x: Langkah[]) => ikutUrutan(x).map((y) => y.langkah.kode + "<" + y.lain.map((z) => z.kode)); assert.deepEqual([urut(v), urut(u), urut(m), urut(p)], [["s<c"], ["c<s"], [], []]);
     // Pengesahan yang juga bisa meminta perbaikan tidak terbuka selagi seorang pemeriksa meminta perbaikan, juga bila perbaikannya bisa dibatalkan.
-    for (const beres of [["Beres>a"], ["Beres>a", "Batal>"], ["Beres>c", "Batal>"]]) for (const urutan of [[["b", "Ya"], ["c", "Tolak"]], [["c", "Tolak"], ["b", "Ya"]]] as [string, string][][]) {
-        const w = [a, l("b", [YA, "Tolak>p"]), l("c", [YA, "Tolak>p"]), l("d", ["Setuju>", "Tolak>p"]), l("p", beres)], t = jalan(w, ["a", "Kirim"], ...urutan); assert.equal(lihat(t).split(" ").sort().join(" "), "d:tunggu p:buka", beres.join());
+    for (const beres of [["Beres>a"], ["Beres>a", "Batal>"], ["Beres>c", "Batal>"], ["Beres>q"]]) for (const urutan of [[["b", "Ya"], ["c", "Tolak"]], [["c", "Tolak"], ["b", "Ya"]]] as [string, string][][]) {
+        const w = [a, l("b", [YA, "Tolak>p"]), l("c", [YA, "Tolak>p"]), l("d", ["Setuju>", "Tolak>p"]), l("p", beres), ...(beres[0] === "Beres>q" ? [l("q", ["Beres>a", "Batal>"])] : [])], t = jalan(w, ["a", "Kirim"], ...urutan); assert.equal(lihat(t).split(" ").sort().join(" "), "d:tunggu p:buka", beres.join());
         if (beres.length > 1) assert.equal(lihat(jalan(w, ["a", "Kirim"], ...urutan, ["p", "Batal"])), "d:buka");
-        assert.deepEqual(telusuri(w).dulu, beres.length > 1 ? [["P", "D"]] : []);
+        assert.deepEqual(telusuri(w).dulu, w.length > 5 ? [["P", "D"], ["Q", "D"]] : beres.length > 1 ? [["P", "D"]] : []);
+        // Pengesahnya membaca hal yang sama dengan penyusunnya.
+        assert.equal(catatanUrutan(w, { ...telusuri(w), pada: "", petugas: [], salah: [] }).length, ikutUrutan(w).length + telusuri(w).dulu.length);
         // Bentuknya sama, tetapi yang diminta pemeriksa pemeriksaan tambahan sebelum pengesahan: urutan majunya yang berlaku.
         for (const e of [["Aman>f"], ["Aman>f", "Berhenti>"]]) { const x = [a, l("b", ["Ya>f", "Tolak>e"]), l("c", ["Ya>f", "Tolak>e"]), l("e", e), l("f", ["Setuju>", "Tolak>a"])], t2 = jalan(x, ["a", "Kirim"], ...urutan); assert.equal(lihat(t2).split(" ").sort().join(" "), "e:buka f:tunggu"); assert.deepEqual(telusuri(x).dulu, e.length > 1 ? [["E", "F"]] : []); }
     }
@@ -136,11 +138,32 @@ test("langkah gabungan tidak terbuka selama ada yang ditolak dan belum selesai d
         // Langkah perbaikan, yang semua hasilnya mengembalikan, langsung dimulai begitu diminta.
         const betulkan = new Set<string>(); for (let ubah = true; ubah;) { ubah = false; for (const x of s) if (!betulkan.has(x.kode) && x.hasil.every((h) => h.ke.some((k) => kembaliKe(s, x.kode, [k]) || betulkan.has(k)))) { betulkan.add(x.kode); ubah = true; } }
         // Yang hasil biasanya mengembalikan pekerjaan boleh mendahului yang masih menunggu, tetapi tidak yang sedang dikerjakan.
-        const pulang = (x: Langkah) => x.hasil[0].ke.some((k) => kembaliKe(s, x.kode, [k]) || betulkan.has(k));
+        const pulang = (k: string, lihat = new Set<string>()): boolean => !lihat.has(k) && (lihat.add(k), s.find((q) => q.kode === k)!.hasil[0].ke.some((x) => kembaliKe(s, k, [x]) || betulkan.has(x) || pulang(x, lihat)));
+        const sampai = (dari: string, ke: string) => { const ada = new Set<string>(), antre = [dari]; while (antre.length) for (const x of s.find((q) => q.kode === antre.pop())!.hasil.flatMap((h) => h.ke)) if (!ada.has(x)) { ada.add(x); antre.push(x); } return ada.has(ke); };
         let t = mulaiAlur(s);
         for (let j = 0; j < 30 && masihJalan(t); j++) {
             const buka = t.filter((x) => x.status === "buka"), x = buka[acak(buka.length)], h = s.find((y) => y.kode === x.langkah)!.hasil, pilih = h[acak(h.length)], dulu = new Set(buka.map((y) => y.urut)), m = maju(s, t, x.urut, pilih.nama) as Tugas[]; t = m;
-            for (const y of t) if (y.status === "buka" && !dulu.has(y.urut) && !betulkan.has(y.langkah) && !y.dari.some((u) => kembaliKe(s, t[u - 1].langkah, [y.langkah]))) { terbuka++; const masih = t.find((w) => w !== y && (w.status === "buka" || (w.status === "tunggu" && !pulang(s.find((q) => q.kode === y.langkah)!))) && menuju(w.langkah).has(y.langkah)); assert.ok(!masih, `${y.langkah}${y.putaran} terbuka selagi ${masih?.langkah} berjalan: ${lihat(t)} ${JSON.stringify(s.map((w) => [w.kode, w.hasil.map((v) => v.ke)]))}`); }
+            for (const y of t) if (y.status === "buka" && !dulu.has(y.urut) && !betulkan.has(y.langkah) && !y.dari.some((u) => kembaliKe(s, t[u - 1].langkah, [y.langkah]))) { terbuka++; const masih = t.find((w) => w !== y && (w.status === "buka" || (w.status === "tunggu" && !(pulang(y.langkah) && sampai(y.langkah, w.langkah)))) && menuju(w.langkah).has(y.langkah)); assert.ok(!masih, `${y.langkah}${y.putaran} terbuka selagi ${masih?.langkah} berjalan: ${lihat(t)} ${JSON.stringify(s.map((w) => [w.kode, w.hasil.map((v) => v.ke)]))}`); }
+        }
+    }
+    assert.ok(terbuka > 1000, String(terbuka));
+});
+test("pengesahan tidak pernah terbuka selagi perbaikan yang diminta seorang pemeriksa belum selesai", () => {
+    let biji = 3, terbuka = 0; const acak = () => (biji = (biji * 48271) % 2147483647) / 2147483647, pilih = (n: number) => Math.floor(acak() * n);
+    for (let i = 0; i < 400; i++) {
+        // Beberapa pemeriksa, satu atau dua perbaikan yang bisa berantai dan bisa batal, lalu pengesahan yang juga bisa menolak. Hasil yang biasa ditulis lebih dulu.
+        const periksa = ["b", "c", "d"].slice(0, 1 + pilih(3)), nP = 1 + pilih(2), batal = () => (acak() < 0.4 ? ["Batal>"] : []), tolak = pilih(3), dua = acak() < 0.25;
+        const semua = [l("a", [`Kirim>${periksa}`]), ...periksa.map((x, j) => l(x, ["Ya>s", `Tolak>${acak() < 0.8 ? `p${j % nP}` : "a"}`])), l("s", [`Setuju>${dua ? "t" : ""}`, ...(tolak ? [`Tolak>${tolak === 1 ? `p${pilih(nP)}` : "a"}`] : [])]), ...(dua ? [l("t", ["Setuju>", `Tolak>p${pilih(nP)}`])] : [])];
+        for (let j = 0; j < nP; j++) { const ke = acak() < 0.7 ? "a" : periksa[j % periksa.length]; semua.push(...(acak() < 0.4 ? [l(`p${j}`, [`Beres>q${j}`, ...batal()]), l(`q${j}`, [`Beres>${ke}`, ...batal()])] : [l(`p${j}`, [`Beres>${ke}`, ...batal()])])); }
+        const ada = new Set(["a"]); for (const k of ada) for (const ke of semua.find((x) => x.kode === k)!.hasil.flatMap((h) => h.ke)) ada.add(ke);
+        const s = semua.filter((x) => ada.has(x.kode)); assert.deepEqual(periksaAlur(s), []);
+        for (let n = 0; n < 20; n++) {
+            let t = mulaiAlur(s);
+            for (let j = 0; j < 60 && masihJalan(t); j++) {
+                const buka = t.filter((x) => x.status === "buka"), x = buka[pilih(buka.length)], h = s.find((y) => y.kode === x.langkah)!.hasil, dulu = new Set(buka.map((y) => y.urut)); t = maju(s, t, x.urut, h[h.length > 1 && j < 16 && acak() < 0.45 ? 1 : 0].nama) as Tugas[];
+                const belum = (u: number): boolean => t.some((w) => w.dari.includes(u) && /^[pq]/.test(w.langkah) && (w.status === "buka" || w.status === "tunggu" || belum(w.urut)));
+                for (const y of t) if (y.status === "buka" && !dulu.has(y.urut) && /^[st]/.test(y.langkah)) { terbuka++; const minta = periksa.find((k) => { const w = t.filter((z) => z.langkah === k).at(-1)!; return w.hasil === "Tolak" && belum(w.urut); }); assert.ok(!minta, `${y.langkah} terbuka selagi perbaikan dari ${minta} belum selesai: ${lihat(t)} ${JSON.stringify(s.map((w) => [w.kode, w.hasil.map((v) => v.ke)]))}`); }
+            }
         }
     }
     assert.ok(terbuka > 1000, String(terbuka));

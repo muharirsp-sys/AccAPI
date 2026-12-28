@@ -5,7 +5,7 @@
  */
 import { sql, type SQL } from "drizzle-orm";
 import { KELOMPOK, OBJEK, SUMBER as ASAL, TINDAKAN, kalimat, kurangCoba, teksMasa } from "@/lib/aturan/aturan";
-import { SIAPA_MULAI, asalLangkah, kurangCoba as kurangAlur, lanjutnya, namaPetugas, syaratnya } from "@/lib/alur/aturan";
+import { SIAPA_MULAI, asalLangkah, catatanUrutan, kurangCoba as kurangAlur, lanjutnya, namaPetugas, syaratnya } from "@/lib/alur/aturan";
 import type { Alur } from "@/lib/alur/db";
 import type { Aturan } from "@/lib/aturan/mesin";
 import { namaMasa, type BarisRancangan } from "@/lib/buku/aturan";
@@ -93,7 +93,7 @@ const SUMBER: Record<JenisSetuju, { izin: string; terlarang?: true; muat: (hariI
             (SELECT count(*)::int FROM alur_kerja k WHERE k.kode = a.kode AND k.status = 'jalan') AS jalan, ${iso(sql`coalesce(a.diajukan_pada, a.dibuat_pada)`)} AS pada FROM alur a WHERE a.status = 'ajukan' AND ${yang(sql`a.id`, hanya)} ORDER BY a.diajukan_pada LIMIT ${MAKS}`))
         .map((a) => ({ id: a.id, judul: `${a.nomor}${a.ke > 1 ? ` versi ${a.ke}` : ""}: ${a.nama}`, pengaju: a.olehNama, pengajuId: a.olehId, diajukan: a.pada, milik: [a.olehId], cek: a.versi,
             rinci: isi(["Kegunaan", a.tujuan], ["Yang boleh memulai", `${SIAPA_MULAI[a.pemulai.jenis]} ${a.pemulai.nama}`.trim()], ...a.langkah.map((l, i): [string, string] => [`Langkah ${i + 1}`, `${l.nama} (${namaPetugas(l.petugas)}, ${l.jam} jam kerja). ${l.tugas.replace(/([^.!?])$/, "$1.")} ${l.hasil.map((h) => `${h.nama}: ${lanjutnya(h, a.langkah, l.kode)}`).join("; ")}.${asalLangkah(a.langkah, l.kode).length > 1 ? ` Dituju beberapa langkah: ${syaratnya(l.tunggu).toLowerCase()}.` : ""}`]), ["Berlaku", teksMasa(a)], ["Penanggung jawab", a.pemilikNama], ["Yang berubah", a.ubahKet], ["Pekerjaan berjalan", a.jalan ? `${a.jalan} pekerjaan tetap memakai versi lamanya` : null]),
-            perhatian: kurangAlur(a.coba) })) },
+            perhatian: [...kurangAlur(a.coba), ...catatanUrutan(a.langkah, a.coba)] })) },
 };
 export async function muatTunggu(jenis: readonly JenisSetuju[], hariIni: string, hanya?: string): Promise<BarisTunggu[]> {
     return (await Promise.all(jenis.map(async (j) => { const s = SUMBER[j]; return (await s.muat(hariIni, hanya)).map((x): BarisTunggu => ({ wajib: "", cek: null, izin: s.izin, terlarang: s.terlarang === true, ...x, nilai: typeof x.nilai === "number" ? Math.round(x.nilai * 100) / 100 : null, jenis: j })); }))).flat();

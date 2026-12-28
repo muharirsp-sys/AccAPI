@@ -13,7 +13,7 @@ import { Tunggu } from "@/app/(dashboard)/pusat-barang/bersama";
 import { Baris, angka } from "@/app/(dashboard)/tutup-buku/bersama";
 import { Riwayat } from "@/app/(dashboard)/umum/bersama";
 import { Button, EmptyState, KeyValues, MessageStrip, Section } from "@/components/fiori/core";
-import { BATAS_ALUR as B, SIAPA_MULAI, ikutUrutan, maju, mulaiAlur, susunGambar, type Langkah } from "@/lib/alur/aturan";
+import { BATAS_ALUR as B, SIAPA_MULAI, kalimatUrutan, maju, mulaiAlur, susunGambar, type Langkah } from "@/lib/alur/aturan";
 import type { RincianAlur } from "@/lib/alur/lihat";
 import { teksMasa } from "@/lib/aturan/aturan";
 import { waktuWita } from "@/lib/tampil";
@@ -69,7 +69,7 @@ export default function Rinci(p: Dasar) {
 }
 /** Semua kemungkinan dijalankan di atas kertas dan petugas tiap langkah dicari hari ini (Q816, Q822). */
 function Mencoba({ d, boleh, onJadi }: { d: DataRinci; boleh: boolean; onJadi: () => void }) {
-    const nama = (k: string) => d.r.langkah.find((l) => l.kode === k)!.nama, kembali = susunGambar(d.r.langkah).garis.filter((g) => g.balik).map((g) => `${nama(g.dari)} (${g.label}) ke ${nama(g.ke)}`), urutan = ikutUrutan(d.r.langkah);
+    const nama = (k: string) => d.r.langkah.find((l) => l.kode === k)!.nama, kembali = susunGambar(d.r.langkah).garis.filter((g) => g.balik).map((g) => `${nama(g.dari)} (${g.label}) ke ${nama(g.ke)}`), urutan = kalimatUrutan(d.r.langkah);
     const c = d.r.coba, [sibuk, setSibuk] = useState(false), [galat, setGalat] = useState("");
     const coba = async () => { setSibuk(true); setGalat(""); try { await tindak("coba", { id: d.r.id, versi: d.r.versi }); onJadi(); } catch (e) { setGalat(pesan(e)); } finally { setSibuk(false); } };
     return (
@@ -78,8 +78,8 @@ function Mencoba({ d, boleh, onJadi }: { d: DataRinci; boleh: boolean; onJadi: (
                 {galat && <MessageStrip tone="neg" title="Belum bisa dicoba.">{galat}</MessageStrip>}
                 {d.kurang.length > 0 ? <MessageStrip tone="warn" title="Belum bisa diajukan."><Butir isi={d.kurang} label="Yang masih kurang" /></MessageStrip> : <MessageStrip tone="pos" title="Semua pemeriksaan lolos.">{d.keadaan === "draf" ? "Alurnya bisa diajukan." : "Percobaannya diulang saat disahkan."}</MessageStrip>}
                 {c && c.akhir > 0 && <KeyValues items={[["Cara pekerjaannya bisa berakhir", `${angka(c.akhir)}${c.penuh ? " atau lebih. Kemungkinannya terlalu banyak untuk dicoba semua" : ", semuanya sudah dicoba"}`], ["Langkah yang dikerjakan", c.terpendek === c.terpanjang ? `${c.terpendek}` : `${c.terpendek} sampai ${c.terpanjang}, menurut hasilnya`], ...(c.lewat.length ? [["Bisa tidak dikerjakan", c.lewat.join(", ")] as [string, string]] : [])]} />}
-                {kembali.length > 0 && <div><b>Hasil yang mengembalikan pekerjaan</b><Butir isi={kembali} label="Hasil yang mengembalikan pekerjaan" />{urutan.length > 0 && <Catatan>{urutan.map((x) => `"${x.langkah.nama}" dianggap lebih awal daripada ${x.lain.map((l) => `"${l.nama}"`).join(" dan ")} karena ditulis lebih dulu.`).join(" ")} Bila terbalik, geser urutan langkahnya.</Catatan>}</div>}
-                {c && c.dulu.length > 0 && <div><b>Yang didahulukan bila saling menunggu</b><Butir isi={c.dulu.map(([x, y]) => `"${x}" sebelum "${y}"`)} label="Yang didahulukan bila saling menunggu" /><Catatan>Bila terbalik, periksa urutan hasilnya: hasil yang biasa ditulis lebih dulu.</Catatan></div>}
+                {kembali.length > 0 && <div><b>Hasil yang mengembalikan pekerjaan</b><Butir isi={kembali} label="Hasil yang mengembalikan pekerjaan" />{urutan.length > 0 && <Catatan>{urutan.join(" ")} Bila terbalik, geser urutan langkahnya.</Catatan>}</div>}
+                {c && c.dulu.length > 0 && <div><b>Yang didahulukan bila saling menunggu</b><Butir isi={c.dulu.map(([x, y]) => `"${x}" sebelum "${y}"`)} label="Yang didahulukan bila saling menunggu" /><Catatan>Bila terbalik, periksa urutan hasilnya: hasil yang biasa ditulis lebih dulu.{c.penuh && " Tidak semua kemungkinan sempat dicoba, jadi daftar ini bisa belum lengkap."}</Catatan></div>}
             </div>
             {c && <><div className="fi-sect-in"><b>Yang akan menerima tiap langkah</b></div><ul style={POLOS}>{c.petugas.map((x) => <Baris key={x.langkah} judul={x.langkah} ket={x.ket ? titik(x.ket) : x.jumlah ? `${x.nama.join(", ")}${x.jumlah > x.nama.length ? ` dan ${x.jumlah - x.nama.length} orang lain` : ""}` : "Belum ada orangnya"} />)}</ul></>}
         </Section>
