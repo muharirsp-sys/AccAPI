@@ -260,9 +260,14 @@ test("PG retur: langsung diputuskan dari riwayat faktur dan retur toko, tanpa me
     const { migrations } = await import("../../scripts/migrate-pg.mjs") as { migrations: { nama: string; sudahAda: string; sql: string }[] };
     const { bacaSisa } = await import("../retur/sisa-db.ts"), hitung = async () => { const h = (await bacaSisa({ customerNo: "C-A1-CS", custCode: "C-A1", principle: "CUSSONS", kodeBarang: "SP", satuan: [{ nama: "PCS", isi: 1 }], minta: 1, kondisi: "rusak" })).hitung; return [h.diretur, h.berjalan, h.sisa]; };
     assert.deepEqual(await hitung(), [10, 25, 20]);
+    // SRB ditutup: hanya yang benar-benar diambil dari toko yang mengurangi sisa, bukan jumlah yang disetujui.
+    await pool.query(`UPDATE srb SET status = 'selesai', selesai_pada = now() WHERE id = $1`, [srb.id]);
+    assert.deepEqual(await hitung(), [10, 0, 45]);
+    await pool.query(`INSERT INTO srb_ambil (kiriman, srb_id, retur_id, jumlah, kondisi, foto, oleh, nama, kejadian_pada) VALUES ('k-uji', $1, $2, 7, 'sesuai', '/api/uploads/form-kontrol/x.jpg', 'drv', 'DRV', now())`, [srb.id, id1]);
+    assert.deepEqual(await hitung(), [10, 7, 38]);
     await pool.query(`INSERT INTO sales_return (id, number, trans_date, customer_no, total_amount) VALUES (4, 'RJN/2612/CS00002', '29/12/2026', 'C-A1-CS', 250)`);
     await pool.query(`INSERT INTO retur_barang (retur_id, total, barang) VALUES (4, 250, '[{"no":"SP","dpp":250,"qty":25}]')`);
-    await pool.query(`UPDATE srb SET status = 'selesai', selesai_pada = now(), retur_accurate = 'RJN/2612/CS00002', retur_accurate_pada = now() WHERE id = $1`, [srb.id]);
+    await pool.query(`UPDATE srb SET retur_accurate = 'RJN/2612/CS00002', retur_accurate_pada = now() WHERE id = $1`, [srb.id]);
     assert.deepEqual(await hitung(), [35, 0, 20]);
     // Riwayat sebelum Accurate (0079): ikut pembelian dan returnya, faktur terlama dulu; divisi lain tidak ikut; faktur saldo awal bernomor lama tidak dianggap belum terbaca.
     await pool.query(`INSERT INTO sales_invoice (id, number, trans_date, customer_no, raw_data) VALUES (26, 'INV/2510/CS0007', '10/10/2025', 'C-A1-CS', '{"id":26}'), (27, 'INV/2612/CS00027', '10/12/2026', 'C-A1-CS', '{"id":27}')`);
@@ -288,6 +293,7 @@ test("PG retur: langsung diputuskan dari riwayat faktur dan retur toko, tanpa me
         assert.deepEqual((await c.query(`SELECT p FROM unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) p WHERE has_table_privilege($1, 'riwayat_lama', p)`, [peran])).rows, [{ p: "SELECT" }]);
     } finally { await c.query("ROLLBACK"); c.release(); }
     await pool.query("DELETE FROM riwayat_lama"); await pool.query("DELETE FROM sales_invoice WHERE id IN (26, 27)");
+    await pool.query(`DELETE FROM srb_ambil`);
     await pool.query(`DELETE FROM retur_kunjungan`);
     await pool.query(`DELETE FROM srb`);
 });

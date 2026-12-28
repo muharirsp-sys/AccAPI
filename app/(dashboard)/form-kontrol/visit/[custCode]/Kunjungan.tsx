@@ -385,8 +385,8 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const allMerchDone = nMerch === MERCH_STEPS.length;
     const checkinDone = Boolean(checkinPhoto || ao?.checkinPhotoUrl);
     const checkoutDone = Boolean(checkoutPhoto || ao?.checkoutPhotoUrl);
-    // Penawaran item super: tidak ada bila menawarkan memang tidak mungkin (toko tutup, menolak, cek outlet, toko baru) atau tidak ada yang wajib.
-    const perluTawar = !noo && !STOK_TANPA_TAWAR.includes(ao?.stokLewat ?? "") && (!saranIs || saranIs.wajib.length > 0);
+    // Penawaran item super: tidak ada bila menawarkan memang tidak mungkin (toko tutup, menolak, cek outlet, toko baru) atau tidak ada yang wajib. Yang sudah dijawab tetap bisa diubah.
+    const perluTawar = !noo && !STOK_TANPA_TAWAR.includes(ao?.stokLewat ?? "") && (!saranIs || saranIs.wajib.length > 0 || saranIs.tersimpan.length > 0);
     const tawarTersimpan = saranIs !== null && isKurang === 0 && !ubahTawar;
     const adaDipesan = perluTawar && Object.values(jawaban).some((j) => j.dipesan === true);
     // Ada item super yang dipesan = hasil kunjungannya pasti Order.
@@ -761,7 +761,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                     {adaDipesan && <p className="fi-small fi-muted">Ada item super yang dipesan, jadi hasilnya Order.</p>}
                     <div className={`grid ${pilihanHasil.length === 1 ? "grid-cols-1" : data.nka ? "grid-cols-3" : "grid-cols-2"} gap-3`} role="radiogroup" aria-label="Hasil kunjungan">
                         {pilihanHasil.map((s) => (
-                            <label key={s} className="fi-btn fi-btn--secondary" style={{ height: "auto", minHeight: 64, padding: "10px 12px", flexDirection: "column", gap: 6, whiteSpace: "normal",
+                            <label key={s} className="fi-btn fi-btn--secondary" style={{ height: "auto", minHeight: 64, padding: "10px 12px", flexDirection: "column", gap: 6, whiteSpace: "normal", textAlign: "center",
                                 ...(orderStatus === s ? { background: s !== "not_order" ? "var(--pos-bg)" : "var(--neg-bg)", borderColor: s !== "not_order" ? "var(--pos)" : "var(--neg)", color: s !== "not_order" ? "var(--pos)" : "var(--neg)" } : {}) }}>
                                 <input type="radio" name="hasil-kunjungan" value={s} checked={orderStatus === s} onChange={() => { setOrderStatus(s); setGalat(""); }}
                                     style={{ width: 20, height: 20, minHeight: 0, minWidth: 0, margin: 0, accentColor: "var(--primary)" }} />
