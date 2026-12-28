@@ -19,7 +19,8 @@ export async function ringkas(pool, { cek = false, jedaMs = 100, log = console.l
     for (const [tabel, fungsi] of TABEL) {
         const h = { dibaca: 0, diringkas: 0, rusak: 0, berubah: 0, sebelum: 0, sesudah: 0 };
         for (let akhir = 0; ;) {
-            const { rows } = await pool.query(`SELECT id::text AS id, xmin::text AS versi, raw_data #>> '{}' AS isi FROM ${tabel} WHERE id > $1 AND raw_data IS NOT NULL ORDER BY id LIMIT ${PER_AMBIL}`, [akhir]);
+            // ORDER BY t.id, bukan id: nama kolom hasilnya teks, jadi urutannya bukan angka, indeksnya tidak terpakai, dan ada baris yang terlewat.
+            const { rows } = await pool.query(`SELECT t.id::text AS id, t.xmin::text AS versi, t.raw_data #>> '{}' AS isi FROM ${tabel} t WHERE t.id > $1 AND t.raw_data IS NOT NULL ORDER BY t.id LIMIT ${PER_AMBIL}`, [akhir]);
             if (rows.length === 0) break;
             akhir = Number(rows.at(-1).id);
             const id = [], versi = [], isi = [];
