@@ -949,7 +949,8 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
      -> VA per transaksi (Forisa MT, owner 9 Des 2026): master KETERANGAN "VA PER TRANSAKSI" -> wajib jenis VA; jenis VA =
         No. VA per rekaman (payload nomor_va, disimpan ke lpb.nomor_va, 8–30 digit), SPPD satu blok per nomor VA (nominal =
         jumlah invoice ber-VA itu; owner 19 Des 2026: satu VA boleh untuk beberapa invoice principal yang sama dalam satu
-        pengajuan, VA milik principal/pengajuan lain ditolak), potongan ditolak; buat ulang memakai VA tersimpan; ekspor/cadangan kolom "No VA"
+        pengajuan, VA milik principal/pengajuan lain ditolak; KECUALI URC yang VA-nya tetap, owner 28 Des 2026: boleh berulang di
+        pengajuan URC berikutnya, shared._PRINCIPAL_VA_TETAP), potongan ditolak; buat ulang memakai VA tersimpan; ekspor/cadangan kolom "No VA"
      -> LPB LUNAS DI ACCURATE (owner 10 Des 2026: tidak bisa diajukan lagi; LPB = Faktur Pembelian Accurate, nomor sama):
         shared.baca_status_faktur -> Next POST /api/internal/faktur-pembelian (Bearer CRON_SECRET; kredensial sistem
         resolveSyncCredentials; lib/pembayaran/faktur-pembelian.ts: purchase-invoice/list.do primeOwing ≤ 0,5 = lunas, nomor
