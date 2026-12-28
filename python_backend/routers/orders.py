@@ -146,7 +146,7 @@ def dukungan_order(rules, result):
     """Bahan tanda untung rendah saja: yang tidak bisa dihitung tidak boleh menggagalkan pratinjau maupun rincian order."""
     try:
         return dukungan_principal(rules, result)
-    except (ArithmeticError, IndexError, KeyError, TypeError, ValueError):
+    except (RecursionError, ArithmeticError, IndexError, KeyError, TypeError, ValueError):
         logging.getLogger(__name__).exception("dukungan principal tidak terhitung")
         return {}
 

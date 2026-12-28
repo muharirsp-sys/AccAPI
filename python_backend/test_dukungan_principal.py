@@ -41,6 +41,11 @@ def main():
     baris[:] = [dict(code="A", unit="KRT", quantity="10", price="100000"), dict(code="B", unit="KRT", quantity="1", price="50000")]
     # Banyak program berpersen sama di satu barang tetap selesai seketika, bukan mencoba semua susunannya satu per satu.
     assert _porsi_principal([(True, [(Decimal(5), i % 2 == 0)]) for i in range(60)], [Decimal(5)] * 30) == 0
+    # Order sangat besar dengan program per barang tidak menumpuk calon yang sama.
+    baris[:] = [dict(code=f"K{i}", unit="KRT", quantity="10", price="100000") for i in range(400)]
+    d, _ = hitung(*(program(f"P{n}", [b["code"] for b in baris], dict(minimum="1", percentages=["5"], beban=["P" if n else "D"]), mix=False, priority=n + 1) for n in range(4)))
+    assert len(d) == 400 and d["K7|KRT"] == "135493.75", d.get("K7|KRT")
+    baris[:] = [dict(code="A", unit="KRT", quantity="10", price="100000"), dict(code="B", unit="KRT", quantity="1", price="50000")]
     # Persen beban distributor dengan potongan rupiah dari principal di tingkat yang sama.
     assert hitung(program("P1", ["A"], dict(minimum="1", percentages=["5"], beban=["D"], rupiah="20000")))[0] == {"A|KRT": "20000.00"}
     # Hasil yang rantainya tidak cocok dengan aturannya tidak dianggap diganti principal.

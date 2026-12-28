@@ -516,13 +516,15 @@ def dukungan_principal(rules, result):
     memotongnya (tidak bisa digabung, belum sampai batas, kuota habis). Beberapa program berpersen sama = dipakai yang porsi principalnya paling
     kecil, dan rantai persen yang tidak bisa dijelaskan = tidak dianggap diganti, supaya untung tidak terlihat lebih besar dari sebenarnya. Tidak mengubah `result`, jadi sidik order tidak ikut berubah.
     """
-    program, calon, hasil = {rule["id"]: rule for rule in rules}, [], {}
+    program, calon, hasil, sudah = {rule["id"]: rule for rule in rules}, [], {}, set()
     for pakai in result.get("applications") or []:
         aturan = program.get(pakai["program_id"]) or {}
         tier = next((t for t in aturan.get("tiers") or [] if t["minimum"] == pakai["minimum"]), None)
         beban = (tier or {}).get("beban") or []
         tahap = [(number(p), not beban or beban[i] == "P") for i, p in enumerate((tier or {}).get("percentages") or []) if number(p) > 0]
-        if tahap and number(pakai["discount"]) > 0:
+        # Program per barang tercatat sekali untuk tiap barangnya, tetapi memotong satu baris paling banyak sekali.
+        if tahap and number(pakai["discount"]) > 0 and (pakai["program_id"], pakai["minimum"]) not in sudah:
+            sudah.add((pakai["program_id"], pakai["minimum"]))
             calon.append((set(aturan.get("codes") or []), (bool(aturan.get("stacking")), tahap)))
     for line in result.get("lines") or []:
         rupiah = number(line.get("cash") or 0)
