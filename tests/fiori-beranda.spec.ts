@@ -180,6 +180,6 @@ test("K3: profil Kasir — tiga tile dari ringkasan; belum terbaca bukan 0 dan b
     const sebelum = urls.length;
     await page.goto("/?grup=om");
     await expect(page.getByRole("region", { name: "Pintasan" }).getByRole("link").first()).toHaveAttribute("href", "/kasir");
-    await expect(tugas.getByRole("link")).toHaveText([/Penutupan hari/, /Pengiriman/]);
+    await expect(tugas.getByRole("link")).toHaveText([/^Pusat Persetujuan/, /^Penutupan hari/, /^Pengiriman/, /^Menunggu Anda/], { timeout: 60_000 }); // dua ubin membaca basis, jadi bisa lebih lambat dari tiruan
     expect(urls.length).toBe(sebelum);
 });

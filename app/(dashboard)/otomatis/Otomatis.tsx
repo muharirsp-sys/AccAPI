@@ -26,7 +26,7 @@ const useOtomatis = <T,>(kueri = "") => useLoad(useCallback(() => baca(URL_O + k
 const NADA: Record<KeadaanKerja, Tone> = { gagal: "neg", telat: "warn", jeda: "info", mati: "neu", belum: "neu", sehat: "pos" };
 const Lencana = ({ k }: { k: KeadaanKerja }) => <StatusBadge tone={NADA[k]}>{KEADAAN[k]}</StatusBadge>;
 const lamaTeks = (ms: number) => (ms < 1000 ? "kurang dari 1 detik" : ms < 90_000 ? `${angka(Math.round(ms / 1000))} detik` : `${angka(Math.round(ms / 60_000))} menit`);
-const terakhir = (r: BarisKerja) => { const t = (r.berhasilPada ?? "") > (r.gagalPada ?? "") ? r.berhasilPada : r.gagalPada; return t ? `${waktuWita(t)} WITA` : "Belum pernah"; };
+const terakhir = (r: BarisKerja) => { const t = (r.berhasilPada ?? "") > (r.gagalPada ?? "") ? r.berhasilPada : r.gagalPada; return t ? `${waktuWita(t)} WITA` : "Belum pernah berjalan"; };
 const hariIni = (r: { berhasil: number; gagal: number }) => (r.berhasil || r.gagal ? [r.berhasil && `${angka(r.berhasil)} berhasil`, r.gagal && `${angka(r.gagal)} gagal`].filter(Boolean).join(", ") : "Belum berjalan");
 
 export default function Otomatis() { return <Kerangka judul="Pekerjaan Otomatis" alamat="/otomatis" bagian={BAGIAN} awal={{ bagian: "daftar", ...(typeof window === "undefined" ? {} : { id: new URLSearchParams(window.location.search).get("id") ?? undefined }) }} isi={Isi} />; }
@@ -49,7 +49,7 @@ function Daftar({ isi, d }: { isi: Data; d: Dasar }) {
                     { key: "akhir", header: "Terakhir berjalan", cell: terakhir },
                     { key: "pic", header: "Penanggung jawab", cell: orang },
                 ]}
-                mobileItem={(r) => <ListItem onClick={() => buka(r)} doc={kerja(r.kode).nama} badge={<Lencana k={r.keadaan} />} title={hariIni(r)} meta={`Terakhir ${terakhir(r)}. Penanggung jawab: ${orang(r).toLowerCase() === "belum ada" ? "belum ada" : orang(r)}`} />}
+                mobileItem={(r) => <ListItem onClick={() => buka(r)} nama={kerja(r.kode).nama} badge={<Lencana k={r.keadaan} />} title={hariIni(r)} meta={`${r.berhasilPada || r.gagalPada ? `Terakhir ${terakhir(r)}` : "Belum pernah berjalan"}. Penanggung jawab: ${orang(r) === "Belum ada" ? "belum ada" : orang(r)}`} />}
                 empty={{ title: "Belum ada pekerjaan", message: "Daftarnya kosong." }} />
             <Section title="Berjalan di server" subtitle="Tidak melapor ke aplikasi, jadi hasilnya tidak tampil di sini."><ul style={POLOS}>{isi.server.map((s) => <Baris key={s.nama} judul={s.nama} ket={s.jadwal}><Catatan>{s.guna}</Catatan></Baris>)}</ul></Section>
         </>
@@ -68,12 +68,12 @@ function Rinci({ r, isi, d, ulang }: { r: BarisKerja; isi: Data; d: Dasar; ulang
                     {r.keadaan === "telat" && <MessageStrip tone="warn" title="Belum berjalan sesuai jadwal.">Terakhir berjalan {terakhir(r)}. Pekerjaan yang berhenti tidak mencatat kegagalan, jadi beri tahu IT.</MessageStrip>}
                     {r.keadaan === "belum" && <MessageStrip tone="info" title="Belum ada catatan.">Pencatatan dimulai sejak putaran berikutnya.</MessageStrip>}
                     {r.keadaan === "mati" && <MessageStrip tone="info" title="Dimatikan dari setelan server.">Jadwalnya tetap berjalan, tetapi pekerjaannya dilewati.</MessageStrip>}
-                    <KeyValues items={[["Jadwal", `${k.jadwal} WITA`], ["Tingkat risiko", `${tingkat}. ${artinya}`], ["Hari ini", hariIni(r)], ["Terakhir berhasil", r.berhasilPada ? `${waktuWita(r.berhasilPada)} WITA` : "Belum pernah"], ["Lama putaran terakhir", r.lamaMs || r.berhasilPada ? lamaTeks(r.lamaMs) : "-"], ["Pemilik", r.pemilik || "Belum ada"], ["Penanggung jawab saat gagal", r.pic || "Belum ada"], ["Bisa dijeda", k.jeda ? "Ya, dengan alasan dan tanggal berjalan lagi" : "Tidak, karena pekerjaan ini menjaga data tetap benar"]]} />
+                    <KeyValues items={[["Jadwal (WITA)", k.jadwal], ["Tingkat risiko", `${tingkat}. ${artinya}`], ["Hari ini", hariIni(r)], ["Terakhir berhasil", r.berhasilPada ? `${waktuWita(r.berhasilPada)} WITA` : "Belum pernah"], ["Lama putaran terakhir", r.lamaMs || r.berhasilPada ? lamaTeks(r.lamaMs) : "-"], ["Pemilik", r.pemilik || "Belum ada"], ["Penanggung jawab saat gagal", r.pic || "Belum ada"], ["Bisa dijeda", k.jeda ? "Ya, dengan alasan dan tanggal berjalan lagi" : "Tidak, karena pekerjaan ini menjaga data tetap benar"]]} />
                     {k.tautan && <Link className="fi-link" href={k.tautan}>Buka menunya</Link>}
                 </div>
             </Section>
             {!load.data ? <Tunggu load={load} ulang={muat} label="Hasil" /> : <>
-                <Section title="Hasil 14 hari terakhir">{load.data.hari.length ? <ul style={POLOS}>{load.data.hari.map((h) => <Baris key={h.tanggal} judul={tanggalWita(h.tanggal)} ket={h.dijeda && !h.berhasil && !h.gagal ? "Dilewati" : hariIni(h)} lencana={h.gagal ? <StatusBadge tone="neg">{angka(h.gagal)} gagal</StatusBadge> : undefined}>{h.sebab && <Catatan>Kegagalan terakhir: {h.sebab}</Catatan>}</Baris>)}</ul> : <EmptyState title="Belum ada catatan" message="Hasil tiap hari tampil di sini sesudah pekerjaannya berjalan." />}</Section>
+                <Section title="Hasil 14 hari terakhir">{load.data.hari.length ? <ul style={POLOS}>{load.data.hari.map((h) => <Baris key={h.tanggal} judul={tanggalWita(h.tanggal)} ket={h.dijeda && !h.berhasil && !h.gagal ? "Dilewati" : h.berhasil ? `${angka(h.berhasil)} berhasil` : undefined} lencana={h.gagal ? <StatusBadge tone="neg">{angka(h.gagal)} gagal</StatusBadge> : undefined}>{h.sebab && <Catatan>Kegagalan terakhir: {h.sebab}</Catatan>}</Baris>)}</ul> : <EmptyState title="Belum ada catatan" message="Hasil tiap hari tampil di sini sesudah pekerjaannya berjalan." />}</Section>
                 <Riwayat rows={load.data.riwayat} title="Riwayat pengaturan" />
             </>}
             {buka === "pemilik" && <AturPemilik r={r} calon={isi.calon} {...bentuk} />}

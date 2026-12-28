@@ -30,7 +30,7 @@ function Tabel({ judul, rows, kosong }: { judul: string; rows: BarisTahap[]; kos
             { key: "lalu", header: "28 hari sebelumnya", align: "end", cell: (r) => (r.lalu.jumlah ? `${lamaTeks(r.lalu.tengah)}, ${angka(r.lalu.jumlah)} ${r.satuan}` : "Belum ada") },
             { key: "beda", header: "Perubahan", cell: banding },
         ]}
-        mobileItem={(r) => <ListItem doc={r.nama} title={r.kini.jumlah ? `Biasanya ${lamaTeks(r.kini.tengah)}` : "Belum ada catatan"} meta={`${angka(r.kini.jumlah)} ${r.satuan}. Yang paling lama ${isi(r, r.kini.lama)}. ${banding(r)}${r.lalu.jumlah ? `, sebelumnya ${lamaTeks(r.lalu.tengah)}` : ""}`} />}
+        mobileItem={(r) => <ListItem nama={r.nama} title={r.kini.jumlah ? `Biasanya ${lamaTeks(r.kini.tengah)}` : "Belum ada catatan"} meta={r.kini.jumlah ? `${angka(r.kini.jumlah)} ${r.satuan}. Yang paling lama ${isi(r, r.kini.lama)}. ${banding(r)}${r.lalu.jumlah ? `, sebelumnya ${lamaTeks(r.lalu.tengah)}` : ""}` : undefined} />}
         empty={{ title: "Belum ada catatan", message: kosong }} />;
 }
 export default function Tahap() {
