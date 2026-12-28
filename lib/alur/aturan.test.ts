@@ -139,7 +139,7 @@ test("langkah gabungan tidak terbuka selama ada yang ditolak dan belum selesai d
         const betulkan = new Set<string>(); for (let ubah = true; ubah;) { ubah = false; for (const x of s) if (!betulkan.has(x.kode) && x.hasil.every((h) => h.ke.some((k) => kembaliKe(s, x.kode, [k]) || betulkan.has(k)))) { betulkan.add(x.kode); ubah = true; } }
         // Yang hasil biasanya mengembalikan pekerjaan boleh mendahului yang masih menunggu, tetapi tidak yang sedang dikerjakan.
         const pulang = (k: string, lihat = new Set<string>()): boolean => !lihat.has(k) && (lihat.add(k), s.find((q) => q.kode === k)!.hasil[0].ke.some((x) => kembaliKe(s, k, [x]) || betulkan.has(x) || pulang(x, lihat)));
-        const sampai = (dari: string, ke: string) => { const ada = new Set<string>(), antre = [dari]; while (antre.length) for (const x of s.find((q) => q.kode === antre.pop())!.hasil.flatMap((h) => h.ke)) if (!ada.has(x)) { ada.add(x); antre.push(x); } return ada.has(ke); };
+        const sampai = (dari: string, ke: string) => { const ada = new Set(s.find((q) => q.kode === dari)!.hasil.flatMap((h) => h.ke)); for (const k of ada) for (const x of s.find((q) => q.kode === k)!.hasil.flatMap((h) => h.ke)) ada.add(x); return ada.has(ke); };
         let t = mulaiAlur(s);
         for (let j = 0; j < 30 && masihJalan(t); j++) {
             const buka = t.filter((x) => x.status === "buka"), x = buka[acak(buka.length)], h = s.find((y) => y.kode === x.langkah)!.hasil, pilih = h[acak(h.length)], dulu = new Set(buka.map((y) => y.urut)), m = maju(s, t, x.urut, pilih.nama) as Tugas[]; t = m;
