@@ -21,13 +21,13 @@ async function ubah(request: NextRequest, context: Context, pasang: boolean) {
     if (pasang) {
         const body = await request.json().catch(() => null);
         groupId = typeof body?.groupId === "string" ? body.groupId.trim() : "";
-        if (!groupId) return galat(400, "INPUT_TIDAK_VALID", "groupId wajib diisi");
+        if (!groupId) return galat(400, "INPUT_TIDAK_VALID", "Pilih grup dulu.");
     }
     const now = new Date();
     try {
         const h = await transaksiOtorisasi(actor.id, async (tx) => {
             const t = await userTarget(tx, id);
-            if (groupId && !(await anggota(tx, id, groupId))) throw new GalatOtorisasi(404, "BUKAN_ANGGOTA", "User bukan anggota grup ini");
+            if (groupId && !(await anggota(tx, id, groupId))) throw new GalatOtorisasi(404, "BUKAN_ANGGOTA", "User bukan anggota grup ini.");
             const lama = await mulaiUtama(tx, id);
             await pasangBintang(tx, id, groupId);
             const hasil = await selesaiUtama(tx, id, lama);

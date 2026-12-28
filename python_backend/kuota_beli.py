@@ -131,9 +131,9 @@ def baca_rincian(data, label):
         if indeks["kode"] is not None and indeks["qty"] is not None:
             break
     else:
-        raise ValueError(f"{label}: kepala kolom KODE BARANG dan QTY tidak ditemukan")
+        raise ValueError(f"{label}: judul kolom KODE BARANG dan QTY tidak ditemukan")
     if indeks["diskon"] is None or indeks["satuan"] is None:
-        raise ValueError(f"{label}: kolom 'Diskon %' dan SATUAN wajib ada; ekspor ulang dengan templat rincian yang memuat diskon")
+        raise ValueError(f"{label}: kolom 'Diskon %' dan SATUAN harus ada. Ekspor ulang dari Accurate dengan format rincian yang memuat diskon")
     hasil = []
     for nomor, isi in enumerate(baris, start=2):
         ambil = lambda kunci: isi[indeks[kunci]] if indeks[kunci] is not None and indeks[kunci] < len(isi) else None

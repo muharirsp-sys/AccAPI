@@ -10,8 +10,10 @@
  *           cache `claim_workflow.noClaim` bila workflow hanya punya
  *           satu submission. Audit `claim_submission_updated` dan
  *           opsional `no_claim_assigned` + `no_claim_synced_to_off`.
+ *           Hanya berkas Draft / Need Revision. No Claim berganti = PDF berkas itu dilepas
+ *           (persetujuan Tax tetap); No Claim yang sama dengan berkas lain = berkas digabung,
+ *           PDF keduanya dilepas dan tahap Tax dihitung lagi dari isi gabungan.
  */
-import { unlink } from "node:fs/promises";
 import { NextResponse } from "next/server";
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -25,18 +27,18 @@ import {
     assertSubmissionBelongsToWorkflow,
     claimAuditScopes,
     claimSubmissionScopeList,
-    claimWorkflowStatuses,
     getOffFinanceGateForNoClaim,
-    isSubmissionEditableWorkflowStatus,
-    isPathInsideClaimDocumentRoot,
     NO_CLAIM_MAX_LENGTH,
     recalcSubmissionTotals,
-    recalcWorkflowAggregateFromSubmissions,
+    recalcWorkflowAggregateWithPayments,
     requireClaimSession,
     SCOPE_LABEL_MAX_LENGTH,
     writeClaimAudit,
     lockClaimWorkflow,
 } from "@/lib/claim-workflow";
+import { hapusBerkasPdf, kosongkanDokumenBerkas } from "@/lib/claim-workflow/berkas-db";
+import { berkasTerbuka } from "@/lib/claim-workflow/tax";
+import { nilaiKembar } from "@/lib/off-program-control/helpers";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 
 type Context = { params: Promise<{ id: string; submissionId: string }> };
@@ -49,7 +51,7 @@ function isValidScope(value: unknown): value is typeof claimSubmissionScopeList[
 export async function GET(_request: Request, context: Context) {
     const actor = await requireClaimSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     const gate = await requirePermissionH("claim_workflow.view");
     if (gate.response) return gate.response;
@@ -64,7 +66,7 @@ export async function GET(_request: Request, context: Context) {
             return NextResponse.json({
                 ok: false,
                 code: err.code || "CLAIM_SUBMISSION_NOT_FOUND",
-                error: err.message || "Claim Submission not found",
+                error: err.message || "Berkas klaim tidak ditemukan. Muat ulang halaman.",
             }, { status: err.status || 404 });
         }
 
@@ -86,7 +88,7 @@ export async function GET(_request: Request, context: Context) {
         console.error("[CLAIM SUBMISSION DETAIL ERROR]", error);
         return NextResponse.json({
             ok: false,
-            error: "Gagal mengambil detail Claim Submission.",
+            error: "Detail berkas klaim gagal dimuat.",
         }, { status: 500 });
     }
 }
@@ -94,7 +96,7 @@ export async function GET(_request: Request, context: Context) {
 export async function PATCH(request: Request, context: Context) {
     const actor = await requireClaimSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     const gate = await requirePermissionH("claim_workflow.update");
     if (gate.response) return gate.response;
@@ -109,21 +111,21 @@ export async function PATCH(request: Request, context: Context) {
         return NextResponse.json({
             ok: false,
             code: "CLAIM_SUBMISSION_INVALID_SCOPE",
-            error: `Scope tidak valid. Pilih dari: ${claimSubmissionScopeList.join(", ")}.`,
+            error: `Pembagian berkas tidak dikenal. Pilih salah satu: ${claimSubmissionScopeList.join(", ")}.`,
         }, { status: 400 });
     }
     if (body.scopeLabel !== undefined && body.scopeLabel !== null && typeof body.scopeLabel !== "string") {
         return NextResponse.json({
             ok: false,
             code: "CLAIM_SUBMISSION_INVALID_SCOPE_LABEL",
-            error: "scopeLabel harus berupa string atau null.",
+            error: "Nama berkas tidak terbaca. Tulis ulang.",
         }, { status: 400 });
     }
     if (body.noClaim !== undefined && body.noClaim !== null && typeof body.noClaim !== "string") {
         return NextResponse.json({
             ok: false,
             code: "CLAIM_SUBMISSION_INVALID_NO_CLAIM",
-            error: "noClaim harus berupa string atau null.",
+            error: "No Claim tidak terbaca. Tulis ulang.",
         }, { status: 400 });
     }
 
@@ -137,14 +139,14 @@ export async function PATCH(request: Request, context: Context) {
                 return NextResponse.json({
                     ok: false,
                     code: "CLAIM_SUBMISSION_NO_CLAIM_EMPTY",
-                    error: "noClaim tidak boleh string kosong. Kirim null untuk menghapus.",
+                    error: "No Claim tidak boleh kosong.",
                 }, { status: 400 });
             }
             if (trimmed.length > NO_CLAIM_MAX_LENGTH) {
                 return NextResponse.json({
                     ok: false,
                     code: "CLAIM_SUBMISSION_NO_CLAIM_TOO_LONG",
-                    error: `noClaim maksimal ${NO_CLAIM_MAX_LENGTH} karakter.`,
+                    error: `No Claim maksimal ${NO_CLAIM_MAX_LENGTH} karakter.`,
                 }, { status: 400 });
             }
             nextNoClaim = trimmed;
@@ -169,7 +171,7 @@ export async function PATCH(request: Request, context: Context) {
         return NextResponse.json({
             ok: false,
             code: "CLAIM_SUBMISSION_NO_CHANGES",
-            error: "Tidak ada perubahan. Berikan scope, scopeLabel, atau noClaim.",
+            error: "Belum ada yang diubah.",
         }, { status: 400 });
     }
 
@@ -183,27 +185,8 @@ export async function PATCH(request: Request, context: Context) {
                 .from(claimWorkflow)
                 .where(eq(claimWorkflow.id, id));
             if (!workflow) {
-                return { error: { status: 404, code: "CLAIM_WORKFLOW_NOT_FOUND", message: "Claim Workflow not found" } } as const;
+                return { error: { status: 404, code: "CLAIM_WORKFLOW_NOT_FOUND", message: "Klaim tidak ditemukan." } } as const;
             }
-            if (workflow.status === claimWorkflowStatuses.closed) {
-                return {
-                    error: {
-                        status: 409,
-                        code: "CLAIM_SUBMISSION_WORKFLOW_CLOSED",
-                        message: "Claim Workflow sudah Closed; submission tidak dapat diubah.",
-                    },
-                } as const;
-            }
-            if (!isSubmissionEditableWorkflowStatus(workflow.status)) {
-                return {
-                    error: {
-                        status: 409,
-                        code: "CLAIM_SUBMISSION_WORKFLOW_LOCKED",
-                        message: "Submission hanya dapat diubah saat workflow Draft atau Need Revision.",
-                    },
-                } as const;
-            }
-
             const [submission] = await tx
                 .select()
                 .from(claimSubmission)
@@ -213,18 +196,23 @@ export async function PATCH(request: Request, context: Context) {
                     error: {
                         status: 404,
                         code: "CLAIM_SUBMISSION_NOT_FOUND",
-                        message: "Claim Submission tidak ditemukan untuk workflow ini.",
+                        message: "Berkas klaim tidak ditemukan. Muat ulang halaman.",
+                    },
+                } as const;
+            }
+
+            if (!berkasTerbuka(submission.status)) {
+                return {
+                    error: {
+                        status: 409,
+                        code: "CLAIM_SUBMISSION_LOCKED",
+                        message: "Berkas ini sudah ditandai siap atau dikirim. Hanya berkas Draf atau Perlu revisi yang bisa diubah.",
                     },
                 } as const;
             }
 
             const previousNoClaim = submission.noClaim;
             const noClaimChanged = nextNoClaim !== undefined && nextNoClaim !== previousNoClaim;
-            const invalidatedDocumentPaths: Array<{
-                type: "letter" | "summary" | "receipt";
-                path: string;
-            }> = [];
-
             // Gate OFF Finance: No Claim hanya boleh di-assign jika OFF
             // Finance sudah Paid. Gate hanya aktif saat noClaim berubah
             // ke nilai non-null (assign baru atau ganti). Clear (null)
@@ -236,7 +224,7 @@ export async function PATCH(request: Request, context: Context) {
                         error: {
                             status: 409,
                             code: "OFF_FINANCE_NOT_PAID_FOR_NO_CLAIM",
-                            message: offFinanceGate.reason || "Menunggu validasi keuangan OFF Program. No Claim baru bisa dibuat setelah Finance OFF Paid.",
+                            message: offFinanceGate.reason || "No Claim baru bisa dibuat setelah Keuangan melunasi pengajuan OFF ini.",
                         },
                     } as const;
                 }
@@ -260,14 +248,14 @@ export async function PATCH(request: Request, context: Context) {
                         error: {
                             status: 409,
                             code: "NO_CLAIM_ALREADY_USED_IN_OTHER_WORKFLOW",
-                            message: `noClaim "${nextNoClaim}" sudah dipakai di workflow lain (${crossWorkflowDuplicate.claimWorkflowId}).`,
+                            message: `No Claim "${nextNoClaim}" sudah dipakai di klaim lain.`,
                         },
                     } as const;
                 }
 
                 // Cek merge: submission lain dalam workflow SAMA punya noClaim yang sama?
                 const [sameWorkflowTarget] = await tx
-                    .select({ id: claimSubmission.id })
+                    .select({ id: claimSubmission.id, status: claimSubmission.status })
                     .from(claimSubmission)
                     .where(
                         and(
@@ -276,6 +264,15 @@ export async function PATCH(request: Request, context: Context) {
                             ne(claimSubmission.id, submissionId),
                         ),
                     );
+                if (sameWorkflowTarget && !berkasTerbuka(sameWorkflowTarget.status)) {
+                    return {
+                        error: {
+                            status: 409,
+                            code: "CLAIM_SUBMISSION_LOCKED",
+                            message: `Berkas ${nextNoClaim} sudah ditandai siap atau dikirim, jadi item tidak bisa digabung ke sana.`,
+                        },
+                    } as const;
+                }
                 if (sameWorkflowTarget) {
                     // MERGE: pindahkan semua items dari submission ini ke target.
                     const movedItems = await tx
@@ -295,33 +292,14 @@ export async function PATCH(request: Request, context: Context) {
                             .where(inArray(offBatchItem.id, offItemIds));
                     }
 
-                    // Recalc target submission totals.
-                    await recalcSubmissionTotals(tx, sameWorkflowTarget.id);
-
-                    // Old submission sekarang kosong — hapus submission lama.
+                    // Isi kedua berkas berubah: PDF lamanya dilepas, berkas asal dihapus (riwayat Tax dan auditnya tetap).
+                    const waktu = new Date();
+                    const pdfLama = await kosongkanDokumenBerkas(tx, [submissionId, sameWorkflowTarget.id], waktu);
+                    await recalcSubmissionTotals(tx, sameWorkflowTarget.id, waktu);
                     await tx
                         .delete(claimSubmission)
                         .where(eq(claimSubmission.id, submissionId));
-
-                    // Recalc workflow aggregate.
-                    await recalcWorkflowAggregateFromSubmissions(tx, id);
-
-                    // Invalidate workflow docs karena grouping berubah.
-                    await tx
-                        .update(claimWorkflow)
-                        .set({
-                            claimLetterPdfPath: null,
-                            claimLetterGeneratedAt: null,
-                            claimLetterGeneratedBy: null,
-                            summaryPdfPath: null,
-                            summaryGeneratedAt: null,
-                            summaryGeneratedBy: null,
-                            receiptPdfPath: null,
-                            receiptGeneratedAt: null,
-                            receiptGeneratedBy: null,
-                            updatedAt: new Date(),
-                        })
-                        .where(eq(claimWorkflow.id, id));
+                    await recalcWorkflowAggregateWithPayments(tx, id, waktu);
 
                     await writeClaimAudit({
                         claimWorkflowId: id,
@@ -336,6 +314,7 @@ export async function PATCH(request: Request, context: Context) {
                             targetSubmissionId: sameWorkflowTarget.id,
                             noClaim: nextNoClaim,
                             movedItemCount: movedItems.length,
+                            ...(pdfLama.length ? { invalidatedPdfPaths: pdfLama } : {}),
                         },
                     }, tx);
 
@@ -344,6 +323,7 @@ export async function PATCH(request: Request, context: Context) {
                         targetSubmissionId: sameWorkflowTarget.id,
                         movedItemCount: movedItems.length,
                         noClaim: nextNoClaim,
+                        pdfLama,
                     } as const;
                 }
             }
@@ -360,28 +340,7 @@ export async function PATCH(request: Request, context: Context) {
                 updatePayload.noClaimAssignedAt = nextNoClaim ? now : null;
                 updatePayload.noClaimAssignedBy = nextNoClaim ? actor.id : null;
             }
-            if (noClaimChanged) {
-                if (submission.claimLetterPdfPath) {
-                    invalidatedDocumentPaths.push({ type: "letter", path: submission.claimLetterPdfPath });
-                }
-                if (submission.summaryPdfPath) {
-                    invalidatedDocumentPaths.push({ type: "summary", path: submission.summaryPdfPath });
-                }
-                if (submission.receiptPdfPath) {
-                    invalidatedDocumentPaths.push({ type: "receipt", path: submission.receiptPdfPath });
-                }
-                if (invalidatedDocumentPaths.length > 0) {
-                    updatePayload.claimLetterPdfPath = null;
-                    updatePayload.claimLetterGeneratedAt = null;
-                    updatePayload.claimLetterGeneratedBy = null;
-                    updatePayload.summaryPdfPath = null;
-                    updatePayload.summaryGeneratedAt = null;
-                    updatePayload.summaryGeneratedBy = null;
-                    updatePayload.receiptPdfPath = null;
-                    updatePayload.receiptGeneratedAt = null;
-                    updatePayload.receiptGeneratedBy = null;
-                }
-            }
+            const pdfLama = noClaimChanged ? await kosongkanDokumenBerkas(tx, [submissionId], now) : [];
 
             await tx
                 .update(claimSubmission)
@@ -433,17 +392,6 @@ export async function PATCH(request: Request, context: Context) {
                         noClaimAssignedBy: nextNoClaim ? actor.id : null,
                         updatedAt: now,
                     };
-                    if (invalidatedDocumentPaths.length > 0) {
-                        workflowUpdatePayload.claimLetterPdfPath = null;
-                        workflowUpdatePayload.claimLetterGeneratedAt = null;
-                        workflowUpdatePayload.claimLetterGeneratedBy = null;
-                        workflowUpdatePayload.summaryPdfPath = null;
-                        workflowUpdatePayload.summaryGeneratedAt = null;
-                        workflowUpdatePayload.summaryGeneratedBy = null;
-                        workflowUpdatePayload.receiptPdfPath = null;
-                        workflowUpdatePayload.receiptGeneratedAt = null;
-                        workflowUpdatePayload.receiptGeneratedBy = null;
-                    }
                     await tx
                         .update(claimWorkflow)
                         .set(workflowUpdatePayload)
@@ -471,7 +419,7 @@ export async function PATCH(request: Request, context: Context) {
                     noClaimChanged,
                     syncedItemCount,
                     workflowNoClaimMirrored,
-                    invalidatedDocumentPaths,
+                    invalidatedPdfPaths: pdfLama,
                 },
             }, tx);
 
@@ -507,7 +455,7 @@ export async function PATCH(request: Request, context: Context) {
                         },
                     }, tx);
                 }
-                if (invalidatedDocumentPaths.length > 0) {
+                if (pdfLama.length > 0) {
                     await writeClaimAudit({
                         claimWorkflowId: id,
                         claimSubmissionId: submissionId,
@@ -519,7 +467,7 @@ export async function PATCH(request: Request, context: Context) {
                         metadata: {
                             previousNoClaim,
                             newNoClaim: nextNoClaim,
-                            invalidatedDocumentPaths,
+                            invalidatedPdfPaths: pdfLama,
                         },
                     }, tx);
                 }
@@ -529,11 +477,12 @@ export async function PATCH(request: Request, context: Context) {
                 ok: true,
                 syncedItemCount,
                 workflowNoClaimMirrored,
-                invalidatedDocumentPaths,
+                pdfLama,
             } as const;
         });
 
         if ("merged" in result && result.merged) {
+            await hapusBerkasPdf(result.pdfLama);
             return NextResponse.json({
                 ok: true,
                 success: true,
@@ -552,17 +501,7 @@ export async function PATCH(request: Request, context: Context) {
         }
 
         const { submissionId: paramSubmissionId } = await context.params;
-        for (const entry of result.invalidatedDocumentPaths) {
-            if (!isPathInsideClaimDocumentRoot(entry.path)) continue;
-            await unlink(entry.path).catch((error) => {
-                console.warn("[CLAIM SUBMISSION NO CLAIM INVALIDATE UNLINK FAILED]", {
-                    submissionId: paramSubmissionId,
-                    type: entry.type,
-                    path: entry.path,
-                    error,
-                });
-            });
-        }
+        await hapusBerkasPdf(result.pdfLama);
 
         const [updated] = await db
             .select()
@@ -573,28 +512,27 @@ export async function PATCH(request: Request, context: Context) {
             ok: true,
             success: true,
             submission: updated,
-            warning: result.invalidatedDocumentPaths.length > 0
-                ? "No Claim berubah, dokumen lama dikosongkan dan perlu dibuat ulang."
+            warning: result.pdfLama.length > 0
+                ? "No Claim berubah. Dokumen lama dihapus dan perlu dibuat ulang."
                 : undefined,
             sync: {
                 syncedItemCount: result.syncedItemCount,
                 workflowNoClaimMirrored: result.workflowNoClaimMirrored,
-                invalidatedDocumentCount: result.invalidatedDocumentPaths.length,
+                invalidatedDocumentCount: result.pdfLama.length,
             },
         });
     } catch (error) {
-        const message = error instanceof Error ? error.message.toLowerCase() : "";
-        if (message.includes("unique") && message.includes("no_claim")) {
+        if (nilaiKembar(error, "no_claim")) {
             return NextResponse.json({
                 ok: false,
                 code: "NO_CLAIM_ALREADY_USED_IN_OTHER_WORKFLOW",
-                error: "noClaim sudah dipakai di workflow lain.",
+                error: "No Claim sudah dipakai di klaim lain.",
             }, { status: 409 });
         }
         console.error("[CLAIM SUBMISSION UPDATE ERROR]", error);
         return NextResponse.json({
             ok: false,
-            error: "Gagal memperbarui Claim Submission.",
+            error: "Berkas klaim gagal disimpan. Coba lagi.",
         }, { status: 500 });
     }
 }

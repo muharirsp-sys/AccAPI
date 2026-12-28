@@ -19,7 +19,8 @@ Given the structure-only surat lines the LLM emits for principle Priskila
      (``kelompok``, ``variant``, ``gramasi``, ``kode_barangs``, ``ketentuan``,
      ``_matched_items_cache`` ...), so no downstream regroup/V4 step is needed.
 
-Pure stdlib (json/re/uuid) + ``priskila_matcher``. No network calls.
+Pure stdlib (json/re/uuid) + ``priskila_matcher``, ``surat_struktur.awal_surat``,
+``summary_rules.clean_number``. No network calls.
 
 Public API:
     apply_priskila_matching(rows, master, rules=None) -> list[row]
@@ -32,6 +33,8 @@ from periode_surat import rentang as _rentang
 from typing import Dict, List, Optional
 
 import priskila_matcher as pm
+from summary_rules import clean_number
+from surat_struktur import awal_surat
 
 _MIX_SUFFIX = " Boleh Mix Kelompok dan Gramasi Barang Sama"
 
@@ -47,18 +50,22 @@ def _prefix_of(kelompok: str) -> str:
 def _derive_tier_benefit(paket):
     """Map the surat ``paket`` cell to (tier, benefit_type, benefit).
 
-    - "N + M" (bonus qty)  -> ("Beli N", "BONUS_QTY", "M PCS")
+    - "N + M" / "Beli N gratis M" -> ("Beli N", "BONUS_QTY", "M PCS")
+    - "5%" / "10% + 5%"     -> ("Beli 1", "DISC_PCT", "5%")
     - rupiah cut-price      -> ("Beli 1", "DISC_RP", "<digits>")  (MTI style)
-    - empty / unknown       -> ("Beli 1", "", "")
+    - tidak terbaca         -> ("Beli 1", "", "<bunyi sel>"): bentuk manfaatnya diisi orang.
     """
-    p = str(paket or "").strip()
-    m = re.match(r"^\s*(\d+)\s*\+\s*(\d+)", p)
+    p = " ".join(str(paket or "").split())
+    if "%" in p:
+        m = re.fullmatch(r"(?:DISC\w*\.?|DISKON)?\s*(\d+(?:[.,]\d+)?\s*%(?:\s*\+\s*\d+(?:[.,]\d+)?\s*%)*)", p, re.I)
+        return ("Beli 1", "DISC_PCT", m.group(1)) if m else ("Beli 1", "", p)
+    m = re.match(r"^(\d+)\s*\+\s*(\d+)", p) or re.match(r"^BELI\s+(\d+)\s*(?:PCS)?\s*(?:GRATIS|FREE|BONUS|\+)\s*(\d+)", p, re.I)
     if m:
         return f"Beli {m.group(1)}", "BONUS_QTY", f"{m.group(2)} PCS"
-    digits = re.sub(r"[^\d]", "", p)
-    if digits:
-        return "Beli 1", "DISC_RP", digits
-    return "Beli 1", "", ""
+    angka = [re.sub(r"(?<=\d{3})[.,]00$", "", a.rstrip(".,")) for a in re.findall(r"\d[\d.,]*", p)]
+    if len(angka) == 1 and clean_number(angka[0]):
+        return "Beli 1", "DISC_RP", clean_number(angka[0])
+    return "Beli 1", "", p
 
 
 def _line_qualifier(text: str, rules: Dict) -> Optional[str]:
@@ -90,7 +97,7 @@ def apply_priskila_matching(rows: List[Dict], master: List[Dict], rules: Optiona
     order: List = []          # merge keys, first-appearance order
     unmatched_rows: List[Dict] = []
 
-    for row in rows:
+    for row, awal in zip(rows, awal_surat(rows)):
         brand = row.get("brand", "") or ""
         text = row.get("group_item_text", "") or row.get("kelompok", "") or ""
         channel = str(row.get("channel_gtmt", "") or "").strip()
@@ -127,7 +134,8 @@ def apply_priskila_matching(rows: List[Dict], master: List[Dict], rules: Optiona
         for pfx, its in by_prefix.items():
             # benefit is part of the key so distinct MTI cut-prices under the
             # same (channel, prefix, "Beli 1") never collapse onto one price.
-            key = (channel, pfx, tier, benefit_type, benefit)
+            # Surat ikut jadi kunci: satu PDF bisa memuat beberapa surat.
+            key = (id(awal), channel, pfx, tier, benefit_type, benefit)
             acc = merged.get(key)
             if acc is None:
                 acc = {

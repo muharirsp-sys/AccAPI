@@ -25,7 +25,7 @@ test("pencarian: minimal 2 huruf (spasi tidak dihitung); URL tanpa parameter kos
 test("tiap kode galat O1 menjadi kalimat + tindakan, bukan kode mentah", () => {
     const KODE = ["SALESMAN_BELUM_TERHUBUNG", "SALESMAN_TIDAK_AKTIF", "CABANG_DI_LUAR_CAKUPAN", "PELANGGAN_WAJIB", "PELANGGAN_TIDAK_ADA", "PELANGGAN_SUSPENDED",
         "PELANGGAN_TANPA_CABANG", "BARANG_TIDAK_ADA", "BARANG_SUSPENDED", "BARANG_BEDA_CABANG", "SATUAN_SALAH", "HARGA_BELUM_ADA", "INPUT_TIDAK_VALID", "TIDAK_DIIZINKAN", "SALESMAN_BEDA_CABANG",
-        "IZIN_TIDAK_KONSISTEN", "SIDIK_WAJIB", "PRATINJAU_BERUBAH", "CHANNEL_BEDA_MASTER", "ORDER_GANDA", "ATURAN_BELUM_TERBIT", "DATA_TIDAK_VALID", "HARGA_TIDAK_VALID", "KONFIGURASI_SERVER", "LAYANAN_TIDAK_PASTI", "BONUS_TIDAK_BISA_DIORDER", "HARGA_PETUGAS_TIDAK_DIIZINKAN", "ATURAN_TERBIT_RUSAK"];
+        "IZIN_TIDAK_KONSISTEN", "SIDIK_WAJIB", "PRATINJAU_BERUBAH", "CHANNEL_BEDA_MASTER", "ORDER_GANDA", "ATURAN_BELUM_TERBIT", "ATURAN_BELUM_DISETUJUI", "DATA_TIDAK_VALID", "HARGA_TIDAK_VALID", "KONFIGURASI_SERVER", "LAYANAN_TIDAK_PASTI", "BONUS_TIDAK_BISA_DIORDER", "HARGA_PETUGAS_TIDAK_DIIZINKAN", "ATURAN_TERBIT_RUSAK"];
     for (const kode of KODE) {
         for (const peran of ["sales", "petugas"] as const) {
             const g = galatDariJawaban(jawab(409, { ok: false, kode, error: "Teks server untuk PELANGGAN A." }), peran);
@@ -153,14 +153,14 @@ test("ringkasan promo: nama program dari saran/diblokir bila ada, selain itu #id
 test("503 berkode: KONFIGURASI_SERVER = pasti tidak tersimpan (bukan 'sesi berakhir', bukan 'belum pasti'); LAYANAN_TIDAK_PASTI = belum pasti; 502/503 tanpa kode = belum pasti", () => {
     const k = galatDariJawaban(jawab(503, { ok: false, kode: "KONFIGURASI_SERVER", detail: "CRON_SECRET belum di-set" }));
     assert.equal(k.tidakPasti, false);
-    assert.match(k.judul, /Konfigurasi server/);
+    assert.match(k.judul, /Pengaturan server/);
     assert.match(k.tindakan, /Hubungi Admin/);
     assert.doesNotMatch(`${k.judul} ${k.pesan} ${k.tindakan}`, /sesi login berakhir/i);
     const l = galatDariJawaban(jawab(503, { ok: false, kode: "LAYANAN_TIDAK_PASTI", detail: "Next tidak menjawab" }));
     assert.equal(l.tidakPasti, true);
     assert.match(l.tindakan, /Muat ulang/);
     assert.equal(galatDariJawaban(jawab(503, { detail: "x" })).tidakPasti, true);
-    assert.equal(galatDariJawaban(jawab(502, { ok: false, kode: "LAYANAN_TIDAK_PASTI", error: "Layanan promo tidak dapat dihubungi" })).tidakPasti, true);
+    assert.equal(galatDariJawaban(jawab(502, { ok: false, kode: "LAYANAN_TIDAK_PASTI", error: "Harga dan promo belum bisa dihitung karena server tidak menjawab." })).tidakPasti, true);
     assert.equal(galatDariJawaban(jawab(500, { ok: false, error: "x" })).tidakPasti, false);
 });
 
@@ -190,8 +190,8 @@ test("PRATINJAU_BERUBAH membawa pratinjau baru: netto + sidik terbaca; bentuk la
 });
 
 test("BONUS_TIDAK_BISA_DIORDER: kalimat menyebut kode barang bonus + alasan; tanpa daftar barang memakai kalimat server", () => {
-    const g = galatDariJawaban(jawab(409, { ok: false, kode: "BONUS_TIDAK_BISA_DIORDER", error: "x", bonus: [{ code: "G-9", name: "BARANG G", alasan: "barang cabang CABANG B" }, { code: "G-8", name: null, alasan: "nonaktif (suspended) di Accurate" }] }));
-    assert.match(g.pesan, /barang bonus G-9 BARANG G \(barang cabang CABANG B\); G-8 \(nonaktif \(suspended\) di Accurate\) tidak bisa dipakai/);
+    const g = galatDariJawaban(jawab(409, { ok: false, kode: "BONUS_TIDAK_BISA_DIORDER", error: "x", bonus: [{ code: "G-9", name: "BARANG G", alasan: "barang cabang CABANG B" }, { code: "G-8", name: null, alasan: "nonaktif di Accurate" }] }));
+    assert.match(g.pesan, /barang bonus G-9 BARANG G \(barang cabang CABANG B\); G-8 \(nonaktif di Accurate\) tidak bisa dipakai/);
     assert.deepEqual(g.perBarang, {}); // barang bonus bukan baris order
     assert.match(g.tindakan, /Hubungi Admin.*Summary Promo/);
     assert.equal(g.menolak, true);
@@ -262,7 +262,7 @@ test("sebabTarik: ORDER_GANDA pada permintaan tertahan = tindakan konteks tarik 
     const ganda = sebabTarik("ORDER_GANDA", "Order serupa sudah ada");
     assert.match(ganda, /^Diduga order ganda\. Order serupa sudah ada /);
     assert.match(ganda, /Periksa order serupa di daftar ini/);
-    assert.doesNotMatch(ganda, /centang konfirmasi di dialog lalu simpan lagi/);
+    assert.doesNotMatch(ganda, /centang konfirmasinya, lalu simpan lagi/);
     assert.match(sebabTarik("BARANG_BEDA_CABANG", "Barang X beda cabang"), /Hapus barang itu/);
     assert.equal(sebabTarik("KODE_ASING", "kalimat server"), "kalimat server");
     assert.equal(sebabTarik(undefined, "kalimat server"), "kalimat server");

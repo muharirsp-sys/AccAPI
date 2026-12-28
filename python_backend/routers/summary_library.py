@@ -5,6 +5,7 @@ Main Functions: list/get/save/publish/withdraw/source/simulate; versi terbit ter
 Side Effects: SQLite read/write dan respons PDF privat; tidak menulis faktur.
 """
 import json
+import re
 from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import ValidationError
@@ -35,7 +36,7 @@ def require_user(request, edit=False):
     if not user_has_permission(user, "summary", "edit" if edit else "view"):
         raise HTTPException(403, "Akses Summary tidak diizinkan")
     if edit and not validate_csrf_request(request, request.headers.get("X-CSRF-Token", "")):
-        raise HTTPException(403, "Permintaan lintas situs ditolak")
+        raise HTTPException(403, "Permintaan ditolak. Muat ulang halaman, lalu coba lagi.")
     return user
 
 
@@ -73,17 +74,37 @@ def resolve_kode_barangs(rows, content):
     return bersih
 
 
+def lepas_kode_lama(rows, tersimpan):
+    """Baris yang kelompok/varian/gramasi/kemasannya diubah tidak boleh membawa kode barang lamanya.
+
+    `resolve_kode_barangs` mendahulukan kode yang sudah ada, jadi varian yang dibetulkan di layar
+    tetap terbit dengan barang yang lama. Kode yang ikut diganti orang (berkas baris) dibiarkan.
+    """
+    def pilihan(row):
+        return [{" ".join(x.split()).upper() for x in re.split(r"[,&]", str(row.get(k) or "")) if x.strip()}
+                for k in ("kelompok", "variant", "gramasi", "kemasan")]
+
+    lama = {row["id"]: row for row in tersimpan or [] if row.get("id")}
+    hasil = []
+    for row in rows:
+        asal = lama.get(row.get("id"))
+        if asal and pilihan(row) != pilihan(asal) and str(row.get("kode_barangs") or "") == str(asal.get("kode_barangs") or ""):
+            row = {**row, "kode_barangs": ""}
+        hasil.append(row)
+    return hasil
+
+
 async def read_body(request):
     raw = await request.body()
     if len(raw) > 2 * 1024 * 1024:
-        raise HTTPException(413, "Draft maksimal 2 MB")
+        raise HTTPException(413, "Draf terlalu besar, paling besar 2 MB")
     try:
         body = json.loads(raw)
         if not isinstance(body, dict):
             raise ValueError()
         return body
     except (ValueError, TypeError):
-        raise HTTPException(400, "Format permintaan tidak valid") from None
+        raise HTTPException(400, "Isian tidak terbaca. Muat ulang halaman, lalu coba lagi.") from None
 
 
 def programs_for(draft):
@@ -95,7 +116,7 @@ def programs_for(draft):
         return validate_programs(content["programs"], codes, pages)
     programs, issues = compile_programs(content.get("rows", []), content.get("period"), content["master"].get("items", []))
     if issues:
-        raise ValueError("Perbaiki baris draft sebelum aturan dapat disusun: " + "; ".join(issues[:8]))
+        raise ValueError("Perbaiki baris ini dulu supaya aturannya bisa disusun: " + "; ".join(issues[:8]))
     return validate_programs(programs, codes, pages)
 
 
@@ -118,7 +139,8 @@ def preview(draft):
 
 def public_error(error):
     if isinstance(error, ValidationError):
-        return "; ".join(".".join(map(str, entry["loc"])) + ": " + entry["msg"] for entry in error.errors()[:8])
+        return "; ".join(entry["msg"].removeprefix("Value error, ") if entry["type"] == "value_error"
+                         else ".".join(map(str, entry["loc"])) + ": " + entry["msg"] for entry in error.errors()[:8])
     return str(error)
 
 
@@ -182,7 +204,6 @@ def gabung_bulan(sumber, principal, awal, akhir):
 async def bulanan(request: Request):
     """Form Summary + Dataset SATU BULAN: publikasi principal itu ditambah baris editor di bawahnya."""
     import calendar
-    import re
     from datetime import date
 
     from routers.summary import summary_manual_generate
@@ -191,13 +212,13 @@ async def bulanan(request: Request):
     body = await read_body(request)
     bulan = str(body.get("bulan") or "")
     if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", bulan):
-        raise HTTPException(422, "Pilih bulan Summary (tahun-bulan)")
+        raise HTTPException(422, "Pilih bulan Summary dulu")
     tahun, nomor_bulan = int(bulan[:4]), int(bulan[5:])
     awal = date(tahun, nomor_bulan, 1).isoformat()
     akhir = date(tahun, nomor_bulan, calendar.monthrange(tahun, nomor_bulan)[1]).isoformat()
     editor = body.get("rows") or []
     if not isinstance(editor, list) or any(not isinstance(row, dict) for row in editor):
-        raise HTTPException(422, "Baris editor tidak valid")
+        raise HTTPException(422, "Baris Summary tidak terbaca. Muat ulang halaman, lalu coba lagi.")
     principal = _norm(body.get("principal"))
     terbit = []
     if principal:
@@ -219,7 +240,7 @@ def detail(request: Request, draft_id: str):
     user = require_user(request)
     draft = get_draft(draft_id, user)
     if not draft:
-        raise HTTPException(404, "Draft tidak ditemukan")
+        raise HTTPException(404, "Draf tidak ditemukan")
     return with_rules(draft)
 
 
@@ -229,7 +250,7 @@ def source(request: Request, draft_id: str):
     with connect() as db:
         row = db.execute("SELECT source FROM summary_draft WHERE id=? AND owner=?", (draft_id, identity(user))).fetchone()
     if not row or not row[0]:
-        raise HTTPException(404, "Sumber tidak ditemukan")
+        raise HTTPException(404, "PDF sumber tidak ditemukan")
     return Response(bytes(row[0]), media_type="application/pdf", headers={"Cache-Control": "private, no-store", "Content-Disposition": 'attachment; filename="surat-program.pdf"', "X-Content-Type-Options": "nosniff"})
 
 
@@ -239,24 +260,24 @@ async def save(request: Request, draft_id: str):
     body = await read_body(request)
     draft = get_draft(draft_id, user)
     if not draft:
-        raise HTTPException(404, "Draft tidak ditemukan")
+        raise HTTPException(404, "Draf tidak ditemukan")
     rows, title, period = body.get("rows"), body.get("title"), body.get("period") or ["", ""]
     if not isinstance(rows, list) or not 1 <= len(rows) <= 2000 or not isinstance(title, str) or not title.strip():
-        raise HTTPException(400, "Isi judul dan baris draft yang valid")
+        raise HTTPException(400, "Draf harus punya judul dan 1 sampai 2.000 baris")
     if not isinstance(period, list) or len(period) != 2 or any(not isinstance(value, str) or len(value) > 10 for value in period):
-        raise HTTPException(400, "Periode draft harus dua tanggal YYYY-MM-DD atau dikosongkan")
+        raise HTTPException(400, "Isi Periode draf mulai dan selesai, atau kosongkan keduanya")
     if any(not isinstance(row, dict) or any(not isinstance(row.get(field, ""), str) for field in FIELDS) for row in rows):
-        raise HTTPException(400, "Format baris draft tidak valid")
+        raise HTTPException(400, "Ada baris yang tidak terbaca. Muat ulang halaman, lalu coba lagi.")
     content = draft["content"]
     simpan = [{key: row.get(key, "") for key in BARIS_DRAFT} for row in rows]
-    content["rows"] = resolve_kode_barangs(simpan, content)
+    content["rows"] = resolve_kode_barangs(lepas_kode_lama(simpan, content.get("rows")), content)
     content["period"] = period
     content.pop("programs", None)
     with connect() as db:
         changed = db.execute("UPDATE summary_draft SET title=?,content=?,revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner=? AND status='draft' AND revision=?",
             (title[:160], json.dumps(content, allow_nan=False), draft_id, identity(user), body.get("revision"))).rowcount
         if not changed:
-            raise HTTPException(409, "Draft berubah atau sudah diterbitkan. Muat ulang sebelum menyimpan")
+            raise HTTPException(409, "Draf ini sudah diubah atau diterbitkan dari tempat lain. Buka ulang drafnya, lalu simpan lagi")
     return with_rules(get_draft(draft_id, user))
 
 
@@ -266,13 +287,13 @@ async def publish(request: Request, draft_id: str):
     body = await read_body(request)
     draft = get_draft(draft_id, user)
     if not draft:
-        raise HTTPException(404, "Draft tidak ditemukan")
+        raise HTTPException(404, "Draf tidak ditemukan")
     if body.get("reviewed") is not True:
-        raise HTTPException(400, "Periksa sumber, kode, periode, dan semua ketentuan terlebih dahulu")
+        raise HTTPException(400, "Bandingkan draf dengan PDF sumber dulu, lalu centang pernyataannya")
     # Aturan terbit dipakai memotong faktur. Surat yang mekanismenya BUKAN on faktur
     # (mis. "DISC ON PO", "ADDITIONAL DISCOUNT") tidak boleh masuk ke sana lewat pintu ini.
     if draft["content"].get("extraction", {}).get("on_faktur") is False:
-        raise HTTPException(409, "Mekanisme surat bukan on faktur; program ini diklaim di luar faktur, jangan diterbitkan sebagai aturan order")
+        raise HTTPException(409, "Surat ini bukan program on faktur. Potongannya diklaim di luar faktur, jadi tidak bisa diterbitkan untuk order")
     try:
         programs = programs_for(draft)
     except (ValueError, KeyError) as error:
@@ -284,7 +305,7 @@ async def publish(request: Request, draft_id: str):
         changed = db.execute("UPDATE summary_draft SET content=?,status='published',revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner=? AND status='draft' AND revision=?",
             (json.dumps(content), draft_id, identity(user), body.get("revision"))).rowcount
         if not changed:
-            raise HTTPException(409, "Draft berubah atau sudah diterbitkan; muat ulang")
+            raise HTTPException(409, "Draf ini sudah diubah atau diterbitkan dari tempat lain. Buka ulang drafnya, lalu coba lagi")
     return with_rules(get_draft(draft_id, user))
 
 
@@ -300,7 +321,7 @@ async def withdraw(request: Request, draft_id: str):
         raise HTTPException(400, "Alasan cabut publikasi wajib diisi (minimal 5 karakter)")
     draft = get_draft(draft_id, user)
     if not draft:
-        raise HTTPException(409, "Versi berubah atau tidak tersedia")
+        raise HTTPException(409, "Versi ini sudah berubah atau tidak ada lagi. Buka ulang drafnya, lalu coba lagi")
     content = draft["content"]
     content["withdrawn_reason"] = alasan[:500]
     content["withdrawn_by"] = identity(user)
@@ -309,7 +330,7 @@ async def withdraw(request: Request, draft_id: str):
         changed = db.execute("UPDATE summary_draft SET content=?,status='withdrawn',revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner=? AND status='published' AND revision=?",
             (json.dumps(content), draft_id, identity(user), body.get("revision"))).rowcount
         if not changed:
-            raise HTTPException(409, "Versi berubah atau tidak tersedia")
+            raise HTTPException(409, "Versi ini sudah berubah atau tidak ada lagi. Buka ulang drafnya, lalu coba lagi")
     return with_rules(get_draft(draft_id, user))
 
 
@@ -319,7 +340,7 @@ async def simulate(request: Request, draft_id: str):
     body = await read_body(request)
     draft = get_draft(draft_id, user)
     if not draft:
-        raise HTTPException(404, "Draft tidak ditemukan")
+        raise HTTPException(404, "Draf tidak ditemukan")
     try:
         return {"ok": True, "result": calculate(programs_for(draft), body["lines"], body["date"], body["channel"])}
     except (ValueError, KeyError, TypeError) as error:

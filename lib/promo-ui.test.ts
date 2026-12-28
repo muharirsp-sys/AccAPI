@@ -5,12 +5,13 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { angkaKoma, artinya, bebanDari, bulanWita, manfaat, persen, rupiah, statusAturan, tgl } from "@/lib/promo-ui";
+import { angkaKoma, artinya, bebanDari, bulanWita, manfaat, persen, rupiah, rupiahBulat, statusAturan, tgl } from "@/lib/promo-ui";
 
 test("rupiah: desimal hanya bila berdesimal; persen koma", () => {
     assert.equal(rupiah(20000), "Rp 20.000");
     assert.equal(rupiah(6480.5), "Rp 6.480,50");
     assert.equal(rupiah("0"), "Rp 0");
+    assert.deepEqual([rupiahBulat(6480.5), rupiahBulat(-0.2)], ["Rp 6.481", "Rp 0"]);
     assert.equal(persen("2.25"), "2,25%");
     assert.equal(manfaat("DISC_RP", "20000"), "Rp 20.000");
     assert.equal(manfaat("BONUS_QTY", "1"), "bonus 1");
@@ -41,6 +42,6 @@ test("status aturan: nonaktif mengalahkan masa berlaku; batas tanggal inklusif",
 test("beban: PRINCIPAL = klaim principal, selain itu beban distributor; kalimat artinya menyebutnya", () => {
     assert.equal(bebanDari("PRINCIPAL"), "principal");
     assert.equal(bebanDari("DISTRIBUTOR"), "distributor");
-    assert.match(artinya({ benefitBeban: "PRINCIPAL", benefitType: "DISC_PCT", benefitValue: "1.5", tierNo: 1, outletList: "LOYALTY", outletListMode: "EXCLUDE" }), /BUKAN peserta LOYALTY.*1,5%.*klaim principal/);
+    assert.match(artinya({ benefitBeban: "PRINCIPAL", benefitType: "DISC_PCT", benefitValue: "1.5", tierNo: 1, outletList: "LOYALTY", outletListMode: "EXCLUDE" }), /bukan peserta LOYALTY.*1,5%.*klaim principal/);
     assert.match(artinya({ benefitBeban: "DISTRIBUTOR", benefitType: "DISC_RP", benefitValue: "20000", customerCode: "C-AL0063" }), /^Outlet C-AL0063 dapat potongan Rp 20\.000.*beban distributor/);
 });

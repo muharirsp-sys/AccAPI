@@ -257,7 +257,7 @@ test("potongan nota dari detail berbarang banyak tetap jadi SATU aturan per ting
     // yang sungguhan.
     assert.deepEqual(hasil.refused, []);
     assert.equal(hasil.notes.length, 2);
-    assert.match(hasil.notes[0], /row-1-2.*tingkat faktur.*isi yang SAMA; dimuat sekali saja/);
+    assert.match(hasil.notes[0], /row-1-2.*tingkat faktur.*isi yang sama, jadi dimuat sekali saja/);
 });
 
 test("periode Oktober dari sisi Python sampai ke gerbang tanpa disentuh siapa pun", () => {

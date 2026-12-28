@@ -99,7 +99,8 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ er
             // ponytail: hard navigation, bukan router.push. router.push bergantung pada
             // RSC fetch yang bisa menggantung tanpa reject — tombol terkunci "Memproses..."
             // selamanya karena jalur sukses memang tidak pernah setLoading(false).
-            window.location.assign("/");
+            // replace: tombol Kembali tidak membuka halaman masuk lagi (membukanya membuang simpanan tanpa sinyal, public/sw.js).
+            window.location.replace("/");
         } catch {
             setGalat({ tone: "neg", title: "Server tidak dapat dihubungi.", text: "Periksa koneksi, lalu coba lagi." });
             setLoading(false);

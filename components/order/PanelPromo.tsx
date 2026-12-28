@@ -54,7 +54,7 @@ function KartuSaranIsi({ k, saran, namaBarang, onTambah }: { k: KartuSaran; sara
             <p className="fi-small fi-tnum fi-muted" style={{ margin: 0 }}>{teks}</p>
             <p style={{ margin: 0, overflowWrap: "anywhere" }}>{saran.message}</p>
             {k.campur && <p className="fi-small fi-muted" style={{ margin: 0 }}>Dihitung dari: {k.codes.map(namaBarang).join(", ")}</p>}
-            {k.baris && <p className="fi-small fi-muted" style={{ margin: 0 }}>Program ini dihitung per baris; barang yang sama ada di baris {k.baris.join(", ")}. Ubah jumlah langsung di barisnya.</p>}
+            {k.baris && <p className="fi-small fi-muted" style={{ margin: 0 }}>Program ini dihitung per baris. Barang yang sama ada di baris {k.baris.join(", ")}. Ubah jumlah langsung di barisnya.</p>}
             {k.tambah !== null && onTambah && (
                 <div><Button variant="secondary" icon={<Plus className="fi-icon" aria-hidden />} onClick={() => onTambah(k.tambah!)}>Tambah {k.tambah} {k.unit}</Button></div>
             )}

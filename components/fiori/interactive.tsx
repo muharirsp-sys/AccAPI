@@ -1,18 +1,18 @@
 /*
  * Tujuan: Komponen klien design system Fiori: dialog konfirmasi, form field, filter bar + bottom sheet, pengalih mode/density,
- *   dan penjaga perubahan belum disimpan.
- * Caller: Halaman yang sudah dimigrasi ke `.fiori`; app/(dashboard)/dev/ui-kit.
+ *   tombol sembunyikan menu samping, dan penjaga perubahan belum disimpan.
+ * Caller: Halaman yang sudah dimigrasi ke `.fiori`; app/(dashboard)/dev/ui-kit; components/SidebarLayout (SchemeSwitcher, NavToggle).
  * Dependensi: React, components/ui/Dialog (native <dialog>), components/fiori/core, fiori/scheme (kunci localStorage), lucide-react.
- * Main Functions: ConfirmDialog, FormField, FilterBar, SchemeSwitcher, useUnsavedGuard, useLoad.
- * Side Effects: SchemeSwitcher menulis html[data-scheme|data-density] + localStorage; useUnsavedGuard memasang beforeunload.
+ * Main Functions: ConfirmDialog, FormField, FilterBar, SchemeSwitcher, NavToggle, useUnsavedGuard, useLoad.
+ * Side Effects: SchemeSwitcher menulis html[data-scheme|data-density], NavToggle html[data-nav], keduanya + localStorage; useUnsavedGuard memasang beforeunload.
  */
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Monitor, Moon, SlidersHorizontal, Sun, TriangleAlert, X } from "lucide-react";
+import { Monitor, Moon, PanelLeft, SlidersHorizontal, Sun, TriangleAlert, X } from "lucide-react";
 import Dialog from "@/components/ui/Dialog";
 import { Button, KeyValues } from "@/components/fiori/core";
-import { FIORI_DENSITY_KEY, FIORI_SCHEME_KEY } from "@/components/fiori/scheme";
+import { FIORI_DENSITY_KEY, FIORI_NAV_KEY, FIORI_SCHEME_KEY } from "@/components/fiori/scheme";
 
 type ConfirmDialogProps = {
     open: boolean;
@@ -91,7 +91,7 @@ function ConfirmBody({ onClose, title, tag, description, facts, factsAlign, reas
         try {
             await onConfirm(text.trim());
         } catch (e) {
-            setFailure(e instanceof Error ? e.message : "Aksi gagal. Coba lagi.");
+            setFailure(e instanceof Error ? e.message : "Gagal diproses. Coba lagi.");
         } finally {
             inFlight.current = false;
             setBusy(false);
@@ -116,7 +116,7 @@ function ConfirmBody({ onClose, title, tag, description, facts, factsAlign, reas
                         <label className="fi-label" htmlFor={reasonId}>{reason.label}<span className="fi-req" aria-hidden>*</span></label>
                         <textarea id={reasonId} className="fi-input" required value={text} placeholder={reason.placeholder} onChange={(e) => setText(e.target.value)}
                             aria-describedby={min > 1 ? `${reasonId}-min` : undefined} />
-                        {min > 1 && <p className="fi-help" id={`${reasonId}-min`}>Minimal {min} karakter; tersimpan bersama aksi ini.</p>}
+                        {min > 1 && <p className="fi-help" id={`${reasonId}-min`}>Minimal {min} karakter, ikut tersimpan.</p>}
                     </div>
                 )}
                 {(error || failure) && <p ref={alertRef} tabIndex={-1} className="fi-msg" role="alert"><TriangleAlert className="fi-icon" aria-hidden />{error || failure}</p>}
@@ -174,13 +174,13 @@ export function FilterBar({ title, fields, search, activeCount, chips, onReset, 
             <div className="fi-fbar-fields">{search}{fields}</div>
             <div className="fi-fbar-mobile">
                 <div style={{ flex: 1, minWidth: 0 }}>{search}</div>
-                <Button icon={<SlidersHorizontal className="fi-icon" aria-hidden />} count={activeCount || undefined} onClick={() => setSheetOpen(true)}>Saringan</Button>
+                <Button icon={<SlidersHorizontal className="fi-icon" aria-hidden />} count={activeCount || undefined} onClick={() => setSheetOpen(true)}>Filter</Button>
             </div>
             {chips?.length ? (
-                <ul className="fi-chips" aria-label="Saringan aktif">
+                <ul className="fi-chips" aria-label="Filter aktif">
                     {chips.map((c) => (
                         <li key={c.label} className="fi-chip">{c.label}
-                            <button type="button" aria-label={`Hapus saringan ${c.label}`} onClick={c.onRemove}><X className="fi-icon" aria-hidden /></button>
+                            <button type="button" aria-label={`Hapus filter ${c.label}`} onClick={c.onRemove}><X className="fi-icon" aria-hidden /></button>
                         </li>
                     ))}
                     <li><Button variant="tertiary" onClick={onReset}>Hapus semua</Button></li>
@@ -190,7 +190,7 @@ export function FilterBar({ title, fields, search, activeCount, chips, onReset, 
                 {sheetOpen && (
                     <>
                         <header>
-                            <h2 id={sheetTitle}>Saringan</h2>
+                            <h2 id={sheetTitle}>Filter</h2>
                             <button type="button" className="fi-btn fi-btn--icon" aria-label="Tutup" onClick={() => setSheetOpen(false)}><X className="fi-icon" aria-hidden /></button>
                         </header>
                         <div className="fi-dialog-body">{fields}</div>
@@ -246,13 +246,25 @@ export function SchemeSwitcher() {
                     </button>
                 ))}
             </div>
-            <span id={`${id}-density`} className="fi-caption">Kerapatan</span>
+            <span id={`${id}-density`} className="fi-caption">Jarak baris</span>
             <div className="fi-segs" role="group" aria-labelledby={`${id}-density`}>
                 {DENSITIES.map(([value, label]) => (
                     <button key={value} type="button" aria-pressed={density === value} onClick={() => savePref("data-density", FIORI_DENSITY_KEY, value, "auto")}>{label}</button>
                 ))}
             </div>
         </div>
+    );
+}
+
+/** Desktop: sembunyikan/tampilkan menu samping supaya tabel lebar memakai seluruh layar. Pilihan diingat per peramban. */
+export function NavToggle() {
+    const tutup = useHtmlAttr("data-nav", "buka") === "tutup";
+    return (
+        <button type="button" className="fi-btn fi-btn--icon fi-navtoggle" aria-label="Menu samping" aria-expanded={!tutup}
+            title={tutup ? "Tampilkan menu samping" : "Sembunyikan menu samping"}
+            onClick={() => savePref("data-nav", FIORI_NAV_KEY, tutup ? "buka" : "tutup", "buka")}>
+            <PanelLeft className="fi-icon" aria-hidden />
+        </button>
     );
 }
 

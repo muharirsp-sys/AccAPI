@@ -60,7 +60,7 @@ def _find_header(rows: List[List[Any]]) -> Tuple[int, Dict[str, int]]:
         if "namaBarang" in mapping and score > best[2]:
             best = (row_no, mapping, score)
     if best[0] < 0:
-        raise ValueError("Header nama produk/barang tidak ditemukan.")
+        raise ValueError("Judul kolom nama barang tidak ditemukan.")
     return best[0], best[1]
 
 
@@ -123,7 +123,7 @@ def _extract_table_file(raw: bytes, extension: str) -> Tuple[List[Dict[str, Any]
         except Exception as exc:
             errors.append(f"{sheet_name}: {exc}")
     if best is None:
-        raise ValueError("Tidak ada tabel item yang dapat dibaca. " + "; ".join(errors[:5]))
+        raise ValueError("Tidak ada tabel barang yang bisa dibaca. " + "; ".join(errors[:5]))
     return best[3], {"engine": "table", "sheetName": best[1], "headerRow": best[2] + 1, "warnings": []}
 
 
@@ -141,7 +141,7 @@ def _heuristic_text_items(text: str) -> List[Dict[str, Any]]:
         if key in seen:
             continue
         seen.add(key)
-        items.append({"sourceRow": line_no, "namaBarang": line, **inferred, "confidence": 0.55, "reviewNotes": ["Parser heuristik tanpa OCR/AI; wajib review nama, isi, dan gramasi."]})
+        items.append({"sourceRow": line_no, "namaBarang": line, **inferred, "confidence": 0.55, "reviewNotes": ["Dibaca tanpa OCR/AI. Periksa nama, isi, dan gramasinya."]})
     return items
 
 
@@ -153,12 +153,12 @@ def _json_array(content: str) -> List[Dict[str, Any]]:
     except json.JSONDecodeError:
         match = re.search(r"\[.*\]", cleaned, flags=re.DOTALL)
         if not match:
-            raise ValueError("OCR/AI tidak mengembalikan array JSON.")
+            raise ValueError("Hasil OCR/AI tidak terbaca. Coba unggah lagi.")
         parsed = json.loads(match.group(0))
     if isinstance(parsed, dict):
         parsed = parsed.get("items")
     if not isinstance(parsed, list):
-        raise ValueError("Respons OCR/AI bukan array.")
+        raise ValueError("Hasil OCR/AI tidak terbaca. Coba unggah lagi.")
     result = []
     for row in parsed:
         if not isinstance(row, dict) or not _clean(row.get("namaBarang")):
@@ -184,7 +184,7 @@ async def _vision_extract(images: List[Tuple[int, bytes]], native_text: str) -> 
         heuristic_items = _heuristic_text_items(native_text) if native_text.strip() else []
         if heuristic_items:
             return heuristic_items
-        raise ValueError("Dokumen adalah scan/gambar tetapi MIMO_API_KEY belum dikonfigurasi untuk OCR.")
+        raise ValueError("Dokumen ini hasil pindai, tetapi OCR belum diatur di server (MIMO_API_KEY). Hubungi Admin.")
     prompt = """Ekstrak daftar SKU/barang dari price list/master barang ini. Salin nama produk, ISI/KARTON, gramasi, dan kemasan PERSIS dari sumber; jangan mengarang nilai yang kosong. Abaikan semua harga. Pecah setiap produk/SKU menjadi satu objek. Kembalikan objek JSON {"items": [...]}; setiap item punya field: sourcePage, kodePcpl, kelompokPcpl, namaBarang, isiCtn, satuan, klp, subKlp, subKlp2, aroma, gramasi, kemasan, promo, sachet, golongan, confidence (0..1), reviewNotes (array string). Untuk tabel multi-variant, setiap variant adalah item tersendiri. Nama dan gramasi harus sama dengan dokumen."""
     content: List[Dict[str, Any]] = [{"type": "text", "text": prompt + (f"\n\nTeks native pendukung:\n{native_text[:30000]}" if native_text.strip() else "")}]
     for page_no, image in images:
@@ -200,9 +200,9 @@ async def _vision_extract(images: List[Tuple[int, bytes]], native_text: str) -> 
         response = await client.post(f"{base_url}/chat/completions", json=payload, headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"})
         # Kode galat resmi MiMo (mimo.mi.com/docs/en-US/api/guidance/error-codes). Tanpa pesan ini
         # saldo habis tampil sebagai "Gagal mengekstrak" dan terlihat seperti dokumennya yang salah.
-        problem = {402: "Saldo akun MiMo habis; isi ulang saldo akun, lalu unggah ulang.",
-                   401: "MIMO_API_KEY ditolak MiMo (tidak valid); periksa kunci di server.",
-                   429: "MiMo menolak permintaan: terlalu sering atau kuota paket habis; coba lagi nanti atau isi ulang saldo."}.get(response.status_code)
+        problem = {402: "Saldo akun MiMo habis. Isi ulang saldonya, lalu unggah lagi.",
+                   401: "MIMO_API_KEY ditolak MiMo. Hubungi Admin untuk memeriksa kuncinya di server.",
+                   429: "MiMo menolak permintaan karena terlalu sering atau kuota paket habis. Coba lagi nanti, atau isi ulang saldonya."}.get(response.status_code)
         if problem:
             raise ValueError(problem)
         response.raise_for_status()
@@ -242,9 +242,9 @@ async def _extract_pdf_or_image(raw: bytes, extension: str) -> Tuple[List[Dict[s
     if not items and native_text.strip():
         items = _heuristic_text_items(native_text)
     if not items:
-        raise ValueError("Tidak ada item yang berhasil diekstrak dari dokumen.")
+        raise ValueError("Tidak ada barang yang terbaca dari dokumen ini.")
     engine = "vision_ai" if os.getenv("MIMO_API_KEY", "").strip() else "native_text_heuristic"
-    return items, {"engine": engine, "pages": len(images), "nativeTextChars": len(native_text), "warnings": [] if engine == "vision_ai" else ["OCR/AI tidak aktif; seluruh hasil wajib review."]}
+    return items, {"engine": engine, "pages": len(images), "nativeTextChars": len(native_text), "warnings": [] if engine == "vision_ai" else ["OCR/AI tidak aktif. Periksa semua hasilnya."]}
 
 
 @router.post("/master-barang/extract")
@@ -253,7 +253,7 @@ async def master_barang_extract(request: Request, file: UploadFile = File(...)):
     if not user:
         return JSONResponse({"ok": False, "error": "Unauthorized"}, status_code=401)
     if not user_has_permission(user, "master_barang", "upload"):
-        return JSONResponse({"ok": False, "error": "Forbidden: butuh master_barang.upload"}, status_code=403)
+        return JSONResponse({"ok": False, "error": "Akun Anda belum diberi izin ini (master_barang.upload). Hubungi Admin."}, status_code=403)
     try:
         raw = await read_upload_file_limited(file, max_bytes=MAX_SOURCE_BYTES, allowed_exts=ALLOWED_EXTS, label="Sumber Master Barang")
         extension = os.path.splitext(file.filename or "")[1].lower()
@@ -265,4 +265,4 @@ async def master_barang_extract(request: Request, file: UploadFile = File(...)):
     except ValueError as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=422)
     except Exception as exc:
-        return JSONResponse({"ok": False, "error": "Gagal mengekstrak sumber Master Barang.", "detail": str(exc) if os.getenv("APP_DEBUG") == "1" else None}, status_code=500)
+        return JSONResponse({"ok": False, "error": "Dokumen Master Barang gagal dibaca.", "detail": str(exc) if os.getenv("APP_DEBUG") == "1" else None}, status_code=500)

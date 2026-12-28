@@ -84,12 +84,12 @@ def parse_text(text, page_count=1):
     start = _tanggal(*mulai.groups()) if mulai else ""
     end = _tanggal(*sampai.groups()) if sampai else ""
     if not end:
-        warnings.append("Surat tidak mencetak tanggal BERAKHIR ('berlaku mulai ...' saja); "
-                         "periode dibiarkan kosong -- isi manual, jangan dikarang.")
+        warnings.append("Surat tidak menyebut tanggal berakhir (hanya 'berlaku mulai ...'), jadi periodenya dikosongkan. "
+                         "Tanyakan tanggalnya ke principal, lalu isi Periode draf mulai dan Periode draf selesai.")
     if not re.search(r"\bchannel\b|\bGT\b|\bMT\b", blob, re.I):
-        warnings.append("Surat tidak menyebut channel; kolom channel dikosongkan untuk diisi operator.")
+        warnings.append("Surat tidak menyebut channel, jadi Channel dikosongkan. Isi sendiri di tiap baris.")
     if not re.search(r"klaim|claim", blob, re.I):
-        warnings.append("SYARAT KLAIM TIDAK DITEMUKAN DI SURAT -- wajib konfirmasi manual.")
+        warnings.append("Syarat klaim tidak ada di surat. Tanyakan ke principal sebelum menerbitkan.")
 
     common = {"principle": "PRIMARASA", "surat_program": nomor.group(1).strip() if nomor else "",
               "nama_program": flatten(perihal.group(1)) if perihal else "", "channel_gtmt": "",
@@ -128,7 +128,7 @@ def parse_text(text, page_count=1):
                                          "disebut sebagai ACUAN HARGA, bukan sasaran diskon -- tidak diikutkan.")
         rows.append(row)
     if not rows:
-        warnings.append("Tidak ada aturan diskon yang terbaca; isi baris manual dari surat.")
+        warnings.append("Tidak ada aturan diskon yang terbaca. Ketik barisnya sendiri dari surat.")
     return {"letter": common, "rows": rows, "warnings": warnings, "page_count": page_count,
             "mechanism_printed": ""}
 
@@ -174,7 +174,7 @@ def match_items(rows, items, warnings=None):
             row["_primarasa_unmatched"] = True
             catatan.append("PERLU REVIEW MANUAL -- tidak ada barang master untuk ukuran yang disebut surat.")
             if warnings is not None:
-                warnings.append(f"baris {row.get('no')}: tidak ada barang master untuk {packs}.")
+                warnings.append(f"Baris {row.get('no')}: ukuran {', '.join(label for label, _, _ in packs)} tidak ada di master. Pilih sendiri barangnya di baris itu.")
         if cocok:
             row["gramasi"] = ", ".join(sorted({str(it.get("gramasi", "")) for it in cocok if it.get("gramasi")}))
         if catatan:

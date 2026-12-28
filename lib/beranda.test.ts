@@ -46,8 +46,8 @@ test("BL-41 Admin Incaso: tidak pasti + gagal dari ringkasan; jawaban tanpa angk
         rows: [{ key: "PAY_A", status: "UNKNOWN", customerNo: "PELANGGAN-A", transDate: "09/10/2026", invoiceNo: "INV/A/001", amount: 120000, databaseId: "77", updatedAt: "2026-10-10T01:00:00.000Z", category: "uncertain" },
             { key: "PAY_B", status: "FAILED", customerNo: "PELANGGAN-B", transDate: "09/10/2026", invoiceNo: "INV/A/002", amount: 2500000, databaseId: null, updatedAt: null, category: "retryable" }],
         rowsTruncated: false };
-    assert.deepEqual(TILES.pelunasanTidakPasti.pick(summary), { value: 4, unit: "baris", tone: "warn", footer: "2 tidak pasti · 1 mengirim macet · 1 proses terhenti > 15 mnt (tak terkirim)" });
-    assert.deepEqual(TILES.pelunasanGagal.pick(summary), { value: 4, unit: "baris", tone: "neg", footer: "Perbaiki lalu unggah ulang lewat wizard" });
+    assert.deepEqual(TILES.pelunasanTidakPasti.pick(summary), { value: 4, unit: "baris", tone: "warn", footer: "2 tidak pasti · 1 kiriman macet · 1 proses terhenti lebih dari 15 menit (belum terkirim)" });
+    assert.deepEqual(TILES.pelunasanGagal.pick(summary), { value: 4, unit: "baris", tone: "neg", footer: "Perbaiki lalu unggah ulang di Pelunasan" });
     assert.equal(TILES.pelunasanTidakPasti.pick({ ok: true, uncertain: { total: 0 }, retryable: 0, processingStale: 0 }).tone, "pos");
     assert.equal(sourceValid("pelunasan", summary), true);
     assert.equal(sourceValid("pelunasan", { ok: false, error: "x" }), false);
@@ -55,7 +55,14 @@ test("BL-41 Admin Incaso: tidak pasti + gagal dari ringkasan; jawaban tanpa angk
     assert.equal(sourceValid("pelunasan", { ...summary, rows: undefined }), false, "?rows=1 tanpa daftar = galat");
     assert.equal(sourceValid("pelunasan", { ...summary, perDatabase: null }), false, "tanpa perDatabase = galat");
     assert.equal(sourceValid("outbox", {}), true, "sumber lama tidak berubah");
-    assert.deepEqual(tilesFor("incaso", new Set(["pelunasan.kirim"])), ["pelunasanTidakPasti", "pelunasanGagal"]);
+    assert.deepEqual(tilesFor("incaso", new Set(["pelunasan.kirim"])), ["pelunasanTidakPasti", "pelunasanGagal", "tutupHari", "pengiriman"]);
+    // Pengiriman dan retur: driver melihat notanya sendiri, gudang melihat barang kembali dan SRB; yang tidak bertugas di sana tidak mendapat tile.
+    assert.deepEqual([tilesFor("driver", new Set(["pengiriman.driver"])), tilesFor("gudang", new Set(["pengiriman.gudang"])), tilesFor("fakturist", new Set(["pengiriman.driver"]))], [["jalan"], ["pengiriman", "retur"], []]);
+    // Penutupan Hari (P0.4 4B): hanya akun yang bisa punya pekerjaan di sana; yang cuma melihat (kasir.view) tidak mendapat tile.
+    assert.deepEqual([tilesFor("om", new Set(["kasir.view", "kasir.buka"])), tilesFor("finance", new Set(["finance.view"])), tilesFor(undefined, new Set(["kasir.tutup_accounting"]))], [["setuju", "tutupHari", "saya"], ["setuju"], ["tutupHari"]]);
+    // Ubin yang tujuannya memakai parameter dinilai dari izin halamannya, bukan dari izin Beranda.
+    assert.deepEqual(tilesFor("hrd", new Set(["karyawan.kelola", "rekrutmen.ajukan", "kinerja.sahkan", "pelatihan.kelola"])), ["hrd", "setuju", "rekrutmen", "kinerja", "latih", "saya"]);
+    assert.deepEqual([sourceValid("tutupHari", { ok: true }), TILES.tutupHari.pick({ jumlah: 2 }).value], [false, 2]);
     assert.deepEqual(tilesFor("incaso", new Set()), []);
     assert.deepEqual(linksFor("incaso", new Set(["pelunasan.kirim"])).map((l) => l.title), ["Unggah pelunasan", "Cek incaso"]);
     assert.deepEqual(linksFor("incaso", new Set()).map((l) => l.title), ["Cek incaso"], "pintasan tanpa izin halaman tidak tampil");
@@ -93,7 +100,7 @@ test("tiles and cards never appear without the endpoint permission", () => {
     assert.ok(tilesFor(undefined, new Set(["order.view", "rekapan_nota.view", "off_program_control.view", "claim_workflow.view"])).length <= 6);
     // S7-3: profil baru (grup utama) tidak jatuh ke gabungan tugas peran lain — OM pemegang OPC tidak melihat "Persetujuan OFF" milik SM.
     for (const id of ["spv", "om"]) {
-        assert.deepEqual(tilesFor(id, new Set(["off_program_control.view", "kasir.view", "claim_workflow.view", "order.view"])), [], id);
+        assert.deepEqual(tilesFor(id, new Set(["off_program_control.view", "kasir.view", "claim_workflow.view", "order.view"])), id === "om" ? ["setuju", "saya"] : ["saya"], id);
         assert.equal(cardFor(id, new Set(["off_program_control.view"])), undefined, id);
     }
     assert.equal(cardFor("kasir", new Set(["off_program_control.view", "kasir.view"])), undefined, "profil Kasir tanpa kartu Pantauan");
@@ -113,7 +120,7 @@ test("K3: tiga tile Kasir HANYA untuk profil kasir (grup Kasir); OM/Admin/Financ
     const izin = new Set(["kasir.view"]);
     assert.deepEqual(tilesFor("kasir", izin), KASIR_TILES);
     assert.deepEqual(tilesFor("kasir", new Set()), []);
-    assert.deepEqual(tilesFor("kasir", new Set(["kasir.catat", "kasir.tutup"])), [], "sumber ringkasan = kasir.view");
+    assert.deepEqual(tilesFor("kasir", new Set(["kasir.catat", "kasir.tutup"])), ["pengiriman"], "sumber ringkasan = kasir.view; COD yang disetor driver = kasir.catat");
     // Tak satu pun profil lain, dan bukan gabungan tanpa profil, memuat tile Kasir walau memegang kasir.view.
     for (const [id, tiles] of Object.entries(PROFILE_TILES)) {
         if (id !== "kasir") assert.equal(tiles.some((t) => KASIR_TILES.includes(t)), false, id);

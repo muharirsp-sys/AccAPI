@@ -7,8 +7,9 @@
 import { NextResponse } from "next/server";
 import { requireCronSecret } from "@/lib/api-security";
 import { pantauRobotUnitama } from "@/lib/unitama/jalankan";
+import { rute } from "@/lib/otomatis/catat";
 
-export async function GET(req: Request) {
+export const GET = rute("unitama", async (req) => {
     const gate = requireCronSecret(req);
     if (gate.response) return gate.response;
     try {
@@ -16,4 +17,4 @@ export async function GET(req: Request) {
     } catch (e) {
         return NextResponse.json({ ok: false, galat: [(e as Error).message] }, { status: 500 });
     }
-}
+});

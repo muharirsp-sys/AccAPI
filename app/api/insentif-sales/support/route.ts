@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
         const raw = await req.json();
         body = Array.isArray(raw) ? raw : [raw];
     } catch {
-        return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+        return NextResponse.json({ error: "Data yang dikirim tidak terbaca. Muat ulang halaman, lalu coba lagi." }, { status: 400 });
     }
 
     const now = new Date();
@@ -71,7 +71,7 @@ export async function POST(req: NextRequest) {
         // support 0, padahal null adalah NaN sel Excel invalid setelah JSON.stringify.
         if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) {
             return NextResponse.json(
-                { error: `Support tidak valid: ${s.salesCode}/${s.principle} (${String(s.supportAmount)})` },
+                { error: `Nominal support salah: ${s.salesCode}/${s.principle} (${String(s.supportAmount)}).` },
                 { status: 400 },
             );
         }
@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
             const luar = prepared.find(({ s }) => !scope.has(s.salesCode));
             if (luar) {
                 return NextResponse.json(
-                    { error: `Baris ${luar.s.salesCode}: di luar cakupan tim Anda.` },
+                    { error: `Baris ${luar.s.salesCode}: tidak termasuk tim Anda.` },
                     { status: 403 },
                 );
             }

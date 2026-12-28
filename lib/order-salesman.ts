@@ -29,15 +29,15 @@ export function salesmanOrder({ queue, kode, pegawai }: { queue: boolean; kode: 
     const nomor = String(kode ?? "").trim().toUpperCase();
     if (!nomor) {
         // Pratinjau boleh tanpa salesman (dialog memuatnya sebelum dipilih); antre TIDAK.
-        return queue ? { ok: false, status: 400, error: "Pilih salesman order ini dulu; salesman disalin ke setiap baris faktur." } : { ok: true };
+        return queue ? { ok: false, status: 400, error: "Pilih salesman order ini dulu. Namanya dipakai di setiap baris faktur." } : { ok: true };
     }
     const cocok = pegawai.filter((row) => String(row.number ?? "").trim().toUpperCase() === nomor);
-    if (cocok.length === 0) return { ok: false, status: 409, error: `Salesman ${nomor} tidak ditemukan di master pegawai Accurate; sinkronkan master atau pilih salesman lain.` };
+    if (cocok.length === 0) return { ok: false, status: 409, error: `Salesman ${nomor} tidak ditemukan di data pegawai Accurate. Sinkronkan data pegawai atau pilih salesman lain.` };
     const aktif = cocok.filter((row) => row.salesman && !row.suspended);
-    if (aktif.length > 1) return { ok: false, status: 409, error: `Ada lebih dari satu pegawai aktif bernomor ${nomor} di Accurate; rapikan master pegawai dulu.` };
+    if (aktif.length > 1) return { ok: false, status: 409, error: `Ada lebih dari satu pegawai aktif bernomor ${nomor} di Accurate. Betulkan data pegawainya dulu.` };
     if (aktif.length === 0) {
         const sebab = cocok.some((row) => row.salesman) ? "nonaktif" : "bukan salesman";
-        return { ok: false, status: 409, error: `Pegawai ${nomor} ${sebab} di Accurate; pilih salesman lain.` };
+        return { ok: false, status: 409, error: `Pegawai ${nomor} ${sebab} di Accurate. Pilih salesman lain.` };
     }
     const [sales] = aktif;
     return { ok: true, opsi: { masterSalesmanId: sales.id, salesmanNumber: nomor }, nama: sales.name, cabang: sales.branchId ?? null };
@@ -52,8 +52,8 @@ export function salesmanBedaCabang(pilihan: PilihanSalesman, cabangPelanggan: nu
     if (!pilihan.ok || !pilihan.opsi) return null;
     if (pilihan.cabang != null && Number(pilihan.cabang) === Number(cabangPelanggan)) return null;
     return { ok: false, status: 409, kode: "SALESMAN_BEDA_CABANG",
-        error: `Salesman ${pilihan.opsi.salesmanNumber} ${pilihan.cabang == null ? "belum punya cabang di Accurate" : "bukan salesman cabang " + (namaCabang || cabangPelanggan)}; `
-            + "pilih salesman cabang pelanggan order ini." };
+        error: `Salesman ${pilihan.opsi.salesmanNumber} ${pilihan.cabang == null ? "belum punya cabang di Accurate" : "bukan salesman cabang " + (namaCabang || cabangPelanggan)}. `
+            + "Pilih salesman dari cabang pelanggan order ini." };
 }
 
 /**

@@ -53,7 +53,7 @@ TIDAK dibaca/diisi (salinan cabang akan basi).
 | `PROFIL_TUJUAN_ADA` | 409 | `pindahkanProfil` ke akun yang sudah punya profil sales — rapikan dulu. |
 | `BONUS_TIDAK_BISA_DIORDER` | 409 | Barang bonus promo tidak bisa diorder untuk pelanggan ini. `bonus: [{code, name, alasan}]` (tidak ada / suspended / tanpa cabang (tag) / barang cabang lain). Pratinjau DAN simpan/tarik. |
 | `ATURAN_TERBIT_RUSAK` | 409 | Satu aturan terbit tidak lolos validasi (keadaan server). Pratinjau/simpan ditolak; tarikan BERHENTI (permintaan tetap pending). Admin Summary menarik/memperbaiki publikasinya. |
-| Promo/simpan FastAPI | — | `SIDIK_WAJIB`, `PRATINJAU_BERUBAH`, `CHANNEL_BEDA_MASTER`, `ORDER_GANDA`, `ATURAN_BELUM_TERBIT`, `ATURAN_TERBIT_RUSAK`, `DATA_TIDAK_VALID`, `KONFIGURASI_SERVER` (CRON_SECRET kosong/ditolak di jembatan harga MAUPUN channel), `LAYANAN_TIDAK_PASTI` — §4.3/§4.5. |
+| Promo/simpan FastAPI | — | `SIDIK_WAJIB`, `PRATINJAU_BERUBAH`, `CHANNEL_BEDA_MASTER`, `ORDER_GANDA`, `ATURAN_BELUM_TERBIT`, `ATURAN_BELUM_DISETUJUI` (23 Des 2026), `ATURAN_TERBIT_RUSAK`, `DATA_TIDAK_VALID`, `KONFIGURASI_SERVER` (CRON_SECRET kosong/ditolak di jembatan harga MAUPUN channel), `LAYANAN_TIDAK_PASTI` — §4.3/§4.5. |
 
 ## 3. Endpoint
 

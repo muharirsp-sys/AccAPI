@@ -622,16 +622,16 @@ export function validateNoClaimTemplate(
   const principleCode = String(input.principleCode ?? "").trim().toUpperCase();
   const variantKey = String(input.variantKey ?? "").trim().toUpperCase();
   const pattern = String(input.pattern ?? "").trim();
-  if (!/^[A-Z0-9_-]{1,20}$/.test(principleCode)) return { ok: false, error: "Kode principal tidak valid." };
+  if (!/^[A-Z0-9_-]{1,20}$/.test(principleCode)) return { ok: false, error: "Kode principal hanya boleh huruf, angka, garis bawah, dan tanda hubung, paling banyak 20 karakter." };
 
   const config = base.find((c) => c.principleCode === principleCode);
   let baseRule: NoClaimRule | undefined;
   if (config && isNoClaimRuleWithVariants(config)) {
     baseRule = config.variants.find((v) => v.variantKey === variantKey);
     if (!baseRule)
-      return { ok: false, error: `Principal ${principleCode} wajib memilih varian: ${config.variants.map((v) => v.variantKey).join(", ")}.` };
+      return { ok: false, error: `Principal ${principleCode} punya beberapa pola. Pilih salah satu: ${config.variants.map((v) => v.variantKey).join(", ")}.` };
   } else {
-    if (variantKey) return { ok: false, error: `Principal ${principleCode} tidak punya varian; kosongkan kode varian.` };
+    if (variantKey) return { ok: false, error: `Principal ${principleCode} hanya punya satu pola. Kosongkan kode varian.` };
     baseRule = config;
   }
 
@@ -640,13 +640,13 @@ export function validateNoClaimTemplate(
   const padWidth = input.padWidth === undefined ? (baseRule?.padWidth ?? null)
     : input.padWidth === null || input.padWidth === "" ? null : Number(input.padWidth);
 
-  if (label.length > 60) return { ok: false, error: "Label maksimal 60 karakter." };
+  if (label.length > 60) return { ok: false, error: "Nama pola maksimal 60 karakter." };
   if (!pattern || pattern.length > 100) return { ok: false, error: "Pola No Claim wajib diisi (maksimal 100 karakter)." };
-  if (!pattern.includes("{seq}")) return { ok: false, error: "Pola No Claim wajib memuat {seq}." };
+  if (!pattern.includes("{seq}")) return { ok: false, error: "Pola No Claim harus berisi {seq} untuk nomor urut." };
   const unknown = [...pattern.matchAll(NO_CLAIM_TOKEN)].map((m) => m[1]).filter((t) => !NO_CLAIM_TOKENS.has(t));
-  if (unknown.length) return { ok: false, error: `Token tidak dikenal: {${unknown.join("}, {")}}. Pakai {seq}, {month}, {year4}, {year2}.` };
+  if (unknown.length) return { ok: false, error: `Kode {${unknown.join("}, {")}} tidak dikenal. Pakai {seq}, {month}, {year4}, atau {year2}.` };
   if (!NO_CLAIM_PATTERN_CHARS.test(pattern.replace(NO_CLAIM_TOKEN, "")))
-    return { ok: false, error: "Pola hanya boleh berisi huruf, angka, spasi, / . _ - dan token {seq} {month} {year4} {year2}." };
+    return { ok: false, error: "Pola hanya boleh berisi huruf, angka, spasi, / . _ - dan kode {seq} {month} {year4} {year2}." };
   if (!["number", "text", "roman"].includes(sequenceType)) return { ok: false, error: "Jenis urutan harus number, text, atau roman." };
   if (padWidth !== null && (!Number.isInteger(padWidth) || padWidth < 1 || padWidth > 6))
     return { ok: false, error: "Lebar nomor urut harus 1–6 atau kosong." };

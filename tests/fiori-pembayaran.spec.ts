@@ -75,10 +75,10 @@ test("Rekaman: galat bukan kosong, tile menyaring, baris terkunci tidak bisa diu
     await expect(main.getByText("Belum ada rekaman pembayaran")).toBeVisible();
 
     mode = "isi";
-    await main.getByRole("button", { name: "Muat ulang" }).click();
+    await main.getByRole("button", { name: "Muat ulang", exact: true }).click();
     const tabel = main.getByRole("table", { name: "Rekaman" });
     await expect(tabel.getByText("LPB-A-001")).toBeVisible();
-    const tiles = main.getByRole("group", { name: "Saring menurut status" });
+    const tiles = main.getByRole("group", { name: "Filter status" });
     await expect(tiles.getByRole("button", { name: /Siap diajukan\s*3/ })).toBeVisible();
     await expect(tiles.getByRole("button", { name: /Draf · belum lengkap\s*1/ })).toBeVisible();
     await expect(main.getByText("Kurang: No. invoice")).toBeVisible();
@@ -98,7 +98,7 @@ test("Rekaman: galat bukan kosong, tile menyaring, baris terkunci tidak bisa diu
     await expect(dlg.getByText("Terkunci: sudah ditransfer.", { exact: true })).toBeVisible();
     await expect(dlg.getByLabel("Nilai invoice")).toHaveAttribute("readonly", "");
     await expect(dlg.getByRole("button", { name: "Hapus rekaman…" })).toBeDisabled();
-    await expect(dlg.getByText("Hapus nonaktif: Terkunci: sudah ditransfer.")).toBeVisible();
+    await expect(dlg.getByText("Hapus tidak bisa dipakai: Terkunci: sudah ditransfer.")).toBeVisible();
     await dlg.getByRole("button", { name: "Selesai" }).click();
 
     // Diajukan juga terkunci (BL-49); centang tidak tersedia.
@@ -195,8 +195,8 @@ test("Rekaman: LPB lunas di Accurate = tile sendiri & terkunci; Segarkan status 
     const main = page.locator("main");
     const tabel = main.getByRole("table", { name: "Rekaman" });
     await expect(tabel.getByText("LPB-A-001")).toBeVisible(NAV);
-    await expect(main.getByText(/Status lunas Accurate belum pernah disegarkan/)).toBeVisible();
-    const tiles = main.getByRole("group", { name: "Saring menurut status" });
+    await expect(main.getByText(/Status lunas Accurate belum pernah dimuat/)).toBeVisible();
+    const tiles = main.getByRole("group", { name: "Filter status" });
     await expect(tiles.getByRole("button", { name: /Lunas di Accurate\s*1\s*tidak bisa diajukan/ })).toBeVisible();
     await tiles.getByRole("button", { name: /Lunas di Accurate/ }).click();
     await expect(tabel.getByRole("row")).toHaveCount(2);
@@ -204,9 +204,9 @@ test("Rekaman: LPB lunas di Accurate = tile sendiri & terkunci; Segarkan status 
     await expect(tabel.getByRole("checkbox", { name: "Pilih LPB-A-009" })).toBeDisabled();
     await tiles.getByRole("button", { name: /Lunas di Accurate/ }).click();
 
-    await main.getByRole("button", { name: "Segarkan status Accurate" }).click();
-    await expect(main.getByText("Status Accurate disegarkan: 3.712 faktur pembelian, 2 lunas.")).toBeVisible();
-    await expect(main.getByText(/terakhir disegarkan 10\/12\/2026 09:00 WITA/)).toBeVisible();
+    await main.getByRole("button", { name: "Muat ulang status Accurate" }).click();
+    await expect(main.getByText("Status Accurate dimuat ulang: 3.712 faktur pembelian, 2 lunas.")).toBeVisible();
+    await expect(main.getByText(/terakhir dimuat ulang 10\/12\/2026 09:00 WITA/)).toBeVisible();
     expect(kirim.filter((k) => k.path === "/payments/lpb/status-accurate")).toHaveLength(1);
 
     // Dilunasi di Accurate setelah layar dimuat: keranjang ditolak, alasan terlihat, baris langsung terkunci tanpa muat ulang manual.
@@ -247,7 +247,7 @@ test("Rekaman tahap 2: LPB dari Accurate = Belum disetor, tidak bisa dipilih; Ko
     const main = page.locator("main");
     const tabel = main.getByRole("table", { name: "Rekaman" });
     await expect(tabel.getByText("LPB/2612/HZ00007")).toBeVisible(NAV);
-    const tiles = main.getByRole("group", { name: "Saring menurut status" });
+    const tiles = main.getByRole("group", { name: "Filter status" });
     await expect(tiles.getByRole("button", { name: /Belum disetor\s*1\s*konfirmasi dokumen LPB/ })).toBeVisible();
     await tiles.getByRole("button", { name: /Belum disetor/ }).click();
     await expect(tabel.getByRole("row")).toHaveCount(2);
@@ -294,7 +294,7 @@ test("Pendamping: peringatan invoice kembar bisa ditandai sudah dicek (tersimpan
     });
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/payments", NAV);
-    const pend = page.locator("main").getByRole("region", { name: "Pendamping rekaman" });
+    const pend = page.locator("main").getByRole("region", { name: "Saran untuk rekaman" });
     const strip = pend.getByText(/Invoice 1110001509 PRINCIPLE V: 2 LPB bernilai WIN sama persis/);
     await expect(strip).toBeVisible(NAV);
     await pend.getByRole("button", { name: "Tandai sudah dicek" }).first().click();
@@ -323,7 +323,7 @@ test("Rekaman: unggah LPB = pratinjau dulu (tanpa tulis), lalu simpan; baris bar
     await main.getByRole("button", { name: "Unggah LPB" }).click();
     const dlg = page.getByRole("dialog");
     await dlg.getByLabel("Berkas LPB (.xlsx/.xls)").setInputFiles({ name: "LPB_OKT.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("x") });
-    await expect(dlg.getByText("Pratinjau bersih.")).toBeVisible();
+    await expect(dlg.getByText("Berkas ini siap disimpan.")).toBeVisible();
     await expect(dlg.getByText("1 LPB", { exact: true })).toBeVisible();
     expect(kirim.filter((k) => k.path === "/payments/upload").map((k) => k.search)).toEqual(["?dry_run=1"]);
     await dlg.getByRole("button", { name: "Simpan 1 LPB" }).click();
@@ -351,8 +351,8 @@ test("Rekaman: saringan rentang Actual date & Tanggal bayar pabrik — batas ink
     const main = page.locator("main");
     const tabel = main.getByRole("table", { name: "Rekaman" });
     const bar = main.locator(".fi-fbar-fields");
-    const tiles = main.getByRole("group", { name: "Saring menurut status" });
-    const chips = main.getByRole("list", { name: "Saringan aktif" });
+    const tiles = main.getByRole("group", { name: "Filter status" });
+    const chips = main.getByRole("list", { name: "Filter aktif" });
     await expect(tabel.getByText("LPB-A-001")).toBeVisible(NAV);
     await expect(tabel.getByRole("row")).toHaveCount(8);
     await expect(main.getByText(/baris tanpa .* disembunyikan/)).toHaveCount(0);
@@ -402,7 +402,7 @@ test("Rekaman: saringan rentang Actual date & Tanggal bayar pabrik — batas ink
     // Dari > sampai: galat di isian, tidak ada baris (bukan diam-diam semua).
     await bar.getByLabel("Actual date dari").fill("2026-11-01");
     await expect(bar.getByText("Tanggal akhir lebih awal dari tanggal awal.")).toBeVisible();
-    await expect(main.getByText("Tidak ada rekaman untuk saringan ini")).toBeVisible();
+    await expect(main.getByText("Tidak ada rekaman untuk filter ini")).toBeVisible();
     await page.screenshot({ path: "test-results/pb-filter-tanggal-desktop.png", fullPage: true });
 
     // Hapus semua → kembali 7 rekaman, isian tanggal kosong.
@@ -413,8 +413,8 @@ test("Rekaman: saringan rentang Actual date & Tanggal bayar pabrik — batas ink
 
     // Ponsel: saringan di bottom sheet; Tanggal bayar pabrik sejak 31/10 (inklusif) → LPB-B-007 (31/10) + CBD (01/11).
     await page.setViewportSize({ width: 390, height: 844 });
-    await main.getByRole("button", { name: "Saringan", exact: true }).click();
-    const sheet = page.getByRole("dialog", { name: "Saringan" });
+    await main.getByRole("button", { name: "Filter", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "Filter" });
     await sheet.getByLabel("Tanggal bayar pabrik dari").fill("2026-10-31");
     const ujung = await sheet.getByLabel("Tanggal bayar pabrik sampai").boundingBox();
     expect(ujung && ujung.x + ujung.width <= 390, "pasangan muat di lembar saringan 390").toBe(true);
@@ -425,7 +425,7 @@ test("Rekaman: saringan rentang Actual date & Tanggal bayar pabrik — batas ink
     await expect(daftar.getByText("LPB-B-007")).toBeVisible();
     await expect(daftar.getByText("CBD_1A2B3C4D")).toBeVisible();
     await expect(daftar.getByText("LPB-A-001")).toHaveCount(0);
-    await expect(main.getByRole("button", { name: /^Saringan/ })).toHaveText("Saringan1");
+    await expect(main.getByRole("button", { name: /^Filter/ })).toHaveText("Filter1");
     await noOverflow(page);
     await page.screenshot({ path: "test-results/pb-filter-tanggal-ponsel.png", fullPage: true });
 });
@@ -526,7 +526,7 @@ test("Keranjang: potongan ketat, Ajukan lewat dialog dengan nomor SPPD, langkah 
 test("Keranjang: jawaban Ajukan tidak pasti → muat ulang → draf terpakai (404) = terkunci, tidak diajukan dua kali", async ({ page }) => {
     let terpakai = false;
     const kirim = await mockFastapi(page, (p, r) => {
-        if (p === "/payments/cart-info") return terpakai ? json(r, { ok: false, error: "Draft tidak ditemukan." }, 404) : json(r, CART_OK);
+        if (p === "/payments/cart-info") return terpakai ? json(r, { ok: false, error: "Keranjang tidak ditemukan." }, 404) : json(r, CART_OK);
         if (p === "/api/bank-data/lookup") return json(r, REK_OK);
         if (p === "/payments/sppd/settings") return json(r, { ok: true, settings: { last_sequence: 31 }, effective_last_sequence: 31, preview_number: "032/SPA/PDSB/X/2026" });
         if (p === "/payments/cart/submit") { terpakai = true; return r.abort("connectionreset"); }
@@ -583,4 +583,46 @@ test("Pengajuan & SPPD: galat bukan kosong, daftar → detail dengan status per 
 
     await page.goto("/payments/pengajuan/tidakada", NAV);
     await expect(main.getByText("Pengajuan tidak ditemukan")).toBeVisible(NAV);
+});
+
+test("Owner 16 Des 2026: LPB bertanda CBD = tile sendiri & tidak bisa dipilih; admin menghubungkan dari rekaman CBD lewat pendamping", async ({ page }) => {
+    const lpb = { ...LENGKAP, record_id: "LPB-B-020", no_lpb: "LPB-B-020", principle: "PRINCIPLE B", invoice_no: "INV-B-20", nilai_invoice: "12.500.000", nilai_win: 12_500_000, accurate_status: "belum_lunas", accurate_cbd: "CBD TGL 4/12/26" };
+    const cbd = { ...LENGKAP, record_id: "CBD_77", tipe_pengajuan: "CBD", no_lpb: "", principle: "PRINCIPLE B", invoice_no: "PERFORMA 7", nilai_invoice: "12.500.000", nilai_win: 12_500_000, status_pembayaran: "Sudah Transfer", submission_id: "S-77", draft_id: "D-77", locked_reason: "sudah ditransfer" };
+    let hubung = false;
+    let tolak = true;
+    const kirim = await mockFastapi(page, (p, r) => {
+        if (p === "/payments/data") return json(r, { ok: true, data: [...REKAMAN, cbd, hubung ? { ...lpb, cbd_submission_id: "S-77", locked_reason: "sudah dibayar di muka lewat CBD D-77" } : lpb] });
+        const satu = { record_id: "LPB-B-020", no_lpb: "LPB-B-020", principle: "PRINCIPLE B", invoice_no: "INV-B-20", tanggal: "2026-12-09", nilai: 12_500_000, cbd: "CBD TGL 4/12/26", lunas: false };
+        if (p === "/payments/cbd/hubungan") return json(r, { ok: true, cbd: { submission_id: "S-77", draft_id: "D-77", principle: "PRINCIPLE B", tanggal: "2026-12-04", transfer_date: "2026-12-04", dibayar: 12_500_000, potongan: 0, performa: ["PERFORMA 7"], terkunci: "" }, terhubung: [], calon: [satu] });
+        if (p === "/payments/cbd/hubungkan") {
+            if (tolak) { tolak = false; return json(r, { ok: false, error: "LPB terhubung sudah diubah orang lain sejak dibuka; muat ulang lalu periksa lagi. Tidak ada yang diubah." }, 409); }
+            hubung = true;
+            return json(r, { ok: true, terhubung: 1 });
+        }
+        return "lewat";
+    });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto("/payments", NAV);
+    const main = page.locator("main");
+    const tile = main.getByRole("group", { name: "Filter status" });
+    await expect(tile.getByRole("button", { name: /CBD · belum dihubungkan/ })).toContainText("1", NAV);
+    const pendamping = main.getByRole("region", { name: "Saran untuk rekaman" });
+    await expect(pendamping.getByText("1 LPB PRINCIPLE B bertanda CBD belum dihubungkan (Rp 12.500.000).")).toBeVisible();
+    await tile.getByRole("button", { name: /CBD · belum dihubungkan/ }).click();
+    await expect(main.getByRole("checkbox", { name: "Pilih LPB-B-020" })).toBeDisabled();
+    await page.screenshot({ path: "test-results/pembayaran-cbd-lepas.png" });
+    await pendamping.getByRole("button", { name: "Buka CBD PRINCIPLE B" }).click();
+    await page.getByRole("dialog", { name: "CBD_77" }).getByRole("button", { name: "Hubungkan LPB…" }).click();
+    const hub = page.getByRole("dialog", { name: "Hubungkan CBD PRINCIPLE B ke LPB?" });
+    await hub.getByRole("checkbox", { name: /LPB-B-020/ }).check(NAV);
+    await expect(hub.getByText("Nilai LPB cocok dengan CBD-nya.")).toBeVisible();
+    await hub.getByRole("button", { name: "Simpan hubungan" }).click();
+    await expect(hub.getByRole("alert")).toContainText("sudah diubah orang lain"); // ditolak = dialog tetap terbuka
+    await hub.getByRole("button", { name: "Simpan hubungan" }).click();
+    await expect(main.getByText("1 LPB terhubung ke CBD PRINCIPLE B.")).toBeVisible(NAV);
+    expect(kirim.filter((k) => k.path === "/payments/cbd/hubungkan").at(-1)?.body).toEqual({ submission_id: "S-77", principle: "PRINCIPLE B", record_ids: ["LPB-B-020"], sebelum: [] });
+    await expect(tile.getByRole("button", { name: /Terhubung ke CBD/ })).toContainText("1");
+    await expect(pendamping.getByText(/bertanda CBD belum dihubungkan/)).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await noOverflow(page);
 });

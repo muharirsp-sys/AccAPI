@@ -459,7 +459,7 @@ function parseAccurate(
         principalKeys.has(`${invoiceNumber}|${principal}|${customerCode}`),
       );
     if (candidates.length > 1 && matches.length !== 1)
-      throw new Error(`Mapping KODE BARANG ambigu pada baris ${sourceRowNumber}`);
+      throw new Error(`Mapping KODE BARANG lebih dari satu pada baris ${sourceRowNumber}`);
     lines.push({
       source: "ACCURATE",
       sourceRowNumber,
@@ -1083,7 +1083,7 @@ function parseHeinzPrincipal(
         : customerIdentities.size === 1 ? [parsedCandidates[0]] : parsedCandidates,
       customerCode = candidates.length === 1 ? candidates[0] : retailerCode,
       invalidReason = candidates.length === 1 ? null :
-        `Kode pelanggan HEINZ ${candidates.length ? "berbeda/ambigu" : "belum dikenali"} pada HEADER baris ${sourceRowNumber}: ${text(cell(row, header.columns, "RETAILER_NAME"))} (retailer_code: ${retailerCode})`,
+        `Kode pelanggan HEINZ ${candidates.length ? "lebih dari satu" : "belum dikenali"} pada HEADER baris ${sourceRowNumber}: ${text(cell(row, header.columns, "RETAILER_NAME"))} (retailer_code: ${retailerCode})`,
       lineCount = requiredSigned(
         cell(row, header.columns, "LINE_COUNT"),
         "line_count",
@@ -2116,7 +2116,7 @@ export function reconcileHeinzReturns(
     .map(line => line.sourceRowNumber));
   for (const row of output.results) {
     if (leoCancellation && row.invoiceNumber === "CN-025816" && !row.accurateSourceRows.length &&
-        row.status === "INVALID_DATA" && row.invalidReason?.startsWith("Kode pelanggan HEINZ berbeda/ambigu")) {
+        row.status === "INVALID_DATA" && row.invalidReason?.startsWith("Kode pelanggan HEINZ lebih dari satu")) {
       output.summary.INVALID_DATA!--;
       row.status = "KOREKSI";
       row.invalidReason = null;

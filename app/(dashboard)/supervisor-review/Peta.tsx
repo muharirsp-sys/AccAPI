@@ -12,7 +12,7 @@
  */
 import "leaflet/dist/leaflet.css";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { EmptyState, MessageStrip } from "@/components/fiori/core";
+import { EmptyState, MessageStrip, Nama } from "@/components/fiori/core";
 import { JARAK_JAUH_M, type Kunjungan, type PenandaToko, type StatusToko } from "@/lib/supervisor-review/kontrak";
 import { KOSONG } from "@/lib/tampil";
 
@@ -135,7 +135,7 @@ export default function Peta({ penanda, kunjungan, salesCodeTerpilih }: PetaProp
 
     const jumlah = (s: StatusToko) => data.pen.filter((p) => p.status === s).length;
     return (
-        <div className="grid gap-2 min-w-0">
+        <div className="grid gap-2 min-w-0 px-4 pb-4">
             {galat && <MessageStrip tone="neg" title="Peta gagal dimuat.">Muat ulang halaman; tabel dan rincian tetap bisa dipakai.</MessageStrip>}
             {/* isolate: z-index panel Leaflet (hingga 1000) tidak boleh menimpa dialog / kepala tetap Fiori. */}
             <div ref={wadah} role="region" aria-label="Peta toko dan titik check-in" className="isolate relative z-0 w-full h-[300px] sm:h-[360px] rounded border border-[var(--line)]" />
@@ -161,11 +161,11 @@ export default function Peta({ penanda, kunjungan, salesCodeTerpilih }: PetaProp
                         <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
                             {data.pen.map((p) => {
                                 const st = infoStatus(p.status);
-                                return <li key={`t-${p.custCode}-${p.salesCode}`} style={{ padding: "4px 0" }}><b>{p.namaToko}</b> · {st.huruf}: {st.label} · {p.salesCode}</li>;
+                                return <li key={`t-${p.custCode}-${p.salesCode}`} style={{ padding: "4px 0" }}><b><Nama>{p.namaToko}</Nama></b> · {st.huruf}: {st.label} · {p.salesCode}</li>;
                             })}
                             {data.titik.map((k, i) => (
                                 <li key={`c-${k.custCode}-${k.mulai ?? i}`} style={{ padding: "4px 0" }}>
-                                    Check-in <b>{k.namaToko}</b> · {jam(k.mulai)} WITA{k.jarakKeTokoM != null ? ` · ${Math.round(k.jarakKeTokoM)} m dari toko${k.jarakKeTokoM > JARAK_JAUH_M ? " (jauh)" : ""}` : ""}
+                                    Check-in <b><Nama>{k.namaToko}</Nama></b> · {jam(k.mulai)} WITA{k.jarakKeTokoM != null ? ` · ${Math.round(k.jarakKeTokoM)} m dari toko${k.jarakKeTokoM > JARAK_JAUH_M ? " (jauh)" : ""}` : ""}
                                 </li>
                             ))}
                         </ul>

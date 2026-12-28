@@ -17,6 +17,7 @@ import { witaToday } from "@/lib/beranda";
 import { SHEET_STATUS_TITIK, bacaStatusTitik } from "@/lib/form-kontrol/lokasi";
 import { antreanLokasi, daftarPengajuan, putuskanPengajuan, ringkasanLokasi, terapkanStatusTitik, tetapkanTitik } from "@/lib/form-kontrol/lokasi-db";
 import { BATAS_LAT, BATAS_LNG } from "@/lib/supervisor-review/ringkasan";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 const BATAS_BERKAS = 20 * 1024 * 1024;
 const STATUS_AJUAN = ["menunggu", "disetujui", "ditolak"] as const;
@@ -33,8 +34,8 @@ export async function GET(req: Request) {
         }
         if (bagian === "antrean") return NextResponse.json({ rows: await antreanLokasi(witaToday()) });
         return NextResponse.json({ ringkasan: await ringkasanLokasi() });
-    } catch {
-        return NextResponse.json({ error: "Data validasi lokasi belum berhasil dimuat." }, { status: 500 });
+    } catch (e) {
+        return galatRute("lokasi GET", e, { error: "Data validasi lokasi belum berhasil dimuat." });
     }
 }
 
@@ -57,11 +58,11 @@ export async function POST(req: Request) {
                 .map((n) => [n, XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[n], { defval: "" })]));
             const hasil = bacaStatusTitik(sheets);
             if (hasil.sheetDibaca.length === 0) {
-                return NextResponse.json({ kode: "SHEET_TIDAK_ADA", error: `Berkas tidak memuat sheet ${SHEET_STATUS_TITIK.join(", ")}.` }, { status: 400 });
+                return NextResponse.json({ kode: "SHEET_TIDAK_ADA", error: `Berkas tidak punya sheet ${SHEET_STATUS_TITIK.join(", ")}.` }, { status: 400 });
             }
             if (hasil.galat.length) {
                 return NextResponse.json({ kode: "BERKAS_BERMASALAH", galat: hasil.galat.slice(0, 50),
-                    error: `Tidak ada yang ditulis: ${hasil.galat.length} baris bermasalah (mis. ${hasil.galat[0].sheet} baris ${hasil.galat[0].baris}: ${hasil.galat[0].pesan})` }, { status: 400 });
+                    error: `Tidak ada yang disimpan: ${hasil.galat.length} baris bermasalah (mis. ${hasil.galat[0].sheet} baris ${hasil.galat[0].baris}: ${hasil.galat[0].pesan})` }, { status: 400 });
             }
             const tulis = await terapkanStatusTitik(hasil.baris, user.id);
             await writeKontrolAudit("toko_koordinat", "status", "unggah_status_titik", user.id, user.name ?? null,
@@ -72,9 +73,9 @@ export async function POST(req: Request) {
         const body = await req.json() as Record<string, unknown>;
         if (body.aksi === "putuskan") {
             // Owner 14 Nov 2026: pengajuan lokasi diputus IT = akun ber-role admin (form_kontrol.manage juga dipegang Manager / Admin Sales).
-            if (user.role !== "admin") return NextResponse.json({ kode: "HANYA_IT", error: "Pengajuan lokasi hanya bisa diputus Admin (IT)." }, { status: 403 });
+            if (user.role !== "admin") return NextResponse.json({ kode: "HANYA_IT", error: "Pengajuan lokasi hanya bisa diputuskan Admin (IT)." }, { status: 403 });
             const keputusan = body.keputusan === "disetujui" || body.keputusan === "ditolak" ? body.keputusan : null;
-            if (typeof body.id !== "string" || !keputusan) return NextResponse.json({ kode: "ISIAN_WAJIB", error: "Pengajuan dan keputusan wajib." }, { status: 400 });
+            if (typeof body.id !== "string" || !keputusan) return NextResponse.json({ kode: "ISIAN_WAJIB", error: "Pilih pengajuan dan keputusannya dulu." }, { status: 400 });
             const catatan = typeof body.catatan === "string" && body.catatan.trim() ? body.catatan.trim().slice(0, 300) : null;
             if (keputusan === "ditolak" && !catatan) return NextResponse.json({ kode: "CATATAN_WAJIB", error: "Tulis alasan penolakan untuk salesman dan SPV." }, { status: 400 });
             const h = await putuskanPengajuan(body.id, keputusan, { pindahTitik: body.pindahTitik === true, catatan, oleh: user.id });
@@ -86,15 +87,15 @@ export async function POST(req: Request) {
             const lat = angka(body.lat), lng = angka(body.lng);
             const custCode = typeof body.custCode === "string" ? body.custCode.trim() : "";
             if (!custCode || lat === null || lng === null || lat < BATAS_LAT[0] || lat > BATAS_LAT[1] || lng < BATAS_LNG[0] || lng > BATAS_LNG[1]) {
-                return NextResponse.json({ kode: "TITIK_TIDAK_SAH", error: "Kode toko dan titik di wilayah Indonesia wajib." }, { status: 400 });
+                return NextResponse.json({ kode: "TITIK_TIDAK_SAH", error: "Isi kode toko dan titik lokasi di wilayah Indonesia." }, { status: 400 });
             }
             const h = await tetapkanTitik(custCode, lat, lng, user.id);
             if ("galat" in h) return jawabGalat(h.galat);
             await writeKontrolAudit("toko_koordinat", custCode, "tetapkan_titik", user.id, user.name ?? null, { lat, lng });
             return NextResponse.json({ success: true });
         }
-        return NextResponse.json({ kode: "AKSI_TIDAK_DIKENAL", error: "Aksi tidak dikenal." }, { status: 400 });
-    } catch {
-        return NextResponse.json({ error: "Validasi lokasi gagal disimpan; tidak ada yang ditulis." }, { status: 500 });
+        return NextResponse.json({ kode: "AKSI_TIDAK_DIKENAL", error: "Permintaan tidak dikenal. Muat ulang halaman." }, { status: 400 });
+    } catch (e) {
+        return galatRute("lokasi POST", e, { error: "Validasi lokasi gagal disimpan. Tidak ada yang berubah." });
     }
 }

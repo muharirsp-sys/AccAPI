@@ -95,7 +95,7 @@ test("C11: s:false per baris = TIDAK PASTI (tanpa 'menolak'); kemiripan riwayat 
     assert.deepEqual(r.rows.map((x) => x.outcome), ["terposting", "tidak_pasti"]);
     assert.doesNotMatch(r.rows[1].message, /menolak|ditolak/i);
     assert.deepEqual(r.rows[1].receiptNumbers, ["PR.LAMA"]);
-    assert.match(r.rows[1].message, /Ditemukan mirip di riwayat Accurate: PR\.LAMA/);
+    assert.match(r.rows[1].message, /Pelunasan mirip di riwayat Accurate: PR\.LAMA/);
     assert.deepEqual(statusComplete(s.log), { SUCCESS: 1, UNKNOWN: 1 });
 });
 
@@ -111,7 +111,7 @@ test("409 LOCK_REQUIRED = gagal (tidak terkirim) hanya paket itu; placeholder ak
     assert.equal(p.log.lock.length + p.log.proxy.length, 0);
 
     const b = server(sukses, { status: 200, data: { ok: true, lockId: null, blockedKeys: ["K"] } });
-    await assert.rejects(kirimPelunasan(banyak(2), { postJson: b.postJson, expectedDatabaseId: "DB-1" }), /berubah status duplikat/);
+    await assert.rejects(kirimPelunasan(banyak(2), { postJson: b.postJson, expectedDatabaseId: "DB-1" }), /Status ganda beberapa baris berubah/);
     assert.equal(b.log.proxy.length, 0);
 });
 

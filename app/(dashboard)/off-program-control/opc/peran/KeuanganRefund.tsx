@@ -39,7 +39,7 @@ export function bagianAjukan({ ctx, detail, onSelesai, onDraf, laporTidakPasti }
     const izin = ctx.izin("submit_refund") && ctx.izin("finance_payment");
     const kunci = d.uji ? "Batch data uji (mock) tidak punya pengembalian di server."
         : detail.status === "memuat" ? "Menunggu detail batch selesai dimuat ulang."
-            : detail.status === "galat" ? "Detail batch gagal dimuat ulang; sisa selisih di layar bisa usang. Muat ulang dulu." : undefined;
+            : detail.status === "galat" ? "Detail batch gagal dimuat ulang, jadi sisa selisih di layar mungkin sudah lama. Muat ulang dulu." : undefined;
     return {
         id: "opc-ajukan-refund", label: "Ajukan pengembalian",
         isi: <AjukanRefund batchId={d.batch.id} no={d.batch.noPengajuan} ringkasan={ringkasan} alasan={izin ?? kunci} onDraf={onDraf} onSelesai={onSelesai}
@@ -65,8 +65,8 @@ export function VerifikasiRefund({ ctx, detail, muatUlang, onSelesai, laporTidak
     // Status refund yang usang tidak boleh dipakai untuk memutuskan: selama detail dimuat ulang atau gagal dimuat ulang, aksi terkunci.
     const kunci = d.uji ? "Batch data uji (mock) tidak punya pengembalian di server."
         : detail.status === "memuat" ? "Menunggu detail batch selesai dimuat ulang."
-            : detail.status === "galat" ? "Detail batch gagal dimuat ulang; status pengembalian di layar bisa usang. Muat ulang dulu."
-                : muat.status !== "siap" ? "Data pengembalian gagal dimuat; muat ulang dulu."
+            : detail.status === "galat" ? "Detail batch gagal dimuat ulang, jadi status pengembalian di layar mungkin sudah lama. Muat ulang dulu."
+                : muat.status !== "siap" ? "Data pengembalian gagal dimuat. Muat ulang dulu."
                     : undefined;
     // Kode lama: tombol hanya untuk canPerformOffAction(peran, "finance_payment"); server juga menerima izin grup akses yang sama.
     const alasan = ctx.izin("finance_payment") ?? kunci;
@@ -88,7 +88,7 @@ export function VerifikasiRefund({ ctx, detail, muatUlang, onSelesai, laporTidak
         setAksi(null);
         onSelesai(jenis === "verify"
             ? `Pengembalian ke-${r.refundNo} (${rupiah(r.refundAmount)}) terverifikasi.`
-            : `Pengembalian ke-${r.refundNo} (${rupiah(r.refundAmount)}) ditolak; alasan tercatat di Riwayat.`);
+            : `Pengembalian ke-${r.refundNo} (${rupiah(r.refundAmount)}) ditolak. Alasannya tercatat di Riwayat.`);
     }
 
     const faktaRefund = (x: RefundOpc): Array<[string, ReactNode]> => [
@@ -102,11 +102,11 @@ export function VerifikasiRefund({ ctx, detail, muatUlang, onSelesai, laporTidak
         <div className="fi-sect-in" style={{ display: "grid", gap: 12 }}>
             {muat.status === "galat" ? (
                 <MessageStrip tone="neg" title="Pengembalian yang menunggu verifikasi belum bisa ditampilkan.">
-                    {muat.error} Verifikasi dan penolakan terkunci sampai datanya termuat. <Button variant="tertiary" onClick={muatUlang}>Coba lagi</Button>
+                    {muat.error} Tombol verifikasi dan tolak baru bisa dipakai setelah datanya termuat. <Button variant="tertiary" onClick={muatUlang}>Coba lagi</Button>
                 </MessageStrip>
             ) : tertunda.length === 0 ? (
                 <p className="fi-small fi-subtle">
-                    Belum ada pengembalian yang menunggu verifikasi. SPV mengajukan pengembalian dari menu Data selisih; riwayatnya ada di bagian Pembayaran.
+                    Belum ada pengembalian yang menunggu verifikasi. SPV mengajukannya dari menu Data selisih. Riwayatnya ada di bagian Pembayaran dan pengembalian.
                 </p>
             ) : (
                 <ul className="fi-berkas" aria-label="Pengembalian menunggu verifikasi">
@@ -157,13 +157,13 @@ export function VerifikasiRefund({ ctx, detail, muatUlang, onSelesai, laporTidak
                 title={r ? `Tolak pengembalian ${rupiah(r.refundAmount)}?` : ""}
                 tag="Alasan wajib"
                 tone="negative"
-                description="Batal menutup dialog tanpa mengubah apa pun."
+                description="Tombol Batal tidak mengubah apa pun."
                 reason={{ label: "Alasan penolakan", placeholder: "mis. dana belum masuk di rekening operasional" }}
                 confirmLabel="Tolak pengembalian"
                 confirmDisabled={alasan}
                 facts={r ? [
                     ...faktaRefund(r),
-                    ["Setelah ditolak", "Pengembalian ini tidak dihitung; SPV perlu mengajukan ulang. Alasan tercatat di Riwayat."],
+                    ["Setelah ditolak", "Pengembalian ini tidak dihitung dan SPV perlu mengajukan ulang. Alasannya tercatat di Riwayat."],
                 ] : []}
                 onConfirm={(alasanTolak) => kirim("reject", alasanTolak)}
             />

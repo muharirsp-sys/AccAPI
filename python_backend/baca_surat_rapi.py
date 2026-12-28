@@ -1,5 +1,5 @@
 """Tujuan: Merapikan baris hasil baca surat supaya peninjau tidak mengoreksi yang sudah pasti.
-Caller: routers/summary.py (`summary_manual_parse_pdf_ai`). Dependensi: stdlib. Tanpa I/O.
+Caller: routers/summary.py (`summary_manual_parse_pdf_ai`). Dependensi: shared.pecah_gabungan. Tanpa I/O.
 Main Functions: rapikan_baris. Side Effects: tidak ada — murni.
 
 KENAPA ADA.
@@ -8,7 +8,8 @@ pasti sebelum siapa pun melihat suratnya:
 
   principle  -> orangnya SUDAH memilih principle-nya di layar sebelum mengunggah;
                 menanyakannya lagi ke model hanya menambah cara untuk salah.
-  variant    -> surat yang tidak menyebut varian tertentu berarti SEMUA varian.
+  variant    -> surat yang tidak menyebut varian tertentu berarti SEMUA varian. Yang MENYEBUT
+                varian tetapi tidak ada di master dibiarkan apa adanya dan dicatat.
   gramasi    -> surat yang tidak menyebut gramasi tertentu berarti SEMUA gramasi.
   kelompok   -> yang bukan kelompok master bukan "kelompok yang aneh", melainkan BUKAN
                 kelompok. Menaruhnya di kolom kelompok membuat resolusi SKU tidak punya
@@ -22,16 +23,45 @@ dilakukan mesin diam-diam.
 """
 import re
 
+KATA_SEMUA = {"ALL", "MIX", "SEMUA", "CAMPUR", "VARIANT", "VARIANTS", "VARIAN"}
 
 
 def _norm(teks):
     return " ".join(str(teks or "").strip().upper().split())
 
 
-def rapikan_baris(rows, master_items, principle_name=""):
-    """Kembalikan baris yang sudah dirapikan. Tidak mengubah `rows` aslinya."""
+def _kata(teks):
+    return set(re.findall(r"[A-Z0-9]+", _norm(teks)))
+
+
+def _rapat(teks):
+    """"ALOE-VERA & ROSE" -> "ALOEVERA & ROSE": spasi dan tanda baca dibuang, pemisah " & " tetap."""
+    return " & ".join(re.sub(r"[^A-Z0-9]", "", t) for t in _norm(teks).split(" & "))
+
+
+def _varian_master(teks, dikenal):
+    """Varian bunyi surat -> ejaan master (dipisah koma). Beda spasi/tanda baca saja boleh selama
+    calonnya tunggal; "" bila ada yang tidak dikenal. `dikenal`: {nama dinormalkan: ejaan master}."""
+    from shared import pecah_gabungan
+
+    rapat = {}
+    for nama, asli in dikenal.items():
+        rapat.setdefault(_rapat(nama), []).append(asli)
+    hasil = []
+    for bagian in teks.split(","):
+        if _norm(bagian) in dikenal:
+            hasil.append(dikenal[_norm(bagian)])
+            continue
+        nama = pecah_gabungan(_rapat(bagian), rapat)
+        if not nama or any(len(rapat[n]) > 1 for n in nama):
+            return ""
+        hasil += [rapat[n][0] for n in nama]
+    return ",".join(hasil)
+
+
+def rapikan_baris(rows, master_items, principle_name="", warnings=None):
+    """Kembalikan baris yang sudah dirapikan. Tidak mengubah `rows` aslinya; `warnings` ditambahi."""
     kelompok_master = {_norm(it.get("kelompok")) for it in (master_items or []) if str(it.get("kelompok") or "").strip()}
-    varian_master = {_norm(it.get("variant")) for it in (master_items or []) if str(it.get("variant") or "").strip()}
     principal = str(principle_name or "").strip()
 
     hasil = []
@@ -74,12 +104,21 @@ def rapikan_baris(rows, master_items, principle_name=""):
             catatan = str(r.get("keterangan") or "").strip()
             r["keterangan"] = (catatan + "; " if catatan else "") + f"surat menyebut: {kel}"
 
-        # 4 & 5. Tidak menyebut varian/gramasi tertentu = SEMUA. Nilai yang bukan varian master
-        #        (mis. kalimat suratnya sendiri terbawa ke sini) juga berarti tidak menyebut.
+        # 4 & 5. Tidak menyebut varian/gramasi tertentu = SEMUA. Kalimat yang isinya cuma nama
+        #        kelompoknya sendiri ("OVALE 2IN1 CLEANSER MIX VARIANT") juga berarti tidak menyebut.
+        #        Yang menyebut varian lain TIDAK dilebarkan jadi semua: bunyinya dibiarkan, dicatat.
         var = str(r.get("variant") or "").strip()
-        # Daftar varian dari dropdown dipisah koma ("GEL MONDAY,GEL SATURDAY").
-        if not var or (any(_norm(v) not in varian_master for v in var.split(",")) and _norm(var) != "ALL VARIANT"):
+        kel_baris = {_norm(b) for b in bagian} if r.get("kelompok") else set()
+        dikenal = {_norm(it.get("variant")): str(it.get("variant")).strip() for it in master_items or []
+                   if str(it.get("variant") or "").strip() and (not kel_baris & kelompok_master or _norm(it.get("kelompok")) in kel_baris)}
+        cocok = _varian_master(var, dikenal) if var else ""
+        if cocok:
+            r["variant"] = cocok
+        elif _kata(var) - KATA_SEMUA <= _kata(kel) or str(r.get("kode_barangs") or "").strip():
             r["variant"] = "ALL VARIANT"
+        elif warnings is not None:
+            warnings.append(f"{r.get('surat_program') or 'Surat ini'}: varian \"{var[:80]}\" belum dikenali"
+                            f"{' di kelompok ' + r['kelompok'] if r.get('kelompok') else ''}. Di baris itu, pilih Varian dari daftar.")
         if not str(r.get("gramasi") or "").strip():
             r["gramasi"] = "ALL GRAMASI"
 

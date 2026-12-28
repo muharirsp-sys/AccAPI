@@ -20,6 +20,13 @@ type DialogProps = {
     closeOnBackdrop?: boolean;
 };
 
+/** Dialog yang sedang terbuka, dari yang paling bawah. */
+const tumpukan: HTMLDialogElement[] = [];
+/** Buka lagi dialog yang ditutup paksa browser, lalu angkat kembali yang tadinya di atasnya supaya tidak tertutup. */
+function bukaLagi(dialog: HTMLDialogElement) {
+    for (const d of tumpukan.slice(tumpukan.indexOf(dialog))) { if (d.open) d.close(); d.showModal(); }
+}
+
 export default function Dialog({
     open,
     onClose,
@@ -39,8 +46,10 @@ export default function Dialog({
 
         if (open && !dialog.open) dialog.showModal();
         if (!open && dialog.open) dialog.close();
+        if (open) tumpukan.push(dialog);
 
         return () => {
+            if (open) tumpukan.splice(tumpukan.indexOf(dialog), 1);
             if (dialog.open) dialog.close();
         };
     }, [open]);
@@ -62,7 +71,7 @@ export default function Dialog({
             // pemanggil menahannya (mis. sedang mengirim). Buka lagi selama prop `open` masih true.
             onClose={() => {
                 const dialog = dialogRef.current;
-                if (openRef.current && dialog?.isConnected && !dialog.open) dialog.showModal();
+                if (openRef.current && dialog?.isConnected && !dialog.open) bukaLagi(dialog);
             }}
             onClick={handleBackdropClick}
             className={`m-auto max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] p-0 text-left backdrop:bg-black/75 backdrop:backdrop-blur-sm ${className}`}

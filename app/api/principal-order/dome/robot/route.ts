@@ -29,7 +29,7 @@ const ROBOT = "order.robot_dome";
 async function gateOf(perlu: "order.view" | "order.create" | typeof ROBOT) {
     const gate = await resolveRequestPermissionsH();
     if (gate.response) return { response: gate.response };
-    if (!gate.perms?.has(perlu)) return { response: NextResponse.json({ ok: false, error: perlu === ROBOT ? "Hanya pemegang izin Jalankan Robot Dome yang boleh mengatur atau menjalankan robot yang menulis di Dome" : "Akses Robot Heinz tidak diizinkan" }, { status: 403 }) };
+    if (!gate.perms?.has(perlu)) return { response: NextResponse.json({ ok: false, error: perlu === ROBOT ? "Hanya yang punya izin Jalankan Robot Dome yang boleh mengatur atau menjalankan robot ini" : "Akses Robot Heinz tidak diizinkan" }, { status: 403 }) };
     return { oleh: String(gate.session?.user?.name || gate.session?.user?.email || ""), bolehRobot: gate.perms.has(ROBOT) };
 }
 
@@ -102,7 +102,7 @@ export async function POST(request: Request) {
             await pantauDome().catch(() => undefined); // potret antrean sesudahnya; galatnya sudah tercatat di potret itu sendiri
             return NextResponse.json({ ...(await semua(gate.bolehRobot)), hasil });
         }
-        return NextResponse.json({ ok: false, error: "Aksi tidak dikenal" }, { status: 400 });
+        return NextResponse.json({ ok: false, error: "Tindakan tidak dikenal. Muat ulang halaman." }, { status: 400 });
     } catch (error) {
         if (error instanceof GalatDome) return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
         throw error;

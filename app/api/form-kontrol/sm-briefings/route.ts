@@ -7,6 +7,8 @@
 import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { getSmSpvBriefings, namaDalamCakupan, namaSmBoleh, resolveScope } from "@/lib/form-kontrol";
+import { witaToday } from "@/lib/beranda";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 export async function GET(req: Request) {
     const gate = await requirePermissionH("form_kontrol.view");
@@ -15,7 +17,7 @@ export async function GET(req: Request) {
 
     try {
         const { searchParams } = new URL(req.url);
-        const date = searchParams.get("date") ?? new Date().toISOString().slice(0, 10);
+        const date = searchParams.get("date") ?? witaToday();
         const scope = await resolveScope(session);
         // SM diidentifikasi lewat namanya (profil anak buah menyimpan smName = nama SM).
         const pilih = namaDalamCakupan(namaSmBoleh(scope), scope.allowedSalesCodes === null ? searchParams.get("smName") : null);
@@ -25,7 +27,7 @@ export async function GET(req: Request) {
 
         const rows = await getSmSpvBriefings(smName, date);
         return NextResponse.json({ rows, smName });
-    } catch {
-        return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("sm-briefings GET", e);
     }
 }

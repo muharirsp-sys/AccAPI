@@ -53,7 +53,7 @@ test("Normalisasi: memuat, lalu Klaim principal wajib memilih aturan yang berlak
     await bukaNormalisasi(page, async (route) => { await tahan; await json(route, rekap); });
     // Memuat terlihat sebagai memuat, BUKAN sebagai "tidak ada potongan".
     await expect(page.locator("main").getByRole("status").filter({ hasText: "Memuat data" })).toBeAttached();
-    await expect(page.getByText("Tidak ada potongan tak bertuan pada periode ini")).toHaveCount(0);
+    await expect(page.getByText("Tidak ada potongan yang belum dikenali pada periode ini")).toHaveCount(0);
     lepas();
 
     await expect(page.getByRole("button", { name: "Golongkan…" })).toHaveCount(0); // belum ada yang dipilih
@@ -102,10 +102,10 @@ test("Normalisasi: galat memuat terlihat sebagai galat, bisa dicoba lagi", async
     let gagal = true;
     await bukaNormalisasi(page, (route) => (gagal ? json(route, { ok: false, error: "statement timeout" }, 500) : json(route, rekap)));
     await expect(page.locator("main").getByRole("alert").filter({ hasText: "statement timeout" }).first()).toBeVisible();
-    await expect(page.getByText("Tidak ada potongan tak bertuan pada periode ini")).toHaveCount(0);
+    await expect(page.getByText("Tidak ada potongan yang belum dikenali pada periode ini")).toHaveCount(0);
     gagal = false;
     await page.getByRole("button", { name: "Coba lagi" }).first().click();
-    await expect(page.getByRole("table", { name: "Tak bertuan" }).getByText("ALFAMART MAJU JAYA")).toBeVisible();
+    await expect(page.getByRole("table", { name: "Belum dikenali" }).getByText("ALFAMART MAJU JAYA")).toBeVisible();
 });
 
 test("Aturan Promo: saringan bergabung dan bisa dihapus; tanggal dd/mm/yyyy; kosong dan galat berbeda", async ({ page }) => {
@@ -133,10 +133,10 @@ test("Aturan Promo: saringan bergabung dan bisa dihapus; tanggal dd/mm/yyyy; kos
     await page.getByRole("searchbox", { name: "Cari" }).fill("B&B");
     await expect.poll(() => diminta.at(-1)?.toString()).toContain("q=B%26B");
     expect(Object.fromEntries(diminta.at(-1)!)).toMatchObject({ principal: "KINO NON FOOD", beban: "PRINCIPAL", dari: "2026-09-01", sampai: "2026-09-30", q: "B&B" });
-    await expect(page.getByRole("list", { name: "Saringan aktif" })).toContainText("Berlaku: 01/09/2026 – 30/09/2026");
+    await expect(page.getByRole("list", { name: "Filter aktif" })).toContainText("Berlaku: 01/09/2026 – 30/09/2026");
 
     jawaban = "kosong";
-    await page.getByRole("button", { name: "Hapus saringan Berlaku: 01/09/2026 – 30/09/2026" }).click();
+    await page.getByRole("button", { name: "Hapus filter Berlaku: 01/09/2026 – 30/09/2026" }).click();
     await expect.poll(() => diminta.at(-1)?.has("dari")).toBe(false);
     expect(diminta.at(-1)?.get("principal")).toBe("KINO NON FOOD");
     await expect(page.getByText("Tidak ada aturan untuk “B&B”")).toBeVisible();
@@ -148,7 +148,7 @@ test("Aturan Promo: saringan bergabung dan bisa dihapus; tanggal dd/mm/yyyy; kos
 
 test("Normalisasi: keputusan yang tidak dipakai lagi ada di kelompok Perlu diputuskan ulang dan bisa dirujukkan ulang", async ({ page }) => {
     const bekas = baris({ invoiceNo: "INV/2609/KN00999", invoiceId: "9000999", lineKey: "9", bekasNormalisasi: "principal",
-        reason: "0.75% (posisi 4) tidak sama; normalisasi Disc Claim oleh ari TIDAK dipakai: keputusan lama tanpa aturan promo dasar; putuskan ulang dengan aturan" });
+        reason: "0.75% (posisi 4) tidak sama; normalisasi Disc Claim oleh ari tidak dipakai: keputusan lama belum menunjuk aturan promo; putuskan ulang dengan menunjuk aturannya" });
     await bukaNormalisasi(page, (route) => json(route, { ...rekap, recap: { rows: [...rekap.recap.rows, bekas] } }));
     await page.getByRole("group", { name: "Kelompok potongan" }).getByRole("button", { name: "Perlu diputuskan ulang 1" }).click();
     await expect(page.getByRole("table", { name: "Perlu diputuskan ulang" }).getByText("TOKO BERKAH")).toHaveCount(0);
@@ -189,7 +189,7 @@ test("Normalisasi: otomatis per baris hanya untuk yang punya tepat satu aturan b
     const dua = (id: number, surat: string) => aturan(id, { suratProgram: surat, benefitValue: "2.5" });
     await bukaNormalisasi(page, (route) => json(route, { ...rekap, recap: { rows: [...rekap.recap.rows, ambigu] },
         aturan: [...rekap.aturan, dua(21, "BP2609009001"), dua(22, "BP2609009002")] }));
-    await page.getByRole("table", { name: "Tak bertuan" }).getByRole("checkbox", { name: "Pilih semua baris" }).check();
+    await page.getByRole("table", { name: "Belum dikenali" }).getByRole("checkbox", { name: "Pilih semua baris" }).check();
     await page.getByRole("button", { name: "Golongkan…" }).click();
     const dlg = page.getByRole("dialog");
     await dlg.getByLabel("Beban").selectOption("principal");
@@ -208,7 +208,7 @@ test("Normalisasi: otomatis per baris hanya untuk yang punya tepat satu aturan b
         await json(route, { ok: true, disimpan: 1, bucket: "principal", aturan: "DISCOUNT REGULER" });
     });
     await dlg.getByRole("button", { name: "Golongkan sebagai Klaim principal" }).click();
-    await expect(page.getByText("1 potongan digolongkan sebagai Klaim principal; 2 dilewati, tetap tak bertuan.")).toBeVisible();
+    await expect(page.getByText("1 potongan digolongkan sebagai Klaim principal; 2 dilewati, tetap belum dikenali.")).toBeVisible();
     // Hanya potongan yang tidak ambigu yang terkirim, dengan aturan bernilai sama (0,75% tarif posisi 4).
     expect(kiriman).toHaveLength(1);
     expect(kiriman[0].rows.map((row) => [row.invoiceNo, row.promoRuleId])).toEqual([["INV/2610/KN00001", 12]]);

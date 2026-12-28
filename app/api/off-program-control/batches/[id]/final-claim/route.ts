@@ -2,7 +2,7 @@
  * Tujuan: API verifikasi final Klaim setelah pembayaran Keuangan.
  * Caller: Halaman OFF Program Control tab Klaim.
  * Dependensi: Better Auth OFF session, Drizzle SQLite, checklist dokumen final, helper pembayaran OFF.
- * Main Functions: POST final-claim complete/remind.
+ * Main Functions: POST final-claim complete/remind; item + batch + audit satu transaksi di bawah kunci baris batch.
  * Side Effects: DB write SQLite dan audit log OFF.
  */
 
@@ -28,12 +28,21 @@ import { requirePermissionH } from "@/lib/rbac/resolve";
 
 type Context = { params: Promise<{ id: string }> };
 
+const OFF_FINAL_CONFLICT = "OPC_FINAL_CONFLICT";
+
+/** Kunci baris batch lalu periksa ulang: pengajuan yang sudah selesai atau periodenya ditutup tidak tertulis ulang oleh layar lama. */
+async function kunciFinal(tx: Pick<typeof db, "select">, id: string, admin: boolean) {
+  const [fresh] = await tx.select().from(offBatch).where(eq(offBatch.id, id)).for("no key update");
+  if (!fresh || !canOpenFinalClaim(fresh) || (!admin && await isOffPeriodClosedForBatch(fresh, tx)))
+    throw new Error(OFF_FINAL_CONFLICT);
+}
+
 export async function POST(request: Request, context: Context) {
   try {
     const actor = await requireOffSession();
     if (!actor)
       return NextResponse.json(
-        { ok: false, error: "Anda tidak memiliki akses untuk melakukan tindakan ini." },
+        { ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." },
         { status: 401 },
       );
     const gate = await requirePermissionH("off_program_control.claim_final");
@@ -47,7 +56,7 @@ export async function POST(request: Request, context: Context) {
       );
     if (actor.role !== "admin" && await isOffPeriodClosedForBatch(data.batch)) {
       return NextResponse.json(
-        { ok: false, error: "Periode ini sudah ditutup dan tidak dapat diubah." },
+        { ok: false, error: "Periode ini sudah ditutup, jadi tidak bisa diubah." },
         { status: 409 },
       );
     }
@@ -66,7 +75,7 @@ export async function POST(request: Request, context: Context) {
       return NextResponse.json(
         {
           ok: false,
-          error: "Pembayaran belum lunas, belum bisa di-approve Claim.",
+          error: "Pembayaran belum lunas, jadi belum bisa disetujui Klaim.",
         },
         { status: 409 },
       );
@@ -87,45 +96,48 @@ export async function POST(request: Request, context: Context) {
           {
             ok: false,
             error:
-              "Catatan Final Claim wajib diisi untuk mengirim pengingat kelengkapan belum lengkap.",
+              "Catatan verifikasi final wajib diisi untuk mengirim pengingat kelengkapan belum lengkap.",
           },
           { status: 400 },
         );
-      await db
-        .update(offBatch)
-        .set({
-          status: "Paid",
-          financeStatus: "Paid",
-          finalStatus: "Incomplete Documents",
-          finalClaimNote: note,
-          locked: true,
-          updatedAt: now,
-        })
-        .where(eq(offBatch.id, id));
-      await writeOffAudit({
-        batchId: id,
-        actor,
-        action: "final_remind_incomplete_documents",
-        fromStatus: data.batch.finalStatus,
-        toStatus: "Incomplete Documents",
-        note,
-        metadata: {
-          totalPaid: paymentSummary.totalPaid,
-          totalNominal: paymentSummary.totalNominal,
-        },
+      await db.transaction(async (tx) => {
+        await kunciFinal(tx, id, actor.role === "admin");
+        await tx
+          .update(offBatch)
+          .set({
+            status: "Paid",
+            financeStatus: "Paid",
+            finalStatus: "Incomplete Documents",
+            finalClaimNote: note,
+            locked: true,
+            updatedAt: now,
+          })
+          .where(eq(offBatch.id, id));
+        await writeOffAudit({
+          batchId: id,
+          actor,
+          action: "final_remind_incomplete_documents",
+          fromStatus: data.batch.finalStatus,
+          toStatus: "Incomplete Documents",
+          note,
+          metadata: {
+            totalPaid: paymentSummary.totalPaid,
+            totalNominal: paymentSummary.totalNominal,
+          },
+        }, tx);
       });
       const updated = await getBatchWithItems(id);
       return NextResponse.json({
         ok: true,
         message:
-          "Pengingat kelengkapan ditampilkan di web untuk Sales Manager dan Supervisor/SPV. Batch tetap menunggu final Claim.",
+          "Pengingat kelengkapan tampil di aplikasi untuk Sales Manager dan Supervisor. Batch tetap menunggu verifikasi final Klaim.",
         batch: updated ? publicBatch(updated.batch) : null,
       });
     }
 
     if (action !== "complete")
       return NextResponse.json(
-        { ok: false, error: "Action Final Claim tidak valid." },
+        { ok: false, error: "Tindakan tidak dikenali." },
         { status: 400 },
       );
     const sendiri = resolveAlasanSendiri(data.batch.createdBy, actor.id, body.alasanSendiri);
@@ -135,7 +147,7 @@ export async function POST(request: Request, context: Context) {
       return NextResponse.json(
         {
           ok: false,
-          error: "Pembayaran belum lunas, belum bisa di-approve Claim.",
+          error: "Pembayaran belum lunas, jadi belum bisa disetujui Klaim.",
         },
         { status: 409 },
       );
@@ -152,7 +164,7 @@ export async function POST(request: Request, context: Context) {
       return NextResponse.json(
         {
           ok: false,
-          error: "Pembayaran belum lunas, belum bisa di-approve Claim.",
+          error: "Pembayaran belum lunas, jadi belum bisa disetujui Klaim.",
         },
         { status: 409 },
       );
@@ -225,7 +237,7 @@ export async function POST(request: Request, context: Context) {
       return NextResponse.json(
         {
           ok: false,
-          error: `Checklist kelengkapan final wajib diisi minimal satu untuk No Surat: ${missingChecklist.join(", ")}`,
+          error: `Centang minimal satu kelengkapan final untuk No Surat: ${missingChecklist.join(", ")}`,
         },
         { status: 400 },
       );
@@ -238,12 +250,13 @@ export async function POST(request: Request, context: Context) {
       : paymentSummary.totalPaid;
     const overpaidAmount = Math.max(0, paymentSummary.totalPaid - effectiveVerifiedAmount);
 
-    await Promise.all(
-      data.items.map((item) => {
+    await db.transaction(async (tx) => {
+      await kunciFinal(tx, id, actor.role === "admin");
+      for (const item of data.items) {
         const ref = claimRefMap.get(item.id);
-        if (!ref) return Promise.resolve();
+        if (!ref) continue;
 
-        return db
+        await tx
           .update(offBatchItem)
           .set({
             noClaim: ref.noClaim,
@@ -259,57 +272,62 @@ export async function POST(request: Request, context: Context) {
             updatedAt: now,
           })
           .where(eq(offBatchItem.id, item.id));
-      }),
-    );
+      }
 
-    await db
-      .update(offBatch)
-      .set({
-        status: overpaidAmount > 0 ? "Overpaid - Pending Refund" : "Completed",
-        finalStatus: overpaidAmount > 0 ? "Pending Refund" : "Completed",
-        verifiedAmount: effectiveVerifiedAmount,
-        refundStatus: overpaidAmount > 0 ? "Pending Refund" : "Not Applicable",
-        refundAmount: overpaidAmount > 0 ? overpaidAmount : null,
-        totalRefunded: 0,
-        finalClaimNote: note,
-        locked: true,
-        updatedAt: now,
-      })
-      .where(eq(offBatch.id, id));
+      await tx
+        .update(offBatch)
+        .set({
+          status: overpaidAmount > 0 ? "Overpaid - Pending Refund" : "Completed",
+          finalStatus: overpaidAmount > 0 ? "Pending Refund" : "Completed",
+          verifiedAmount: effectiveVerifiedAmount,
+          refundStatus: overpaidAmount > 0 ? "Pending Refund" : "Not Applicable",
+          refundAmount: overpaidAmount > 0 ? overpaidAmount : null,
+          totalRefunded: 0,
+          finalClaimNote: note,
+          locked: true,
+          updatedAt: now,
+        })
+        .where(eq(offBatch.id, id));
 
-    await writeOffAudit({
-      batchId: id,
-      actor,
-      action: overpaidAmount > 0 ? "final_claim_overpaid" : "complete",
-      fromStatus: data.batch.finalStatus,
-      toStatus: overpaidAmount > 0 ? "Pending Refund" : "Completed",
-      note: overpaidAmount > 0
-        ? `Realisasi klaim Rp ${effectiveVerifiedAmount.toLocaleString("id-ID")} lebih kecil dari dana keluar Rp ${paymentSummary.totalPaid.toLocaleString("id-ID")}. Selisih Rp ${overpaidAmount.toLocaleString("id-ID")} perlu dikembalikan. ${note}`.trim()
-        : note,
-      metadata: {
-        totalPaid: paymentSummary.totalPaid,
-        verifiedAmount: effectiveVerifiedAmount,
-        overpaidAmount,
-        paymentCount: data.payments.length,
-        claimRefs: sanitizedClaimRefs,
-        alasanSendiri: sendiri.alasanSendiri,
-        sendiriTanpaAlasan: sendiri.sendiriTanpaAlasan ?? false,
-      },
+      await writeOffAudit({
+        batchId: id,
+        actor,
+        action: overpaidAmount > 0 ? "final_claim_overpaid" : "complete",
+        fromStatus: data.batch.finalStatus,
+        toStatus: overpaidAmount > 0 ? "Pending Refund" : "Completed",
+        note: overpaidAmount > 0
+          ? `Realisasi klaim Rp ${effectiveVerifiedAmount.toLocaleString("id-ID")} lebih kecil dari dana keluar Rp ${paymentSummary.totalPaid.toLocaleString("id-ID")}. Selisih Rp ${overpaidAmount.toLocaleString("id-ID")} perlu dikembalikan. ${note}`.trim()
+          : note,
+        metadata: {
+          totalPaid: paymentSummary.totalPaid,
+          verifiedAmount: effectiveVerifiedAmount,
+          overpaidAmount,
+          paymentCount: data.payments.length,
+          claimRefs: sanitizedClaimRefs,
+          alasanSendiri: sendiri.alasanSendiri,
+          sendiriTanpaAlasan: sendiri.sendiriTanpaAlasan ?? false,
+        },
+      }, tx);
     });
     const updated = await getBatchWithItems(id);
     return NextResponse.json({
       ok: true,
       message: overpaidAmount > 0
-        ? `Verifikasi selesai. Selisih dana Rp ${overpaidAmount.toLocaleString("id-ID")} perlu dikembalikan sebelum batch ditutup sebagai Completed.`
-        : "Pengajuan selesai dan status menjadi Completed.",
+        ? `Verifikasi selesai. Selisih dana Rp ${overpaidAmount.toLocaleString("id-ID")} perlu dikembalikan sebelum batch bisa ditutup sebagai Selesai.`
+        : "Verifikasi final selesai. Status batch sekarang Selesai.",
       overpaidAmount,
       refundRequired: overpaidAmount > 0,
       batch: updated ? publicBatch(updated.batch) : null,
     });
   } catch (error) {
+    if (error instanceof Error && error.message === OFF_FINAL_CONFLICT)
+      return NextResponse.json(
+        { ok: false, error: "Pengajuan ini baru saja berubah (sudah diverifikasi atau periodenya ditutup). Muat ulang halaman ini." },
+        { status: 409 },
+      );
     console.error("[OFF FINAL CLAIM ERROR]", error);
     return NextResponse.json(
-      { ok: false, error: "Gagal memproses final verification Claim." },
+      { ok: false, error: "Gagal memproses verifikasi final Klaim." },
       { status: 500 },
     );
   }

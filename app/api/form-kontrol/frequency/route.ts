@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { canAccessSales, getFrequencyData, resolveScope } from "@/lib/form-kontrol";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 export async function GET(req: Request) {
     const gate = await requirePermissionH("form_kontrol.view");
@@ -18,7 +19,7 @@ export async function GET(req: Request) {
 
         const result = await getFrequencyData(salesCode, principle, periodMonth, periodYear);
         return NextResponse.json(result);
-    } catch {
-        return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("frequency GET", e);
     }
 }

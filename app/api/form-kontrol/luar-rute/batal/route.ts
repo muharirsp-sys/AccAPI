@@ -13,6 +13,7 @@ import { requirePermissionH } from "@/lib/rbac/resolve";
 import { batalLuarRute, resolveScope } from "@/lib/form-kontrol";
 import { jawabGalat } from "@/lib/order-cabang";
 import { witaToday } from "@/lib/beranda";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 export async function POST(req: Request) {
     const gate = await requirePermissionH("form_kontrol.submit");
@@ -21,16 +22,16 @@ export async function POST(req: Request) {
     try {
         const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
         const id = typeof body?.id === "string" ? body.id.trim() : "";
-        if (!id) return jawabGalat({ status: 400, kode: "INPUT_TIDAK_VALID", error: "Kunjungan luar rute wajib dipilih." });
+        if (!id) return jawabGalat({ status: 400, kode: "INPUT_TIDAK_VALID", error: "Pilih kunjungan luar rute dulu." });
         const scope = await resolveScope(session);
         if (!scope.salesCode) {
-            return jawabGalat({ status: 403, kode: "BUKAN_MILIK", error: "Kunjungan luar rute hanya dibatalkan oleh salesman pemiliknya dari akunnya sendiri." });
+            return jawabGalat({ status: 403, kode: "BUKAN_MILIK", error: "Kunjungan luar rute hanya bisa dibatalkan salesman pemiliknya, dari akunnya sendiri." });
         }
         const hasil = await batalLuarRute({ id, salesCode: scope.salesCode, hariIni: witaToday(), aktorId: String(session.user.id),
             aktorNama: session.user.name ?? null });
         if ("galat" in hasil) return jawabGalat(hasil.galat);
         return NextResponse.json({ ok: true, row: hasil.row });
-    } catch {
-        return NextResponse.json({ ok: false, error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("luar-rute/batal POST", e, { ok: false, error: "Internal server error" });
     }
 }

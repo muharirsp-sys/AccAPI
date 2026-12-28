@@ -134,7 +134,7 @@ test("Admin: beberapa principal = Pilih principal; rute baru diminta sesudah pri
     await page.goto("/form-kontrol?tab=ao", NAV);
     const r = page.getByRole("region", { name: "Rute hari ini" });
     await r.getByLabel("Kode salesman").fill("S-01", NAV);
-    await expect(r.getByText("JKS dalam cakupan Anda memuat 2 principal; rute tampil per principal.")).toBeVisible();
+    await expect(r.getByText("JKS yang Anda pegang berisi 2 principal. Rute tampil per principal.")).toBeVisible();
     expect(rutePermintaan(m.baca)).toEqual([]);
     await expect(r.getByLabel("Principal").locator("option")).toHaveText(["Pilih principal", "PRINCIPLE A", "PRINCIPLE B"]);
     await r.getByLabel("Principal").selectOption("PRINCIPLE B");
@@ -150,7 +150,7 @@ test("SPV: Kontrol JKS tanpa salesCodes dari klien (cakupan server), principal d
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/form-kontrol?tab=jks", NAV);
     const main = page.locator("main");
-    await expect(main.getByText("Hanya JKS salesman dalam cakupan Anda.")).toBeVisible(NAV);
+    await expect(main.getByText("Hanya JKS salesman yang Anda pegang.")).toBeVisible(NAV);
     await expect.poll(() => m.baca.filter((u) => u.pathname.endsWith("/jks")).length).toBeGreaterThan(0);
     for (const u of m.baca.filter((x) => x.pathname.endsWith("/jks"))) expect(u.searchParams.has("salesCodes")).toBe(false);
     await expect(main.getByLabel("Principal").locator("option")).toHaveText(["Semua principal", "PRINCIPLE A", "PRINCIPLE B"]);

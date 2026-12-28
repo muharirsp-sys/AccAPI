@@ -279,7 +279,7 @@ test("putaran 2 butir 7: alasanBonus — bonus wajib ada, aktif, dan barang caba
     const b = { no: "K-03", name: "SAMPO", branchId: 101, suspended: false, tag: "KINO NON FOOD", branchName: "KINO NON FOOD" };
     assert.equal(alasanBonus(b, 101), null);
     assert.match(alasanBonus(undefined, 101)!, /tidak ada/);
-    assert.match(alasanBonus({ ...b, suspended: true }, 101)!, /suspended/);
+    assert.match(alasanBonus({ ...b, suspended: true }, 101)!, /nonaktif di Accurate/);
     assert.match(alasanBonus({ ...b, branchId: 102, branchName: "HEINZ" }, 101)!, /barang cabang HEINZ/);
     assert.match(alasanBonus({ ...b, branchId: null, tag: "ASSET", branchName: null }, 101)!, /tanpa cabang \(tag "ASSET"/);
 });

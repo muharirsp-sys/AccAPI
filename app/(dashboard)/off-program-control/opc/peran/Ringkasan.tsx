@@ -38,8 +38,8 @@ export default function Ringkasan(props: PeranProps) {
     return (
         <div style={{ display: "grid", gap: 12 }}>
             {ctx.devBatchCount > 0 && (
-                <MessageStrip tone="warn" title={`Mode data uji aktif: ${ctx.devBatchCount.toLocaleString("id-ID")} pengajuan sintetis.`}>
-                    Data ini hanya ada di memori peramban dan tidak tersimpan ke database.
+                <MessageStrip tone="warn" title={`Mode data uji aktif: ${ctx.devBatchCount.toLocaleString("id-ID")} pengajuan contoh.`}>
+                    Data ini hanya contoh di browser Anda dan tidak tersimpan.
                 </MessageStrip>
             )}
             <div className="fi-segs" role="group" aria-label="Tampilan ringkasan">
@@ -60,7 +60,7 @@ function IkhtisarTahap({ ctx, daftar, buka, periode }: PeranProps & { buka: (t: 
     const { load, batches, masalah, masalahPer } = daftar;
     if (load.status === "memuat" && !load.data) return <Skeleton rows={6} label="Memuat ringkasan" />;
     if (load.status === "galat" && !load.data) {
-        return <ErrorState title="Ringkasan gagal dimuat" message={`${load.error ?? ""} Angka tidak ditampilkan agar tidak terbaca sebagai nol.`} onRetry={daftar.muatUlang} />;
+        return <ErrorState title="Ringkasan gagal dimuat" message={`${load.error ?? ""} Angka tidak ditampilkan supaya tidak dikira nol.`} onRetry={daftar.muatUlang} />;
     }
     if (batches.length === 0) return <EmptyState title="Belum ada batch" message="Batch muncul setelah Supervisor menyimpan draf pertama." />;
     const perTahap = new Map<TahapKey, { n: number; telat: number }>();
@@ -100,7 +100,7 @@ function IkhtisarTahap({ ctx, daftar, buka, periode }: PeranProps & { buka: (t: 
                 </div>
             </Section>
             <div style={grid}>
-                <Section title="Lewat SLA" subtitle={masalah.length > 10 ? `10 teratas dari ${masalah.length} peringatan; semuanya ada di lonceng Lewat SLA` : `${masalah.length} peringatan`}>
+                <Section title="Lewat SLA" subtitle={masalah.length > 10 ? `10 teratas dari ${masalah.length} peringatan, semuanya ada di lonceng Lewat SLA` : `${masalah.length} peringatan`}>
                     {masalah.length === 0 ? <EmptyState title="Tidak ada batch yang lewat SLA" /> : (
                         <ul className="fi-hist" aria-label="Batch lewat SLA">
                             {masalah.slice(0, 10).map((m) => (
@@ -121,8 +121,8 @@ function IkhtisarTahap({ ctx, daftar, buka, periode }: PeranProps & { buka: (t: 
                 <BagianPeriode ctx={ctx} daftar={daftar} periode={periode} />
             </div>
             {/* Satu catatan varian per layar (audit No 80): BL-11 dan BL-13 digabung. */}
-            <VariantNote bl="BL-11, BL-13">Lewat SLA (hari kerja, libur nasional) dan angka per tahap, per divisi, dan per periode dihitung di browser dari 200 batch
-                terbaru. Usulan: satu ringkasan dan hitungan SLA dari server untuk seluruh periode, dipakai juga lonceng dan Kotak Tugas.</VariantNote>
+            <VariantNote bl="BL-11, BL-13">Tanda lewat SLA (memakai hari kerja dan libur nasional) dan angka per tahap, per divisi, dan per periode hanya dihitung dari 200
+                batch terbaru. Usulan: seluruh periode ikut dihitung, dan lonceng serta Kotak Tugas memakai angka yang sama.</VariantNote>
         </div>
     );
 }
@@ -130,15 +130,15 @@ function IkhtisarTahap({ ctx, daftar, buka, periode }: PeranProps & { buka: (t: 
 /** Metrik non-admin (SummaryStrip kode lama): total, menunggu SM/OM (predikat aksi lama), selesai, dibayar belum lengkap. Daftar label-nilai, bukan kartu KPI. */
 function MetrikUmum({ batches, terpotong }: { batches: BatchOpc[]; terpotong: boolean }) {
     const metrik: Array<[string, number, string]> = [
-        ["Total pengajuan", batches.length, terpotong ? `batas ${BATAS_DAFTAR} batch terbaru` : "semua yang dimuat"],
-        ["Menunggu tinjauan SM", batches.filter(PREDIKAT.smAntrean).length, "dikirim, belum ditinjau"],
+        ["Total pengajuan", batches.length, terpotong ? `batas ${BATAS_DAFTAR} batch terbaru` : "semua pengajuan"],
+        ["Menunggu tinjauan SM", batches.filter(PREDIKAT.smAntrean).length, "sudah dikirim, belum ditinjau"],
         ["Menunggu persetujuan OM", batches.filter(PREDIKAT.omAntrean).length, "disetujui Klaim"],
         ["Selesai", batches.filter((b) => b.status === "Completed" || b.finalStatus === "Completed").length, "verifikasi final selesai"],
         ["Sudah dibayar, belum lengkap", batches.filter((b) => b.status === "Paid" && b.finalStatus !== "Completed").length, "menunggu verifikasi final"],
     ];
     return (
         <Section title="Ringkasan pengajuan">
-            <div className="fi-sect-in" role="group" aria-label="Metrik pengajuan" style={{ maxWidth: "36rem" }}>
+            <div className="fi-sect-in" role="group" aria-label="Angka pengajuan" style={{ maxWidth: "36rem" }}>
                 <KeyValues items={metrik.map(([label, n, ket]) => [label, <span key={label} className="fi-tnum">{n}<span className="fi-sub">{ket}</span></span>])} />
             </div>
         </Section>

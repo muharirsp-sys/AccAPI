@@ -59,7 +59,7 @@ test("payload dibangun ulang dari allowlist di batas kepercayaan + subjek dituru
     assert.match(err(item()), /array/);
     assert.match(err([item({ chequeAmount: Number.NaN })]), /chequeAmount/);
     assert.match(err([item({ chequeAmount: "150000" as unknown as number })]), /chequeAmount/);
-    for (const x of [undefined, 0, -1, 8.5, "850", Number.NaN]) assert.match(err([item({ branchId: x as number })]), /branchId \(cabang faktur\) wajib/, String(x));
+    for (const x of [undefined, 0, -1, 8.5, "850", Number.NaN]) assert.match(err([item({ branchId: x as number })]), /cabang faktur belum terbaca/, String(x));
     assert.match(err([item({ transDate: "2026-09-29" })]), /dd\/mm/);
     assert.match(err([item({ detailInvoice: [{ invoiceNo: "BELUM ADA", paymentAmount: 1 }] })]), /BELUM ADA/);
     assert.match(err([item({ detailInvoice: [{ invoiceNo: "A", paymentAmount: 0 }] })]), /paymentAmount/);
@@ -91,6 +91,10 @@ test("payload dibangun ulang dari allowlist di batas kepercayaan + subjek dituru
     assert.match(String(periksaTerhadapSisa(pp(), [sisa[0], { ...sisa[1], branchId: 350 }])), /inv-1 milik cabang ID 350, bukan 850/i);
     assert.match(String(periksaTerhadapSisa(pp(), [{ ...sisa[0], sisa: 99_000 }, sisa[1]])), /melebihi sisa tagihan/);
     assert.match(String(periksaTerhadapSisa(pp(), [{ ...sisa[0], sisa: 0 }, sisa[1]])), /sudah lunas/);
+    // Owner 16 Des 2026: faktur bertanda CBD (sudah dibayar di muka) hanya lewat pengajuan CBD, apa pun yang lolos di peramban.
+    const cbd = [{ ...sisa[0], cbd: "CBD TGL 4/12/26" }, sisa[1]];
+    for (const ref of [undefined, "D|S|PT X|LPB", "D|S|PT CBD|NON_LPB"]) assert.match(String(periksaTerhadapSisa(pp(), cbd, ref)), /INV-2 bertanda CBD TGL 4\/12\/26 .* Jangan dibayar lagi/, String(ref));
+    assert.equal(periksaTerhadapSisa(pp(), cbd, "D|S|PT X|CBD"), undefined);
     const bulatBesar = pp({ chequeAmount: 148_000, detailInvoice: [{ invoiceNo: "INV-2", paymentAmount: 100_000, detailDiscount: [{ accountNo: "600136", amount: 2_000, discountNotes: "" }] }, { invoiceNo: "INV-1", paymentAmount: 50_000 }] });
     assert.match(String(periksaTerhadapSisa(bulatBesar, sisa)), /pembulatan INV-2 melebihi/);
     const many = Array.from({ length: 200 }, (_, i) => ({ invoiceNo: `PI/2026/09/${String(i).padStart(5, "0")}`, paymentAmount: 1 }));
@@ -146,6 +150,28 @@ test("PG: dua sesi/klik bersamaan -> SATU kirim; posted lalu 'browser ditutup' -
         await provider.close();
         await poolA.end();
         await poolB.end();
+    }
+});
+
+test("PG: catatan (lebih_bayar) tersimpan sejak klaim dan bertahan di posted, tidak pasti, dan sesudah diselesaikan", { skip: pgSkip }, async () => {
+    const pool = new Pool({ connectionString: PG_URL, max: 2 });
+    const dbPg = drizzle(pool);
+    try {
+        const base = { db: dbPg, operation: "purchase-payment/bulk-save", clientRef: "k", targetDbId: "DB-1", actor: "u", payload: [item()], catatan: { lebih_bayar: 0.85024 } };
+        const baca = async (k: string) => (await dbPg.select().from(accurateWriteAttempt).where(eq(accurateWriteAttempt.subjectKey, k)))[0];
+        const a = `test|${randomUUID()}`;
+        let saatKirim: unknown;
+        await runGuardedWrite({ ...base, subjectKey: a, send: async () => { saatKirim = (await baca(a))?.outcome; return { status: 200, text: ok() }; } });
+        assert.deepEqual(saatKirim, { lebih_bayar: 0.85024 }, "proses mati sesudah klaim pun catatannya ada");
+        const posted = await baca(a);
+        assert.deepEqual([posted?.state, (posted?.outcome as { lebih_bayar?: number }).lebih_bayar], ["posted", 0.85024]);
+        const b = `test|${randomUUID()}`;
+        await runGuardedWrite({ ...base, subjectKey: b, send: async () => { throw new Error("putus"); } });
+        assert.ok((await resolveAttempt({ db: dbPg, operation: base.operation, subjectKey: b, decision: "posted", accurateNumber: "PP-9", reason: "dilihat di daftar Accurate", checkedSource: "uji", actor: "u", resolverDbId: "DB-1" })).ok);
+        const selesai = await baca(b);
+        assert.deepEqual([selesai?.state, selesai?.accurateNumber, (selesai?.outcome as { lebih_bayar?: number }).lebih_bayar], ["posted", "PP-9", 0.85024]);
+    } finally {
+        await pool.end();
     }
 });
 

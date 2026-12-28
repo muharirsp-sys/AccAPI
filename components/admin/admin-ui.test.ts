@@ -23,7 +23,7 @@ test("kode 409/403 dipetakan ke kalimat jelas + tindakan berikut (bukan teks ser
     assert.match(teks("AKSES_SENDIRI"), /akun Anda sendiri/);
     assert.match(teks("GRUP_TERAKHIR", { users: [{ id: "u1", name: "USER A" }] }), /USER A.*Nonaktifkan/);
     assert.match(pesanGalat(409, { ok: false, code: "GRUP_TERAKHIR", users: [{ id: "u1", name: "USER A" }] }, { aktivasi: true }).pesan, /Tambahkan USER A ke grup dulu/);
-    assert.match(teks("PRESET_NAMA_TERKUNCI"), /preset/);
+    assert.match(teks("PRESET_NAMA_TERKUNCI"), /bawaan/);
     assert.match(teks("ADMIN_PRESET_TERKUNCI"), /Admin/);
     assert.match(teks("EMAIL_TERPAKAI"), /Email sudah terdaftar/);
     assert.match(teks("SANDI_TERLALU_PENDEK", {}, 400), /minimal 6/);
@@ -32,7 +32,7 @@ test("kode 409/403 dipetakan ke kalimat jelas + tindakan berikut (bukan teks ser
         assert.equal(pesanGalat(409, { ok: false, code }).muatUlang, true, code);
     }
     assert.equal(pesanGalat(409, { ok: false, code: "ADMIN_TERAKHIR" }).muatUlang, false);
-    assert.match(pesanGalat(403, { error: "Forbidden" }).pesan, /tidak berizin/);
+    assert.match(pesanGalat(403, { error: "Forbidden" }).pesan, /tidak punya izin/);
     assert.equal(pesanGalat(403, { error: "Forbidden" }).muatUlang, true);
     assert.match(pesanGalat(401, { error: "Unauthorized" }).pesan, /Sesi/);
     assert.doesNotMatch(teks("ADMIN_TERAKHIR"), /TEKS SERVER/);
@@ -119,20 +119,20 @@ test("ringkasan riwayat: label aksi satu sumber + rincian tanpa kunci mentah", (
     assert.equal(sync.apa, "Izin grup diubah");
     assert.equal(sync.rinci, "+ Pembayaran · Hapus · − User dan Izin · Kelola");
     const star = ringkasRiwayat({ action: "user_group.unstar", targetGroupName: "Admin", detail: { roleBefore: "admin", roleAfter: "viewer" } }, "user");
-    assert.equal(star.rinci, "Admin · role identitas Admin → Viewer");
+    assert.equal(star.rinci, "Admin · peran akun Admin → Viewer");
     const hapus = ringkasRiwayat({ action: "user_group.remove", targetUserName: null, detail: { userName: "USER A", groupName: "Promo A", via: "group.delete" } }, "grup");
     assert.equal(hapus.rinci, "USER A · karena grup dihapus");
-    assert.equal(ringkasRiwayat({ action: "user.password_set", detail: { sessionsRevoked: 2 } }, "user").rinci, "2 sesi diakhiri");
+    assert.equal(ringkasRiwayat({ action: "user.password_set", detail: { sessionsRevoked: 2 } }, "user").rinci, "2 login diakhiri");
     assert.equal(ringkasRiwayat({ action: "aksi.baru", detail: null }, "user").apa, "aksi.baru");
 });
 
 test("O2 tautan salesman: kode O1 -> kalimat + tindakan (bukan teks server mentah), muat ulang bila data penentu berubah", () => {
     const g = (code: string, extra: Record<string, unknown> = {}, status = 409) => pesanGalat(status, { ok: false, code, error: "TEKS SERVER", ...extra });
-    assert.match(g("KARYAWAN_SUDAH_TERHUBUNG", { terhubungKe: { userId: "u2", name: "USER C" } }).pesan, /sudah ditautkan ke akun USER C\. Lepas dulu/);
+    assert.match(g("KARYAWAN_SUDAH_TERHUBUNG", { terhubungKe: { userId: "u2", name: "USER C" } }).pesan, /sudah terhubung ke akun USER C\. Lepas dulu/);
     assert.match(g("KARYAWAN_SUDAH_TERHUBUNG").pesan, /akun lain/);
     assert.match(g("KARYAWAN_BUKAN_SALESMAN_AKTIF").pesan, /bukan salesman aktif/);
     assert.match(g("KARYAWAN_TANPA_CABANG").pesan, /belum punya cabang di Accurate/);
-    assert.match(g("KARYAWAN_TIDAK_ADA", {}, 404).pesan, /tidak ada di master pegawai/);
+    assert.match(g("KARYAWAN_TIDAK_ADA", {}, 404).pesan, /tidak ada di data pegawai/);
     assert.match(g("KARYAWAN_GANDA").pesan, /lebih dari satu karyawan/);
     assert.match(g("PROFIL_GANDA").pesan, /lebih dari satu profil sales/);
     for (const code of ["KARYAWAN_SUDAH_TERHUBUNG", "KARYAWAN_BUKAN_SALESMAN_AKTIF", "KARYAWAN_TIDAK_ADA", "PROFIL_GANDA"]) assert.equal(g(code).muatUlang, true, code);
@@ -146,17 +146,17 @@ test("O2 tautan salesman: kode O1 -> kalimat + tindakan (bukan teks server menta
 
 test("O2 riwayat: salesman.link menyebut sebelum -> sesudah + cabang; salesman.unlink menyebut yang dilepas", () => {
     const link = ringkasRiwayat({ action: "salesman.link", detail: { sebelum: { salesCode: "S-OLD", salesName: "SALES LAMA" }, sesudah: { salesCode: "M-SLA", salesName: "SALES A", branchName: "CABANG A" } } }, "user");
-    assert.equal(link.apa, "Salesman Accurate ditautkan");
+    assert.equal(link.apa, "Dihubungkan ke karyawan Accurate");
     assert.match(link.rinci, /SALES LAMA \(S-OLD\) → SALES A \(M-SLA\) · cabang CABANG A/);
     assert.match(ringkasRiwayat({ action: "salesman.link", detail: { sebelum: null, sesudah: { salesCode: "M-SLA", salesName: "SALES A" } } }, "user").rinci, /^SALES A \(M-SLA\)$/);
     const lepas = ringkasRiwayat({ action: "salesman.unlink", detail: { dilepas: [{ id: "p1", salesCode: "S-OLD", salesName: "SALES LAMA" }] } }, "user");
-    assert.equal(lepas.apa, "Tautan salesman Accurate dilepas");
+    assert.equal(lepas.apa, "Dilepas dari karyawan Accurate");
     assert.match(lepas.rinci, /dilepas: SALES LAMA \(S-OLD\)/);
 });
 
 test("O2 tahap 2: KODE_DIPAKAI_PROFIL_LAIN / KODE_DIPAKAI_FORM_KONTROL -> kalimat (hitungan laporan), tanpa kode mentah, tidak memuat ulang", () => {
     const a = pesanGalat(409, { ok: false, code: "KODE_DIPAKAI_PROFIL_LAIN", error: "TEKS SERVER" });
-    assert.match(a.pesan, /profil Form Kontrol akun lain yang tautannya sudah dilepas/);
+    assert.match(a.pesan, /profil Form Kontrol akun lain yang sudah dilepas/);
     assert.equal(a.muatUlang, false);
     const f = pesanGalat(409, { ok: false, code: "KODE_DIPAKAI_FORM_KONTROL", error: "TEKS SERVER", laporan: { laporanHarian: 4, ao: 2, merchandising: 1, jks: 3, total: 10 } });
     assert.match(f.pesan, /10 laporan Form Kontrol berkode salesman lama/);

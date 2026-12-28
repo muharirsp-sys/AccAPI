@@ -24,7 +24,7 @@ import { pickSyncUserId, resolveSyncCredentials } from "@/lib/accurate-session";
 import { accurateHeaders, type AccurateCredentials } from "@/lib/sync";
 import {
     bacaDaftar, bacaRetryAfter, GalatBaca, hapusMassal, kelasGalat, kueriDaftar, PESAN_SESI_SINKRON, rencanaBaca, statusAkhir, tanggalSah, tundaUlang,
-    uraiDetail, type BarisDaftar, type Ditolak, type Jawaban, type KelasGalat, type StatusAkhir,
+    uraiDetail, type BarisDaftar, type Ditolak, type Jawaban, type KelasGalat, type PelunasanDibaca, type StatusAkhir,
 } from "./pembaca.ts";
 import { keSen, senKeTeks, type Pelunasan } from "./rekonsiliasi.ts";
 
@@ -68,15 +68,15 @@ export interface TokoBaca {
         Promise<{ diklaim: true; akunLama: string | null; penuhTertunda: boolean } | { diklaim: false; status: StatusBaca }>;
     /** Catat baca penuh yang tertunda (tanpa menyentuh lease/token pemegang). */
     tandaiPenuhTertunda(databaseId: string, tanggal: string): Promise<void>;
-    /** Tanggal ≥ `sejak` yang masih bertanda baca penuh tertunda (cron ikut membacanya). */
+    /** Tanggal ≥ `sejak` yang bertanda baca penuh tertunda ATAU belum `lengkap` dan terakhir dicoba > 1 jam lalu (cron ikut membacanya). */
     tanggalTertunda(databaseId: string, sejak: string): Promise<string[]>;
     status(databaseId: string, tanggal: string): Promise<StatusBaca>;
-    /** id -> last_update cache pelunasan bertanggal itu. */
+    /** id -> last_update cache pelunasan bertanggal itu; giro yang nomor ceknya belum pernah dibaca (sebelum 0054) = null -> dibaca ulang. */
     cache(databaseId: string, tanggal: string): Promise<Map<number, string | null>>;
     /** Baca penuh: last_update tanggal itu = NULL (isi tetap; setiap id dibaca ulang sampai cocok). false = token basi. */
     tandaiBasi(token: string, databaseId: string, tanggal: string): Promise<boolean>;
     /** Upsert kepala + ganti baris faktur, satu transaksi, token dicek. false = token basi (tidak ditulis). */
-    tulis(token: string, databaseId: string, p: Pelunasan, lastUpdate: string): Promise<boolean>;
+    tulis(token: string, databaseId: string, p: PelunasanDibaca, lastUpdate: string): Promise<boolean>;
     hapus(token: string, databaseId: string, tanggal: string, ids: number[]): Promise<boolean>;
     /** id -> nomor pelunasan di cache (rincian penjaga hapus massal). */
     nomor(databaseId: string, ids: number[]): Promise<Map<number, string>>;
@@ -147,12 +147,12 @@ async function ambilAccurate(deps: DepsBaca, creds: AccurateCredentials, path: s
     // Koma literal: Accurate tidak membaca %2C (lib/accurate-forward.ts).
     const url = `${creds.sessionHost}/accurate/api${path}?${new URLSearchParams(query).toString().replace(/%2C/g, ",")}`;
     for (let gagal = 0; ;) {
-        if (kendali.henti || deps.sekarang() >= tenggat) return { ok: false, kelas: "waktu_habis", pesan: "batas waktu / dihentikan" };
+        if (kendali.henti || deps.sekarang() >= tenggat) return { ok: false, kelas: "waktu_habis", pesan: "terlalu lama, pembacaan dihentikan" };
         let j: Jawaban;
         let retryAfter: number | null = null;
         await masuk(kendali);
         try {
-            if (kendali.henti || deps.sekarang() >= tenggat) return { ok: false, kelas: "waktu_habis", pesan: "batas waktu / dihentikan" };
+            if (kendali.henti || deps.sekarang() >= tenggat) return { ok: false, kelas: "waktu_habis", pesan: "terlalu lama, pembacaan dihentikan" };
             const res = await deps.fetch(url, { method: "GET", headers: accurateHeaders(creds), redirect: "manual", signal: AbortSignal.timeout(PER_PANGGILAN_MS) });
             retryAfter = bacaRetryAfter(res.headers.get("retry-after"), deps.sekarang());
             j = { status: res.status, teks: await res.text() };
@@ -188,7 +188,7 @@ export async function bacaPelunasanHari(opsi: OpsiBaca, deps: DepsBaca = bawaan)
     const k = await deps.kredensial();
     const databaseId = String(k.creds?.databaseId ?? "").trim();
     if (!k.creds || !databaseId) {
-        const pesan = k.error ?? "Sesi Accurate akun sinkron tanpa database terpilih.";
+        const pesan = k.error ?? "Akun sinkron sudah login ke Accurate tetapi database belum dipilih. Minta Admin memilih database di halaman Sesi Accurate.";
         const dbSesi = sesi.databaseId.trim();
         if (!dbSesi) return { jenis: "kredensial", pesan };
         // Sesi mati tetapi database diketahui: `lengkap` lama TIDAK boleh tetap tampil -> gagal/sesi_sinkron (penuh: abaikan jeda lengkap,
@@ -229,7 +229,7 @@ export async function bacaPelunasanHari(opsi: OpsiBaca, deps: DepsBaca = bawaan)
                 pertama = false;
                 const j = await ambil("/sales-receipt/list.do", kueriDaftar(tanggal, h));
                 if (j.ok) return j.body;
-                throw j.kelas === "waktu_habis" ? new WaktuHabis() : new GalatBaca(j.kelas, `list.do halaman ${h}: ${j.pesan}`);
+                throw j.kelas === "waktu_habis" ? new WaktuHabis() : new GalatBaca(j.kelas, `Daftar pelunasan halaman ${h}: ${j.pesan}`);
             }, rahasia);
         } catch (e) {
             if (e instanceof GalatBaca) st.galat = { kelas: e.kelas, pesan: e.message };
@@ -246,11 +246,11 @@ export async function bacaPelunasanHari(opsi: OpsiBaca, deps: DepsBaca = bawaan)
                     // Akun sinkron yang hanya melihat sebagian cabang "menghilangkan" pelunasan cabang lain: jangan hapus diam-diam.
                     const nomor = await toko.nomor(databaseId, rencana.hapus);
                     if (akunGanti) akunSimpan = klaim.akunLama; // penjaga bertahan sampai dikonfirmasi
-                    st.galat = { kelas: "hapus_massal", pesan: `${rencana.hapus.length} dari ${cache.size} pelunasan tanggal ini hilang dari daftar Accurate`
-                        + `${akunGanti ? " sesudah akun Accurate sinkron berganti" : ""}. Tidak dihapus. Periksa cabang yang terlihat akun sinkron; OM/Admin dapat `
-                        + "mengonfirmasi hapus." };
+                    st.galat = { kelas: "hapus_massal", pesan: `${rencana.hapus.length} dari ${cache.size} pelunasan tanggal ini tidak ada lagi di Accurate`
+                        + `${akunGanti ? " sesudah akun Accurate sinkron berganti" : ""}. Belum dihapus dari Kasir. Periksa cabang yang bisa dilihat akun sinkron; OM/Admin bisa `
+                        + "mengonfirmasi penghapusannya." };
                     st.ditolak.push(...rencana.hapus.map((id) => ({ id, nomor: nomor.get(id) ?? `id ${id}`, sebab: "hapus_massal" as const,
-                        pesan: "hilang dari daftar Accurate; menunggu konfirmasi hapus" })));
+                        pesan: "tidak ada lagi di Accurate; menunggu konfirmasi hapus" })));
                 } else if (!(await toko.hapus(token, databaseId, tanggal, rencana.hapus))) st.leaseHilang = true;
             }
 
@@ -269,7 +269,7 @@ export async function bacaPelunasanHari(opsi: OpsiBaca, deps: DepsBaca = bawaan)
                             continue;
                         }
                         kendali.henti = true;
-                        st.galat = { kelas: j.kelas, pesan: `detail ${b.nomor}: ${j.pesan}` };
+                        st.galat = { kelas: j.kelas, pesan: `Pelunasan ${b.nomor}: ${j.pesan}` };
                         return;
                     }
                     const u = uraiDetail(j.body.d, tanggal, b);
@@ -292,7 +292,7 @@ export async function bacaPelunasanHari(opsi: OpsiBaca, deps: DepsBaca = bawaan)
         return tersimpan ? { jenis: "selesai", status: tersimpan } : { jenis: "lease_hilang", status: await toko.status(databaseId, tanggal) };
     } catch (e) {
         // Galat tak terduga (DB / bug): status gagal bila lease masih milik kita (cache tidak disentuh), lalu dilempar (route 500).
-        const pesan = `galat internal pembaca: ${e instanceof Error ? e.message : String(e)}`.slice(0, 500);
+        const pesan = `Pembacaan pelunasan gagal: ${e instanceof Error ? e.message : String(e)}`.slice(0, 500);
         await toko.selesai(token, databaseId, tanggal, { status: "gagal", sebab: "tidak_pasti", pesan, jumlahDaftar: null, sisaDetail: null }, st.ditolak,
             klaim.akunLama).catch(() => null);
         throw e;
@@ -307,6 +307,8 @@ type Db = NodePgDatabase<Record<string, unknown>>;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 const LEASE = sql.raw(`interval '${LEASE_DETIK} seconds'`);
+/** P0.4: tanggal lama yang gagal/sebagian dicoba lagi paling cepat tiap 1 jam (sebab tetap, mis. nominal ditolak, tidak dibaca tiap 15 menit). */
+const JEDA_ULANG = sql.raw("interval '1 hour'");
 const JEDA_LENGKAP = sql.raw(`interval '${JEDA_LENGKAP_DETIK} seconds'`);
 /** Waktu keluar sebagai ISO UTC (`…Z`) — driver Drizzle mengembalikan timestamptz mentah sebagai teks PG. */
 const isoPg = (kolom: string) => sql.raw(`to_char(${kolom} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS ${kolom}`);
@@ -365,7 +367,8 @@ export function tokoPg(d: Db): TokoBaca {
         },
         async tanggalTertunda(databaseId, sejak) {
             const r = await d.execute(sql`SELECT tanggal::text AS tanggal FROM kasir_pelunasan_baca WHERE database_id = ${databaseId}
-                AND penuh_tertunda_pada IS NOT NULL AND tanggal >= ${sejak}::date ORDER BY tanggal`);
+                AND tanggal >= ${sejak}::date
+                AND (penuh_tertunda_pada IS NOT NULL OR (status <> 'lengkap' AND mulai_pada < now() - ${JEDA_ULANG})) ORDER BY tanggal`);
             return r.rows.map((x) => String(x.tanggal));
         },
         async tandaiPenuhTertunda(databaseId, tanggal) {
@@ -374,9 +377,9 @@ export function tokoPg(d: Db): TokoBaca {
         },
         status: (databaseId, tanggal) => bacaStatus(d, databaseId, tanggal),
         async cache(databaseId, tanggal) {
-            const rows = await d.select({ id: kasirPelunasan.pelunasanId, lastUpdate: kasirPelunasan.lastUpdate }).from(kasirPelunasan)
+            const rows = await d.select({ id: kasirPelunasan.pelunasanId, lastUpdate: kasirPelunasan.lastUpdate, metode: kasirPelunasan.metode, cek: kasirPelunasan.chequeDate }).from(kasirPelunasan)
                 .where(diKepala(databaseId, tanggal));
-            return new Map(rows.map((r) => [Number(r.id), r.lastUpdate]));
+            return new Map(rows.map((r) => [Number(r.id), r.metode === "BANK_CHEQUE" && r.cek === null ? null : r.lastUpdate]));
         },
         tandaiBasi: (token, databaseId, tanggal) => d.transaction(async (tx) => {
             if (!(await leaseSah(tx, token, databaseId, tanggal))) return false;
@@ -386,7 +389,8 @@ export function tokoPg(d: Db): TokoBaca {
         }),
         tulis: (token, databaseId, p, lastUpdate) => d.transaction(async (tx) => {
             if (!(await leaseSah(tx, token, databaseId, p.tanggal))) return false;
-            const kepala = { nomor: p.nomor, tanggal: p.tanggal, metode: p.metode, chequeAmount: senKeTeks(p.chequeAmount), lastUpdate };
+            const kepala = { nomor: p.nomor, tanggal: p.tanggal, metode: p.metode, chequeAmount: senKeTeks(p.chequeAmount), lastUpdate,
+                chequeNo: p.cek?.nomor ?? null, chequeDate: p.cek?.tanggal ?? null };
             await tx.insert(kasirPelunasan).values({ databaseId, pelunasanId: p.id, ...kepala })
                 .onConflictDoUpdate({ target: [kasirPelunasan.databaseId, kasirPelunasan.pelunasanId], set: { ...kepala, dibacaPada: sql`now()` } });
             await tx.delete(kasirPelunasanFaktur).where(and(eq(kasirPelunasanFaktur.databaseId, databaseId), eq(kasirPelunasanFaktur.pelunasanId, p.id)));

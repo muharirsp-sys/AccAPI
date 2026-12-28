@@ -44,7 +44,7 @@ def require_sales(request, create=False):
     if not user_has_permission(user, "websales", "create" if create else "view"):
         raise HTTPException(403, "Akses order sales tidak diizinkan")
     if create and not validate_csrf_request(request, request.headers.get("X-CSRF-Token", "")):
-        raise HTTPException(403, "Permintaan lintas situs ditolak")
+        raise HTTPException(403, "Permintaan ditolak. Muat ulang halaman, lalu coba lagi.")
     return identity(user)
 
 
@@ -53,13 +53,13 @@ async def create_request_endpoint(request: Request):
     sales = require_sales(request, True)
     raw = await request.body()
     if len(raw) > 256 * 1024:
-        raise HTTPException(413, "Permintaan order maksimal 256 KB")
+        raise HTTPException(413, "Order terlalu besar (paling besar 256 KB). Bagi menjadi beberapa order.")
     try:
         body = json.loads(raw)
         if not isinstance(body, dict):
             raise ValueError()
     except (ValueError, TypeError):
-        raise HTTPException(400, "Format permintaan tidak valid") from None
+        raise HTTPException(400, "Isian tidak terbaca. Muat ulang halaman, lalu coba lagi.") from None
     outlet = str(body.get("outlet", "")).strip()
     channel = str(body.get("channel", "")).strip().upper()
     order_date = str(body.get("order_date", "")).strip()
@@ -71,25 +71,25 @@ async def create_request_endpoint(request: Request):
     except ValueError:
         valid_date = False
     if not outlet or not channel or not valid_date:
-        raise HTTPException(400, "Outlet, channel, dan tanggal order (YYYY-MM-DD) wajib diisi")
+        raise HTTPException(400, "Isi outlet, channel, dan tanggal order")
     # Owner 16 Nov 2026: "Salesman tidak boleh input apa pun mundur tanggal" — order sales hanya bertanggal hari ini WITA (juga tidak maju).
     hari_ini = hari_ini_wita()
     if order_date != hari_ini:
         return JSONResponse(status_code=409, content={"ok": False, "kode": "TANGGAL_BUKAN_HARI_INI",
-                                                      "detail": f"Tanggal order harus hari ini ({hari_ini}, WITA); order tidak bisa diberi tanggal lain."})
+                                                      "detail": f"Tanggal order harus hari ini ({hari_ini}, WITA). Order tidak bisa diberi tanggal lain."})
     # Pelanggan Accurate wajib: tanpa `customerNo` order tidak bisa menjadi faktur.
     if not customer_no:
         raise HTTPException(400, "Kode pelanggan Accurate wajib diisi")
     if not isinstance(lines, list) or not 1 <= len(lines) <= 200:
-        raise HTTPException(400, "Permintaan order harus memiliki 1–200 baris")
+        raise HTTPException(400, "Order harus berisi 1 sampai 200 baris")
     clean = []
     for line in lines:
         if not isinstance(line, dict):
-            raise HTTPException(400, "Baris order tidak valid")
+            raise HTTPException(400, "Ada baris order yang tidak terbaca. Muat ulang halaman, lalu coba lagi.")
         code, unit = str(line.get("code", "")).strip(), str(line.get("unit", "")).strip().upper()
         quantity = str(line.get("quantity", "")).strip()
         if not code or not unit or not quantity.isdigit() or int(quantity) <= 0:
-            raise HTTPException(400, "Setiap baris butuh kode, satuan, dan jumlah bulat lebih dari nol")
+            raise HTTPException(400, "Isi kode, satuan, dan jumlah bulat lebih dari 0 di setiap baris")
         # Harga dari klien TIDAK pernah dibaca: baris hanya kode, satuan, jumlah.
         clean.append({"code": code[:80], "unit": unit[:30], "quantity": quantity})
     try:

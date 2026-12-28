@@ -1,5 +1,5 @@
 /*
- * Tujuan: Catatan "Perilaku hari ini" (VariantNote, `.fi-varbox`, satu per layar) hanya tampil untuk Admin — pemegang users.manage, definisi
+ * Tujuan: "Catatan Admin" (VariantNote, `.fi-varbox`, satu per layar) hanya tampil untuk Admin, yaitu pemegang users.manage, definisi
  *   yang sama dengan penjaga "minimal satu admin" (lib/rbac/otorisasi). Atribut `data-admin` dipasang SSR pada <main> oleh SidebarLayout;
  *   CSS menyembunyikan kotaknya secara bawaan. Satu layar contoh (Order Sales: satu catatan BL-32 + BL-18, audit No 80).
  * Caller: Playwright lokal (LOCAL_AUTH_BYPASS=true = izin admin):
@@ -38,9 +38,9 @@ test("Catatan varian (usulan BL) hanya untuk Admin: Admin melihat, non-Admin tid
     await expect(main.getByLabel("Cari pelanggan")).toBeVisible(NAV); // bagian Pelanggan (BL-32) tampil sesudah cakupan cabang terbaca
     await expect(main).toHaveAttribute("data-admin", "true");
     await expect(main.getByRole("complementary", { name: "Usulan BL-32" })).toBeVisible();
-    await expect(main.getByRole("complementary", { name: "Usulan BL-32" })).toContainText("Perilaku hari ini");
+    await expect(main.getByRole("complementary", { name: "Usulan BL-32" })).toContainText("Catatan Admin");
     await expect(main.getByRole("complementary", { name: "Usulan BL-18" })).toHaveCount(0);
-    await expect(main.getByRole("complementary", { name: "Usulan BL-32, BL-18" })).toContainText("salesman belum bisa membatalkan order yang belum ditarik");
+    await expect(main.getByRole("complementary", { name: "Usulan BL-32, BL-18" })).toContainText("Salesman belum bisa membatalkan order yang sudah terkirim");
     await expect(main.locator("aside.fi-varbox").first()).toBeVisible();
     const nAdmin = await main.locator("aside.fi-varbox").count();
     expect(nAdmin).toBe(1);
@@ -54,5 +54,5 @@ test("Catatan varian (usulan BL) hanya untuk Admin: Admin melihat, non-Admin tid
     await expect(main.locator("aside.fi-varbox").first()).toBeHidden();
     await expect(main.getByRole("complementary", { name: /Usulan BL-/ })).toHaveCount(0);
     await expect(main.locator("aside.fi-varbox:visible")).toHaveCount(0); // satu pun tak terlihat
-    await expect(main.getByText("salesman belum bisa membatalkan order yang belum ditarik")).toBeHidden(); // batasan BL-18 tetap hanya Admin (tinjauan K2)
+    await expect(main.getByText("Salesman belum bisa membatalkan order yang sudah terkirim")).toBeHidden(); // batasan BL-18 tetap hanya Admin (tinjauan K2)
 });

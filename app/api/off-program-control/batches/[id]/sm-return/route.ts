@@ -10,18 +10,18 @@ type Context = { params: Promise<{ id: string }> };
 export async function POST(request: Request, context: Context) {
     try {
         const actor = await requireOffSession();
-        if (!actor) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        if (!actor) return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
         const gate = await requirePermissionH("off_program_control.sm_return");
         if (gate.response) return gate.response;
         const { id } = await context.params;
         const data = await getBatchWithItems(id);
-        if (!data) return NextResponse.json({ ok: false, error: "Batch not found" }, { status: 404 });
+        if (!data) return NextResponse.json({ ok: false, error: "Batch tidak ditemukan." }, { status: 404 });
         if (!canReviewSm(data.batch.status, data.batch.smStatus)) {
-            return NextResponse.json({ ok: false, error: "Batch tidak lagi menunggu review Sales Manager." }, { status: 409 });
+            return NextResponse.json({ ok: false, error: "Batch tidak lagi menunggu tinjauan Sales Manager." }, { status: 409 });
         }
         const body = await request.json().catch(() => ({}));
         const note = String(body.note || "").trim();
-        if (!note) return NextResponse.json({ ok: false, error: "Catatan Sales Manager wajib diisi untuk return." }, { status: 400 });
+        if (!note) return NextResponse.json({ ok: false, error: "Catatan Sales Manager wajib diisi untuk mengembalikan batch." }, { status: 400 });
         const now = new Date();
         await db.update(offBatch).set({
             status: "Returned by SM",

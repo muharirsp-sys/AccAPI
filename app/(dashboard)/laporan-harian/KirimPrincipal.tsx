@@ -3,7 +3,7 @@
  *   Enesis 20.30 WITA, closing ditahan; Unitama: diunggah robot laptop owner, tanpa tombol kirim) — kirim/unggah manual per tanggal,
  *   unduh pratinjau, riwayat putaran sebagai bukti.
  * Caller: app/(dashboard)/laporan-harian/LaporanHarian.tsx (hanya bila punya laporan_harian.send).
- * Dependensi: GET/POST /api/laporan-harian/{abcpi,enigma,unitama}, components/fiori/{core,interactive}.
+ * Dependensi: GET/POST /api/laporan-harian/{abcpi,enigma,unitama}, components/fiori/{core,interactive}, form-kontrol/lapangan (ambilJson).
  * Main Functions: KirimPrincipal.
  * Side Effects: POST mengirim laporan ke principal (SIAPI/email ABCPI atau portal Enigma).
  */
@@ -14,7 +14,8 @@ import { Download, Send } from "lucide-react";
 import { Button, ListItem, MessageStrip, ResponsiveTable, Section, StatusBadge, type Column } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactive";
 import { ambil, hariIniWita, tanggalPendek } from "@/lib/rekapan-nota/ui";
-import { waktuWita } from "@/lib/tampil";
+import { sebabHttp, waktuWita } from "@/lib/tampil";
+import { ambilJson } from "../form-kontrol/lapangan";
 
 type Hasil = {
     waktu?: string; tanggal: string; sumber: string; status: string; baris?: { sales: number; stok?: number };
@@ -45,9 +46,11 @@ export default function KirimPrincipal({ kode, judul, subjudul, keterangan, tomb
     const [riwayat, muat] = useLoad(useCallback(() => ambil<Hasil[]>(api, (j) => (j as { riwayat: Hasil[] }).riwayat), [api]));
 
     async function kirim() {
-        const res = await fetch(api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tanggal, confirm: true }) });
-        const data = await res.json().catch(() => ({ status: "gagal", galat: [`HTTP ${res.status}`], peringatan: [] })) as Hasil;
-        setHasil(data);
+        const { status, data } = await ambilJson(api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tanggal, confirm: true }) });
+        // Kerjanya bermenit-menit: jawaban yang putus belum tentu gagal, laporannya mungkin tetap terkirim.
+        if (status === 0 || !data) { muat(); throw new Error("Koneksi terputus sebelum selesai, jadi hasilnya belum pasti. Tutup dialog ini dan cek riwayat beberapa menit lagi sebelum mengirim ulang."); }
+        if (typeof data.status !== "string") throw new Error(typeof data.error === "string" ? data.error : sebabHttp(status));
+        setHasil({ tanggal, sumber: "manual", galat: [], peringatan: [], ...(data as Pick<Hasil, "status"> & Partial<Hasil>) }); // penolakan dari server tidak membawa tanggal dan peringatan
         setDialog(false);
         muat();
     }
@@ -67,7 +70,7 @@ export default function KirimPrincipal({ kode, judul, subjudul, keterangan, tomb
             </div>
             <ResponsiveTable<Hasil> title={`Riwayat ${judul}`} columns={kolom} rows={riwayat.data ?? []} rowKey={(r) => `${r.waktu}-${r.tanggal}`}
                 status={riwayat.status} error={riwayat.error} onRetry={muat} empty={{ title: "Belum ada kiriman", message: "Riwayat terisi setelah kiriman pertama." }}
-                mobileItem={(r) => <ListItem doc={tanggalPendek(r.tanggal)} title={`${r.waktu ? waktuWita(r.waktu) : ""} · ${r.sumber}`} meta={r.galat.join(" · ")} badge={<StatusBadge tone={NADA[r.status] ?? "neu"}>{r.status}</StatusBadge>} />} />
+                mobileItem={(r) => <ListItem nama={tanggalPendek(r.tanggal)} title={`${r.waktu ? waktuWita(r.waktu) : ""} · ${r.sumber}`} meta={r.galat.join(" · ")} badge={<StatusBadge tone={NADA[r.status] ?? "neu"}>{r.status}</StatusBadge>} />} />
             {tombol && <ConfirmDialog open={dialog} onClose={() => setDialog(false)} title={`${konfirmasi} ${tanggalPendek(tanggal)}?`} tag="Kirim" confirmLabel={tombol}
                 onConfirm={kirim} facts={[["Data", `Bulan berjalan s.d. ${tanggalPendek(tanggal)}, ditarik ulang dari Accurate sekarang (±1–5 menit)`], ...fakta]} />}
         </Section>

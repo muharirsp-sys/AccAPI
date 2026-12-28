@@ -16,14 +16,15 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { MapPinPlus, RefreshCw, Undo2 } from "lucide-react";
-import { Button, MessageStrip, Section, StatusBadge } from "@/components/fiori/core";
+import { Button, MessageStrip, Section, StatusBadge, Nama } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, type Load } from "@/components/fiori/interactive";
 import { PemilihPelanggan, usePelanggan } from "@/components/order/PemilihPelanggan";
-import { kodeJksUntuk, paritasMinggu } from "@/lib/form-kontrol/constants";
+import { ALASAN_LUAR_RUTE, CATATAN_ALASAN_MAKS, kodeJksUntuk, paritasMinggu, periksaAlasanLuarRute } from "@/lib/form-kontrol/constants";
 import { isKodeNoo } from "@/lib/form-kontrol/noo-aturan";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { HARI, rentangWita, useIzinFk } from "../shared";
 import { GagalKirim, bacaFk, kirimFk } from "../lapangan";
+import { namaSaja } from "@/lib/nama";
 
 const MINGGU: [string, string][] = [["ganjil", "Minggu ganjil"], ["genap", "Minggu genap"], ["all", "Setiap minggu"]];
 const labelMinggu = (m: string | null | undefined) => (m === "all" ? "setiap minggu" : m === "ganjil" ? "minggu ganjil" : m === "genap" ? "minggu genap" : "minggu belum diisi");
@@ -46,10 +47,15 @@ export function TambahLuarRute({ salesCode, principle, tanggal, ruteKode, onDita
     const [sibuk, setSibuk] = useState(false);
     const [galat, setGalat] = useState("");
     const [sukses, setSukses] = useState("");
+    // Owner 19 Des 2026: kunjungan luar rute wajib beralasan (pilihan; "Lainnya" wajib ditulis). Server memeriksa ulang.
+    const [kodeAlasan, setKodeAlasan] = useState("");
+    const [catatanAlasan, setCatatanAlasan] = useState("");
+    const isiAlasan = periksaAlasanLuarRute(kodeAlasan, kodeAlasan === "LAINNYA" ? catatanAlasan : "");
     const p = pel.state.jenis === "siap" ? pel.state.p : null;
     // Sama dengan server (cocokKodeRute): kode JKS "C-1" = pelanggan "C-1-CBA"; kode lengkap = dirinya.
     const sudah = p !== null && ruteKode.some((k) => kodeJksUntuk(p.customerNo).includes(k.trim().toUpperCase()));
-    const alasan = kunci ?? (!p ? "Pilih pelanggan dulu" : sudah ? `${p.name} sudah ada di rute hari ini. Buka dari daftar Toko di rute.` : undefined);
+    const alasan = kunci ?? (!p ? "Pilih pelanggan dulu" : sudah ? `${p.name} sudah ada di rute hari ini. Buka dari daftar Toko di rute.`
+        : "error" in isiAlasan ? isiAlasan.error : undefined);
 
     // FK-MSM3: datang dari Kunjungan yang ditolak (`#luar-rute`) → bagian ini langsung tampil, tombolnya terfokus. Hash dibuang sesudahnya
     // supaya tidak menetap di URL dan memicu gulir/fokus lagi saat dimuat ulang atau dibagikan.
@@ -62,13 +68,15 @@ export function TambahLuarRute({ salesCode, principle, tanggal, ruteKode, onDita
     }, []);
 
     async function tambah() {
-        if (!p || alasan || sibuk) return;
+        if (!p || alasan || sibuk || "error" in isiAlasan) return;
         setSibuk(true);
         setGalat("");
         try {
-            await kirimFk("/api/form-kontrol/luar-rute", { salesCode, principle, date: tanggal, customerNo: p.customerNo }, { ulangAman: true });
+            await kirimFk("/api/form-kontrol/luar-rute", { salesCode, principle, date: tanggal, customerNo: p.customerNo,
+                alasan: isiAlasan.alasan, alasanCatatan: isiAlasan.catatan }, { ulangAman: true });
             setSukses(`${p.name} ditambahkan ke kunjungan hari ini.`);
             pel.lepas();
+            setKodeAlasan(""); setCatatanAlasan("");
             setBuka(false);
             onDitambah();
         } catch (e) {
@@ -82,8 +90,7 @@ export function TambahLuarRute({ salesCode, principle, tanggal, ruteKode, onDita
         <Section id="luar-rute" title="Kunjungan luar rute" subtitle="toko di luar JKS hari ini">
             <div className="fi-sect-in">
                 <p className="fi-small fi-muted">
-                    Toko yang tidak ada di rute hari ini tetap boleh dikunjungi: cari nama atau kode pelanggan cabang Anda lalu tambahkan. Kunjungannya
-                    sama dengan toko rute; di Laporan kunjungan Anda memutuskan toko itu masuk JKS (hari + minggu) atau tidak.
+                    Cari toko cabang Anda, pilih alasannya, lalu tambahkan. Masuk JKS atau tidak, dipilih nanti di Laporan Kunjungan.
                 </p>
                 {sukses && <MessageStrip tone="pos" onClose={() => setSukses("")}>{sukses}</MessageStrip>}
                 {!buka ? (
@@ -95,6 +102,18 @@ export function TambahLuarRute({ salesCode, principle, tanggal, ruteKode, onDita
                 ) : (
                     <>
                         <PemilihPelanggan state={pel.state} peran="sales" onPilih={(x) => { pel.pilih(x); setGalat(""); }} onLepas={pel.lepas} kunci={sibuk ? "Sedang menambah" : undefined} />
+                        <FormField label="Alasan kunjungan luar rute" required help="Alasan ini terlihat oleh SPV.">
+                            {(a) => <select {...a} className="fi-input" value={kodeAlasan} disabled={sibuk} onChange={(e) => { setKodeAlasan(e.target.value); setGalat(""); }}>
+                                <option value="">Pilih alasan</option>
+                                {ALASAN_LUAR_RUTE.map((x) => <option key={x.kode} value={x.kode}>{x.label}</option>)}
+                            </select>}
+                        </FormField>
+                        {kodeAlasan === "LAINNYA" && (
+                            <FormField label="Tulis alasannya" required>
+                                {(a) => <textarea {...a} className="fi-input" rows={2} maxLength={CATATAN_ALASAN_MAKS} value={catatanAlasan} disabled={sibuk}
+                                    placeholder="Mis. diminta bantu sales lain yang sakit" onChange={(e) => setCatatanAlasan(e.target.value)} />}
+                            </FormField>
+                        )}
                         {galat && <MessageStrip tone="neg" title="Belum ditambahkan.">{galat}</MessageStrip>}
                         <div className="fi-btnrow">
                             <Button variant="primary" busy={sibuk} disabled={Boolean(alasan)} disabledReason={alasan} onClick={() => void tambah()}>Tambah ke kunjungan</Button>
@@ -110,7 +129,7 @@ export function TambahLuarRute({ salesCode, principle, tanggal, ruteKode, onDita
 
 // ── Batalkan (Rute hari ini, owner 13 Okt) ─────────────────────────────────
 
-export const PESAN_BATAL_TAK_PASTI = "Server tidak memberi jawaban yang pasti, jadi hasil pembatalan belum pasti. Muat ulang rute untuk memeriksa sebelum mengulang.";
+export const PESAN_BATAL_TAK_PASTI = "Jawaban server tidak jelas, jadi belum pasti batal. Muat ulang rute dan periksa dulu sebelum mengulang.";
 
 /**
  * Tombol "Batalkan" kunjungan luar rute yang salah tambah + dialog. Pemanggil hanya menampilkannya untuk kunjungan luar rute hari ini milik
@@ -126,12 +145,12 @@ export function BatalkanLuarRute({ id, custName, custCode, kunci, onBatal, onTak
         <>
             <Button variant="tertiary" icon={<Undo2 className="fi-icon" aria-hidden />} aria-label={`Batalkan kunjungan ${custName}`}
                 disabled={Boolean(kunci)} disabledReason={kunci} onClick={() => setBuka(true)}>Batalkan</Button>
-            <ConfirmDialog open={buka} onClose={() => setBuka(false)} title={`Batalkan kunjungan ${custName}?`} tone="negative"
+            <ConfirmDialog open={buka} onClose={() => setBuka(false)} title={`Batalkan kunjungan ${namaSaja(custName)}?`} tone="negative"
                 description={noo
                     // Membatalkan KUNJUNGAN tidak membatalkan pengajuan toko baru; jalan kembali disebut.
-                    ? "Toko keluar dari kunjungan hari ini; pengajuan toko baru TETAP menunggu SPV. Untuk mengunjunginya lagi: tab Toko Baru (NOO) → pilih toko → Kunjungi hari ini."
-                    : "Untuk toko yang salah ditambahkan: toko keluar dari kunjungan hari ini. Jejak penambahan dan pembatalan tetap tercatat; toko bisa ditambah lagi bila perlu."}
-                facts={[["Toko", `${custName} · ${custCode}`], ["Jenis", noo ? "Toko baru (NOO) · hari ini" : "Luar rute · hari ini"]]}
+                    ? "Toko keluar dari kunjungan hari ini. Pengajuan toko barunya tetap menunggu SPV. Untuk mengunjungi lagi, buka tab Toko Baru (NOO), pilih toko, lalu Kunjungi hari ini."
+                    : "Untuk toko yang salah ditambahkan. Toko keluar dari kunjungan hari ini dan bisa ditambah lagi bila perlu. Riwayatnya tetap tercatat."}
+                facts={[["Toko", `${namaSaja(custName)} · ${custCode}`], ["Jenis", noo ? "Toko baru (NOO) · hari ini" : "Luar rute · hari ini"]]}
                 confirmLabel="Batalkan kunjungan" cancelLabel="Kembali" confirmDisabled={kunci}
                 onConfirm={async () => {
                     try {
@@ -212,7 +231,7 @@ export function KonfirmasiLuarRute({ salesCode, tanggal, onMenunggu, onDikunjung
 
     if (load.status === "galat" && !load.data) {
         return (
-            <Section title="Toko luar rute" subtitle="belum terbaca">
+            <Section title="Toko luar rute" subtitle="belum termuat">
                 <div className="fi-sect-in">
                     <MessageStrip tone="neg" title="Daftar toko luar rute gagal dimuat.">
                         {load.error} Laporan tetap bisa dikirim; keputusan JKS bisa dibuat nanti.{" "}
@@ -227,12 +246,12 @@ export function KonfirmasiLuarRute({ salesCode, tanggal, onMenunggu, onDikunjung
         <Section title="Toko luar rute" subtitle={menunggu ? `${menunggu} menunggu keputusan` : "semua sudah diputuskan"}>
             <div className="fi-sect-in">
                 <p className="fi-small fi-muted">
-                    Putuskan per toko: masukkan ke JKS Anda (hari + minggu) atau tidak. Boleh dibiarkan untuk nanti; toko tetap menunggu dan laporan tetap bisa dikirim.
+                    Putuskan per toko: masukkan ke JKS Anda (hari + minggu) atau tidak. Boleh diputuskan nanti, laporan tetap bisa dikirim.
                 </p>
                 {tanpaIzin && <p className="fi-small fi-why">{tanpaIzin}</p>}
                 {load.status === "galat" && (
                     <MessageStrip tone="neg" title="Gagal memuat ulang daftar toko luar rute.">
-                        {load.error} Yang tampil hasil sebelumnya; keputusan dikunci sampai daftar terbaca.{" "}
+                        {load.error} Yang tampil adalah hasil sebelumnya. Keputusan baru bisa disimpan sesudah daftar termuat.{" "}
                         <Button variant="tertiary" icon={<RefreshCw className="fi-icon" aria-hidden />} onClick={muatUlang}>Coba lagi</Button>
                     </MessageStrip>
                 )}
@@ -245,7 +264,7 @@ export function KonfirmasiLuarRute({ salesCode, tanggal, onMenunggu, onDikunjung
                         return (
                             <li key={r.id} className="fi-panel" style={{ minWidth: 0 }}>
                                 <div className="grid gap-1" style={{ minWidth: 0 }}>
-                                    <b style={{ overflowWrap: "anywhere" }}>{r.custName}</b>
+                                    <b style={{ overflowWrap: "anywhere" }}><Nama tanpaKode>{r.custName}</Nama></b>
                                     <span className="fi-small fi-muted">
                                         <span className="fi-mono">{r.custCode}</span>
                                         {r.tanggal !== tanggal ? ` · Kunjungan ${tanggalPendek(r.tanggal)}` : ""} · {hasil(r.status)} · {rentangWita(r.checkinAt, r.checkoutAt)} WITA
@@ -253,7 +272,7 @@ export function KonfirmasiLuarRute({ salesCode, tanggal, onMenunggu, onDikunjung
                                 </div>
                                 {r.jksLain.length > 0 && r.konfirmasi === "menunggu" && (
                                     <MessageStrip tone="warn" title="Sudah di JKS salesman lain:">
-                                        {r.jksLain.map((j) => `${j.salesCode} ${j.salesName} (${labelJadwal(j.hariKunjungan, j.mingguPattern)})`).join("; ")}. Bila dimasukkan, toko ini
+                                        {r.jksLain.map((j) => `${j.salesCode} ${namaSaja(j.salesName)} (${labelJadwal(j.hariKunjungan, j.mingguPattern)})`).join("; ")}. Bila dimasukkan, toko ini
                                         juga ada di JKS Anda. Pastikan dengan SPV.
                                     </MessageStrip>
                                 )}
@@ -305,10 +324,10 @@ export function KonfirmasiLuarRute({ salesCode, tanggal, onMenunggu, onDikunjung
             <ConfirmDialog open={masukJks !== null} onClose={() => setMasukJks(null)} title={`Masukkan ${masukJks?.r.custName ?? "toko"} ke JKS?`}
                 description="Toko ditambahkan ke JKS Anda dan tampil di rute pada hari dan minggu yang dipilih. Keputusan ini tidak bisa diubah dari layar ini."
                 facts={masukJks ? [
-                    ["Toko", `${masukJks.r.custName} · ${masukJks.r.custCode}`],
+                    ["Toko", `${namaSaja(masukJks.r.custName)} · ${masukJks.r.custCode}`],
                     ["Jadwal", labelJadwal(masukJks.hari, masukJks.minggu)],
                     ["Salesman · principal", `${salesCode} · ${masukJks.r.principle}`],
-                    ...(masukJks.r.jksLain.length ? [["Juga ada di JKS", masukJks.r.jksLain.map((j) => `${j.salesCode} ${j.salesName}`).join("; ")] as [string, string]] : []),
+                    ...(masukJks.r.jksLain.length ? [["Juga ada di JKS", masukJks.r.jksLain.map((j) => `${j.salesCode} ${namaSaja(j.salesName)}`).join("; ")] as [string, string]] : []),
                 ] : []}
                 factsAlign="start" confirmLabel="Masukkan ke JKS" cancelLabel="Kembali" confirmDisabled={tanpaIzin ?? kunciMuat}
                 onConfirm={async () => {

@@ -99,7 +99,7 @@ assert.deepEqual(matched.accurateSourceRows, [2, 3]);
 assert.deepEqual(matched.principalSourceRows, [2, 3]);
 assert.match(
   output.results.find((row) => row.invoiceNumber === "2100000003")?.invalidReason ?? "",
-  /ambigu/i,
+  /lebih dari satu/i,
 );
 assert.match(
   output.results.find((row) => row.invoiceNumber === "2100000004")?.invalidReason ?? "",

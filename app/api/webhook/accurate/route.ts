@@ -1,18 +1,27 @@
 /*
- * Tujuan: Terima webhook Accurate dan segarkan cache faktur penjualan (Accurate -> sales_invoice).
- * Caller: Accurate Online (push, bukan request user). Modul yang dilanggan: Faktur Penjualan,
- *         Pelanggan, dan Barang — master adalah SALINAN, dan perubahan di Accurate harus
- *         menyusul saat itu juga, bukan menunggu cron 4x sehari.
- * Dependensi: lib/accurate-session (kredensial non-interaktif), lib/sync (upsert faktur),
- *             lib/accurate-webhook (parser payload).
- * Side Effects: append webhook_events.log + upsert tabel sales_invoice, customer, dan item.
+ * Tujuan: Terima webhook Accurate dan segarkan salinan data kita saat itu juga, bukan menunggu cron 4x sehari.
+ * Caller: Accurate Online (push, bukan request user). Owner mencentang SEMUA jenis pada 24 Des 2026. Yang diolah = yang punya salinan di sini:
+ *         Faktur Penjualan, Perubahan Piutang, Pelanggan, Barang (dibaca ulang dari Accurate), Retur Penjualan (sama), Stok Barang GD01
+ *         (nilainya dipakai langsung), Sales Order (sisa yang belum difakturkan, untuk stok yang bisa dipesan), LPB, Pindah Barang, Penyesuaian Persediaan, Retur Pembelian, dan stok gudang lain (layar Gudang). Jenis lain hanya dicatat: pelunasan sudah punya jadwal baca sendiri (15 menit),
+ *         sisanya tidak punya salinan di aplikasi.
+ * Dependensi: lib/accurate-session (kredensial non-interaktif), lib/sync (upsert faktur, master, retur, stok),
+ *             lib/accurate-webhook (parser payload), lib/order-cabang (gudang stok), lib/stok/so (cermin Sales Order), lib/gudang/cermin (LPB, pindah gudang, retur pembelian, stok gudang lain), lib/gudang/hitung (penyesuaian).
+ * Side Effects: append webhook_events.log (kiriman + penanda GAGAL untuk faktur yang tidak sempat disegarkan; dicoba lagi tiap menit oleh
+ *   cron webhook-backfill) + upsert tabel sales_invoice, customer, item, sales_return, stok_so, dan gudang_*.
  */
 import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import { resolveSyncCredentials } from '@/lib/accurate-session';
-import { AccurateInvoiceGoneError, upsertMasterById, upsertSalesInvoiceById } from '@/lib/sync';
-import { appKeyPelanggan, flattenCustomerIds, flattenItemIds, salesInvoiceEvents } from '@/lib/accurate-webhook';
+import { AccurateInvoiceGoneError, simpanStokWebhook, upsertMasterById, upsertSalesInvoiceById, upsertSalesReturnById } from '@/lib/sync';
+import { GUDANG_STOK } from '@/lib/order-cabang';
+import {
+    appKeyPelanggan, barisPenandaFaktur, fakturDariPiutang, flattenCustomerIds, folderLogWebhook, flattenItemIds, lpbDariWebhook, payloadUntukLog, penyesuaianDariWebhook, pindahDariWebhook, poDariWebhook, returBeliDariWebhook, returDariWebhook, salesInvoiceEvents, soDariWebhook, stokSemuaGudang,
+} from '@/lib/accurate-webhook';
+import { segarkanSo } from '@/lib/stok/so';
+import { segarkanLpb, segarkanPindah, segarkanReturBeli, simpanStokGudang } from '@/lib/gudang/cermin';
+import { segarkanPo } from '@/lib/pembelian/cermin';
+import { segarkanPenyesuaian } from '@/lib/gudang/hitung';
 
 const MAX_LOG_BYTES = 20 * 1024 * 1024;
 
@@ -37,13 +46,12 @@ export async function POST(request: Request) {
         // process.cwd() (/app) TIDAK persisten — hanya /app/data yang di-mount volume (docker-compose.yml).
         // BETTER_AUTH_DB_PATH terbukti TIDAK di-set di production (env kosong), jadi cek langsung
         // keberadaan direktori volumenya daripada bergantung ke env yang mungkin tidak ada.
-        const logDir = fs.existsSync('/app/data') ? '/app/data' : process.cwd();
-        const logFilePath = path.join(logDir, 'webhook_events.log');
+        const logFilePath = path.join(folderLogWebhook(), 'webhook_events.log');
         const timestamp = new Date().toISOString();
         const logEntry = {
             receivedAt: timestamp,
             clientIp,
-            payload
+            payload: payloadUntukLog(payload)
         };
 
         // Cap per-entry agar payload jumbo tak membengkakkan disk dalam satu hit.
@@ -63,11 +71,17 @@ export async function POST(request: Request) {
         fs.appendFileSync(logFilePath, (entry.length > 100_000 ? entry.slice(0, 100_000) : entry) + "\n", 'utf8');
         console.log(`[+] Disimpan ke webhook_events.log`);
 
-        const invoiceEvents = salesInvoiceEvents(payload);
+        const invoiceEvents = [...salesInvoiceEvents(payload), ...fakturDariPiutang(payload)];
         const customerIds = flattenCustomerIds(payload);
         const itemIds = flattenItemIds(payload);
-        console.log(`>> ${invoiceEvents.length} faktur, ${customerIds.length} pelanggan, ${itemIds.length} barang terdeteksi`);
-        if (invoiceEvents.length + customerIds.length + itemIds.length === 0) {
+        const retur = returDariWebhook(payload);
+        const so = soDariWebhook(payload);
+        const semuaStok = stokSemuaGudang(payload, String(process.env.ACCURATE_INVOICE_DB_ID || "").trim());
+        const stok = semuaStok.filter((s) => s.gudang === GUDANG_STOK), stokLain = semuaStok.filter((s) => s.gudang !== GUDANG_STOK && s.itemNo);
+        // Yang gagal di sini diisi pencocokan terjadwal tiap 3 jam (lib/stok/so, lib/gudang/jadwal), jadi tidak pernah meminta kirim ulang.
+        const susulan = [...so.map((d) => ({ ...d, nama: "SO", jalan: segarkanSo })), ...lpbDariWebhook(payload).map((d) => ({ ...d, nama: "LPB", jalan: segarkanLpb })), ...pindahDariWebhook(payload).map((d) => ({ ...d, nama: "pindah gudang", jalan: segarkanPindah })), ...penyesuaianDariWebhook(payload).map((d) => ({ ...d, nama: "penyesuaian stok", jalan: segarkanPenyesuaian })), ...returBeliDariWebhook(payload).map((d) => ({ ...d, nama: "retur pembelian", jalan: segarkanReturBeli })), ...poDariWebhook(payload).map((d) => ({ ...d, nama: "PO", jalan: segarkanPo }))];
+        console.log(`>> ${invoiceEvents.length} faktur, ${customerIds.length} pelanggan, ${itemIds.length} barang, ${retur.length} retur, ${susulan.length} SO/LPB/pindah gudang/penyesuaian/retur pembelian/PO, ${semuaStok.length} stok terdeteksi`);
+        if (invoiceEvents.length + customerIds.length + itemIds.length + retur.length + susulan.length + semuaStok.length === 0) {
             // Bukan galat: Accurate juga mengirim tipe lain. Dicatat supaya tipe yang belum
             // dikenali ketahuan dari log, bukan hilang diam-diam.
             const tipe = (Array.isArray(payload) ? payload : [payload])
@@ -75,15 +89,35 @@ export async function POST(request: Request) {
             console.log(`>> tidak ada id yang dikenali; tipe pada payload: ${tipe}`);
         }
 
-        const accurate = await resolveSyncCredentials();
+        // Owner 22 Des 2026: layar kunjungan membaca sisa tagihan dari cache, jadi faktur yang gagal disegarkan harus dicoba lagi.
+        const tandaiGagal = (ids: number[]) => {
+            if (ids.length === 0) return;
+            try { fs.appendFileSync(logFilePath, barisPenandaFaktur(ids, "GAGAL"), "utf8"); }
+            catch (e) { console.error(`[WEBHOOK] Penanda gagal tidak tertulis (${ids.join(", ")}): ${e instanceof Error ? e.message : e}`); }
+        };
+        // Stok lebih dulu: tanpa panggilan Accurate, jadi tidak menunggu faktur dan tetap jalan saat sesi Accurate mati. Gagal = sync terjadwal yang mengisi.
+        if (stok.length) {
+            try { console.log(`[+] Stok ${GUDANG_STOK}: ${await simpanStokWebhook(stok)} dari ${stok.length} barang berubah`); }
+            catch (e) { console.error(`[WEBHOOK] Stok tidak tersimpan: ${e instanceof Error ? (e.cause instanceof Error ? e.cause.message : e.message) : e}`); }
+        }
+        if (stokLain.length) {
+            try { console.log(`[+] Stok gudang lain: ${await simpanStokGudang(stokLain)} dari ${stokLain.length} barang berubah`); }
+            catch (e) { console.error(`[WEBHOOK] Stok gudang lain tidak tersimpan: ${e instanceof Error ? (e.cause instanceof Error ? e.cause.message : e.message) : e}`); }
+        }
+        // Sisanya membaca Accurate. Tanpa ini, stok dan jenis yang hanya dicatat dibalas 503 selama sesi mati.
+        const wajib = invoiceEvents.length + customerIds.length + itemIds.length + retur.length;
+        if (wajib + susulan.length === 0) return NextResponse.json({ success: true, processed: [], failed: [] }, { status: 200 });
+        const accurate = await resolveSyncCredentials().catch((e: unknown) => ({ creds: undefined, error: e instanceof Error ? e.message : String(e) }));
         if (!accurate.creds) {
+            tandaiGagal(invoiceEvents.map((e) => e.id));
             console.error(`[WEBHOOK] Kredensial Accurate tidak siap: ${accurate.error}`);
+            // Yang susulan diisi lagi oleh pencocokan terjadwal, jadi tidak perlu dikirim ulang.
+            if (!wajib) return NextResponse.json({ success: true, processed: [], failed: [] }, { status: 200 });
             return NextResponse.json({ error: accurate.error }, { status: 503 });
         }
 
-        // ponytail: sekuensial tanpa antrean. Satu event = satu detail.do (~<1s), dan hanya
-        // "Faktur Penjualan" yang aktif — jadi burst-nya kecil. Pindah ke worker/outbox kalau
-        // nanti batch per webhook membesar atau modul lain ikut diaktifkan.
+        // ponytail: sekuensial tanpa antrean. Satu event faktur/pelanggan/barang/retur/SO = satu detail.do (~<1s); jenis lain tidak
+        // memanggil Accurate. Produksi 24 Des 2026: paling banyak 23 faktur per kiriman. Pindah ke worker/outbox kalau membesar.
         const processed: unknown[] = [];
         const failed: Array<{ id: number; error: string }> = [];
         for (const { id, appKey, savedAt } of invoiceEvents) {
@@ -105,6 +139,8 @@ export async function POST(request: Request) {
             }
         }
 
+        tandaiGagal(failed.map((f) => f.id));
+
         // Master menyusul di jalur yang sama: kategori harga pelanggan menentukan harga pada
         // gerbang validasi, jadi menunggu cron berikutnya berarti faktur tertahan tanpa sebab.
         for (const [kind, ids] of [["customer", customerIds], ["item", itemIds]] as const) {
@@ -121,6 +157,24 @@ export async function POST(request: Request) {
                     failed.push({ id, error: message });
                 }
             }
+        }
+
+        for (const { id, dihapus } of retur) {
+            try {
+                const summary = await upsertSalesReturnById(id, dihapus, accurate.creds);
+                console.log(`[+] Retur tersegarkan: ${summary.code} (id ${id})`);
+                processed.push(summary);
+            } catch (e) {
+                const message = e instanceof Error ? e.message : String(e);
+                console.error(`[WEBHOOK] Gagal segarkan retur ${id}: ${message}`);
+                failed.push({ id, error: message });
+            }
+        }
+
+        // Sesudah faktur: gagal di sini tidak menjadikan kiriman gagal, karena pencocokan terjadwal (lib/stok/so, lib/gudang/jadwal) mengisinya lagi.
+        for (const { id, dihapus, nama, jalan } of susulan) {
+            try { processed.push(await jalan(id, dihapus, accurate.creds)); }
+            catch (e) { console.error(`[WEBHOOK] Gagal segarkan ${nama} ${id}: ${e instanceof Error ? (e.cause instanceof Error ? e.cause.message : e.message) : e}`); }
         }
 
         console.log("----------------------------------------");

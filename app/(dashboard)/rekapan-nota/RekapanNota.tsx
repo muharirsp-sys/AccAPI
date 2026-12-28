@@ -3,7 +3,7 @@
  *   dialog Unggah file export dan Wave baru (pengganti panel atas + prompt browser).
  * Caller: app/(dashboard)/rekapan-nota/page.tsx.
  * Dependensi: GET /api/rekapan-nota/wave, GET /api/rekapan-nota/pool, POST /api/rekapan-nota/upload, POST /api/rekapan-nota/wave;
- *   components/fiori/{core,interactive}, lib/rekapan-nota/ui, lib/beranda (witaToday), lib/tampil (KOSONG, sebabHttp).
+ *   components/fiori/{core,interactive}, ./kirim (kirimJson), lib/rekapan-nota/ui, lib/beranda (witaToday), lib/tampil (KOSONG, sebabHttp).
  * Main Functions: RekapanNota.
  * Side Effects: HTTP baca/tulis di atas. Tidak ada localStorage. Hasil unggah melaporkan nota baru/sudah ada/berubah (BL-54);
  *   logic BL-55 belum ditulis (varian berlabel).
@@ -20,6 +20,7 @@ import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactiv
 import { witaToday } from "@/lib/beranda";
 import { WAVE_STATUS, ambil, tanggalPanjang, tanggalPendek, urutanBerikutnya, type WaveStatusKode } from "@/lib/rekapan-nota/ui";
 import { KOSONG, sebabHttp } from "@/lib/tampil";
+import { kirimJson } from "./kirim";
 
 type Wave = { id: number; tanggal: string; urutan: number; nama: string; tipe: string; status: WaveStatusKode; jumlah_nota: number; exception_open: number };
 type PoolRingkas = { jumlahNota: number; tanpaArea: number; disembunyikan: number; kanvasNihilOleh: string | null };
@@ -56,26 +57,23 @@ export default function RekapanNota({ permKeys }: { permKeys: string[] }) {
         const form = new FormData();
         form.append("file", berkas);
         form.append("tanggal", tanggalBerkas);
-        const res = await fetch("/api/rekapan-nota/upload", { method: "POST", body: form });
-        const payload = (await res.json().catch(() => ({}))) as UploadResult & { error?: string; tanggalTersedia?: string[] };
+        const { ok, pasti, status, payload } = await kirimJson<UploadResult & { tanggalTersedia: string[] }>("/api/rekapan-nota/upload", "POST", form);
         setDialog(null);
-        if (!res.ok) {
+        if (!ok) {
             // Galat tampil di halaman (daftar wave tetap terlihat); berkas tetap tersimpan sebagai draf.
-            setGalatUnggah({ pesan: payload.error ?? sebabHttp(res.status), tanggalTersedia: payload.tanggalTersedia });
+            setGalatUnggah({ pesan: payload.error ?? sebabHttp(status), tanggalTersedia: payload.tanggalTersedia });
+            if (!pasti) muat();
             return;
         }
-        setHasilUnggah(payload);
+        setHasilUnggah(payload as UploadResult);
         setBerkas(null);
         if (payload.tanggal && payload.tanggal !== tanggal) setTanggal(payload.tanggal); else muat();
     }
 
     async function buatWave() {
         const urutan = urutanBerikutnya(wave.data ?? [], tipeBaru);
-        const res = await fetch("/api/rekapan-nota/wave", {
-            method: "POST", headers: { "content-type": "application/json" },
-            body: JSON.stringify({ tanggal, urutan, nama: namaBaru.trim(), tipe: tipeBaru }),
-        });
-        if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Gagal membuat wave.");
+        const r = await kirimJson("/api/rekapan-nota/wave", "POST", { tanggal, urutan, nama: namaBaru.trim(), tipe: tipeBaru });
+        if (!r.ok) { if (!r.pasti) muat(); throw new Error(r.payload.error ?? "Gagal membuat wave."); }
         setDialog(null); setNamaBaru("");
         muat();
     }
@@ -99,7 +97,7 @@ export default function RekapanNota({ permKeys }: { permKeys: string[] }) {
     return (
         <div className="fi-page">
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Gudang</span></li><li><span aria-current="page">Rekapan Nota</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Gudang</span></li><li><span aria-current="page">Rekapan Nota</span></li></ol></nav>
                 <h1>Rekapan Nota · {tanggalPanjang(tanggal)}</h1>
                 <p>Susun nota hari ini ke wave picking, lalu cetak lembar rekapan dan TTF. Satu nota hanya bisa berada di satu wave.</p>
                 <div className="fi-page-bar">
@@ -119,10 +117,10 @@ export default function RekapanNota({ permKeys }: { permKeys: string[] }) {
             )}
             {hasilUnggah && (
                 <>
-                    <MessageStrip tone="pos" title={`${hasilUnggah.notaBaru ?? hasilUnggah.jumlahNota} nota baru masuk pool ${tanggalPendek(hasilUnggah.tanggal)}.`} onClose={() => setHasilUnggah(null)}>
-                        {hasilUnggah.fileSama && <>File ini pernah diunggah; diproses ulang per nota. </>}
-                        {hasilUnggah.jumlahNota} nota di file · {hasilUnggah.notaSudahAda ?? 0} sudah ada di pool, dilewati · {hasilUnggah.notaDiganti ?? 0} berubah sebelum masuk wave, diganti isi terbaru
-                        {hasilUnggah.notaLebihBaru ? <> · {hasilUnggah.notaLebihBaru} di pool berasal dari file yang lebih baru, tidak ditimpa</> : null}.
+                    <MessageStrip tone="pos" title={`${hasilUnggah.notaBaru ?? hasilUnggah.jumlahNota} nota baru masuk daftar tunggu ${tanggalPendek(hasilUnggah.tanggal)}.`} onClose={() => setHasilUnggah(null)}>
+                        {hasilUnggah.fileSama && <>File ini sudah pernah diunggah; notanya diperiksa lagi satu per satu. </>}
+                        {hasilUnggah.jumlahNota} nota di file · {hasilUnggah.notaSudahAda ?? 0} sudah ada di daftar tunggu, dilewati · {hasilUnggah.notaDiganti ?? 0} berubah sebelum masuk wave, diganti isi terbaru
+                        {hasilUnggah.notaLebihBaru ? <> · {hasilUnggah.notaLebihBaru} sudah terisi dari file yang lebih baru, tidak ditimpa</> : null}.
                         {" "}Principal: {hasilUnggah.principal.join(", ") || KOSONG}.
                     </MessageStrip>
                     {Boolean(hasilUnggah.notaSelisih?.length) && (
@@ -152,27 +150,27 @@ export default function RekapanNota({ permKeys }: { permKeys: string[] }) {
             ) : kosongTotal ? (
                 <>
                     <div className="fi-panel">
-                        <EmptyState title={`Belum ada nota ${tanggalPendek(tanggal)} di pool`}
-                            message="Unggah file export Rincian Faktur Penjualan. Satu file bisa memuat beberapa hari; hanya baris tanggal ini yang masuk pool."
+                        <EmptyState title={`Belum ada nota ${tanggalPendek(tanggal)} di daftar tunggu`}
+                            message="Unggah file export Rincian Faktur Penjualan. Satu file bisa berisi beberapa hari; hanya baris tanggal ini yang masuk daftar tunggu."
                             action={bolehKelola ? <Button variant="primary" icon={<Upload className="fi-icon" aria-hidden />} onClick={() => { setTanggalBerkas(tanggal); setDialog("unggah"); }}>Unggah file export…</Button> : undefined} />
                     </div>
-                    <VariantNote bl="BL-55">Tanggal bawaan layar ini sudah mengikuti jam Makassar; tanggal bawaan di sisi server (bila parameter tanggal kosong) masih memakai jam UTC.</VariantNote>
+                    <VariantNote bl="BL-55">Tanggal di layar ini mengikuti jam Makassar. Bila tanggalnya kosong, server masih memakai jam UTC.</VariantNote>
                 </>
             ) : (
                 <>
                     {/* Dua kolom di ponsel dengan angka sedang: empat kartu satu kolom menumpuk jauh sebelum daftar wave. */}
                     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-busy={wave.status === "memuat" || pool.status === "memuat" || undefined}>
-                        <div className="fi-kc"><span>Pool reguler</span><b style={ANGKA_KARTU}>{pool.status === "galat" ? KOSONG : pool.data?.jumlahNota ?? "…"}</b><small>{pool.status === "galat" ? "tidak bisa dimuat" : "nota belum masuk wave"}</small></div>
-                        <Link href="/rekapan-nota/kanvas" className="fi-kc"><span>Pool kanvas</span><b style={ANGKA_KARTU}>{pool.status === "galat" ? KOSONG : pool.data?.disembunyikan ?? "…"}</b><small>{pool.data?.kanvasNihilOleh ? `dinyatakan nihil oleh ${pool.data.kanvasNihilOleh}` : "dicetak setelah kanvaser pulang"}</small></Link>
+                        <div className="fi-kc"><span>Daftar tunggu reguler</span><b style={ANGKA_KARTU}>{pool.status === "galat" ? KOSONG : pool.data?.jumlahNota ?? "…"}</b><small>{pool.status === "galat" ? "tidak bisa dimuat" : "nota belum masuk wave"}</small></div>
+                        <Link href="/rekapan-nota/kanvas" className="fi-kc"><span>Daftar tunggu kanvas</span><b style={ANGKA_KARTU}>{pool.status === "galat" ? KOSONG : pool.data?.disembunyikan ?? "…"}</b><small>{pool.data?.kanvasNihilOleh ? `dinyatakan tidak ada oleh ${pool.data.kanvasNihilOleh}` : "dicetak setelah kanvaser pulang"}</small></Link>
                         {waveException
                             ? <Link href={`/rekapan-nota/wave/${waveException.id}`} className="fi-kc" data-tone="neg"><span>Masalah terbuka</span><b style={ANGKA_KARTU}>{exceptionTerbuka}</b><small>di Wave {waveException.nama}{daftar.filter((w) => w.exception_open > 0).length > 1 ? " dan lainnya" : ""}</small></Link>
                             : <div className="fi-kc"><span>Masalah terbuka</span><b style={ANGKA_KARTU}>{exceptionTerbuka}</b><small>tidak ada yang menahan konfirmasi</small></div>}
-                        <Link href="/rekapan-nota/area" className="fi-kc" data-tone={pool.data?.tanpaArea ? "warn" : undefined}><span>Outlet tanpa area</span><b style={ANGKA_KARTU}>{pool.status === "galat" ? KOSONG : pool.data?.tanpaArea ?? "…"}</b><small>nota Heinz di pool tanggal ini, belum dipetakan</small></Link>
+                        <Link href="/rekapan-nota/area" className="fi-kc" data-tone={pool.data?.tanpaArea ? "warn" : undefined}><span>Outlet tanpa area</span><b style={ANGKA_KARTU}>{pool.status === "galat" ? KOSONG : pool.data?.tanpaArea ?? "…"}</b><small>nota Heinz di daftar tunggu tanggal ini, areanya belum diisi</small></Link>
                     </div>
                     <ResponsiveTable<Wave>
                         title="Wave" count={daftar.length} columns={kolom} rows={daftar} rowKey={(w) => String(w.id)}
                         status={wave.status} error={wave.error} onRetry={muat}
-                        empty={{ title: "Belum ada wave untuk tanggal ini", message: "Pool sudah berisi nota. Buat wave, lalu pilih nota dari pool.", action: bolehKelola ? <Button variant="primary" icon={<Plus className="fi-icon" aria-hidden />} onClick={() => setDialog("waveBaru")}>Wave baru…</Button> : undefined }}
+                        empty={{ title: "Belum ada wave untuk tanggal ini", message: "Daftar tunggu sudah berisi nota. Buat wave, lalu pilih notanya.", action: bolehKelola ? <Button variant="primary" icon={<Plus className="fi-icon" aria-hidden />} onClick={() => setDialog("waveBaru")}>Wave baru…</Button> : undefined }}
                         mobileItem={(w) => (
                             <ListItem href={`/rekapan-nota/wave/${w.id}`} doc={`#${w.id}`} title={`${w.urutan}. Wave ${w.nama} · ${TIPE_LABEL[w.tipe] ?? w.tipe} · ${w.jumlah_nota} nota`}
                                 meta={w.exception_open ? <span className="fi-why">{w.exception_open} masalah terbuka</span> : undefined}
@@ -183,18 +181,18 @@ export default function RekapanNota({ permKeys }: { permKeys: string[] }) {
 
             <ConfirmDialog open={dialog === "waveBaru"} onClose={() => setDialog(null)} title={`Wave baru ${tanggalPendek(tanggal)}`} tag="Buat" confirmLabel="Buat wave"
                 confirmDisabled={namaBaru.trim() ? undefined : "Isi nama wave dulu"} onConfirm={buatWave}
-                facts={[["Urutan", setelah ? `${urutanBaru}, setelah ${setelah.nama}` : String(urutanBaru)], ["Isi", tipeBaru === "kanvas" ? "Hanya nota bertanda kanvas" : "Nota reguler dari pool; nota bertanda kanvas hanya masuk wave kanvas"]]}>
+                facts={[["Urutan", setelah ? `${urutanBaru}, setelah ${setelah.nama}` : String(urutanBaru)], ["Isi", tipeBaru === "kanvas" ? "Hanya nota bertanda kanvas" : "Nota reguler dari daftar tunggu; nota bertanda kanvas hanya masuk wave kanvas"]]}>
                 <div className="fi-segs" role="group" aria-label="Tipe wave">
                     {(["reguler", "kanvas"] as const).map((t) => <button key={t} type="button" aria-pressed={tipeBaru === t} onClick={() => setTipeBaru(t)}>{TIPE_LABEL[t]}</button>)}
                 </div>
                 <FormField label="Nama" required help="Misalnya Pagi, Siang, Sore.">{(a11y) => <input {...a11y} className="fi-input" value={namaBaru} onChange={(e) => setNamaBaru(e.target.value)} autoFocus />}</FormField>
             </ConfirmDialog>
 
-            <ConfirmDialog open={dialog === "unggah"} onClose={() => setDialog(null)} title="Unggah file export ke pool" tag="Unggah" confirmLabel="Unggah ke pool"
-                confirmDisabled={berkas ? undefined : "Pilih berkas dulu"} onConfirm={unggah}
-                facts={[["Yang masuk", "Hanya baris Penjualan Bruto bertanggal ini; retur dibuang"], ["File yang sama", "Diproses ulang per nota; pool tidak digandakan"],
+            <ConfirmDialog open={dialog === "unggah"} onClose={() => setDialog(null)} title="Unggah file export ke daftar tunggu" tag="Unggah" confirmLabel="Unggah file"
+                confirmDisabled={berkas ? undefined : "Pilih file dulu"} onConfirm={unggah}
+                facts={[["Yang masuk", "Hanya baris Penjualan Bruto bertanggal ini; retur dibuang"], ["File yang sama", "Boleh diunggah lagi; notanya tidak menjadi dobel"],
                     ["Nota yang sudah ada", "Tidak ditulis ulang; yang berubah setelah masuk wave dicatat sebagai masalah"]]}>
-                <FormField label="Tanggal data" required help="Satu file bisa memuat beberapa hari; hanya baris tanggal ini yang masuk pool.">
+                <FormField label="Tanggal data" required help="Satu file bisa berisi beberapa hari; hanya baris tanggal ini yang masuk daftar tunggu.">
                     {(a11y) => <input {...a11y} className="fi-input" type="date" value={tanggalBerkas} onChange={(e) => { if (e.target.value) setTanggalBerkas(e.target.value); }} />}
                 </FormField>
                 <FormField label="File export (.xlsx)" required>

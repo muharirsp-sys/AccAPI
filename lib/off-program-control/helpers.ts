@@ -1,3 +1,4 @@
+import { nominalKeTeks } from "../angka-lokal";
 import { offPrinciples } from "./constants";
 import type { OffBatchRow, OffItemRow, OffPaymentRow } from "./types";
 
@@ -35,26 +36,35 @@ export function sanitizePdfFileName(noPengajuan: string) {
     return `${noPengajuan.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "")}.pdf`;
 }
 
+/**
+ * Galat Postgres 23505 (nilai kembar) pada `kolom` (kosong = kolom mana pun). Drizzle membungkus galat aslinya di `cause` dan pesan luarnya
+ * memuat SELURUH nama kolom perintah, jadi jangan mencocokkan teks pesan.
+ */
+export function nilaiKembar(error: unknown, kolom = ""): boolean {
+    for (let e = error as { code?: unknown; constraint?: unknown; detail?: unknown; cause?: unknown } | undefined; e; e = e.cause as typeof e) {
+        if (e.code === "23505") return `${e.constraint ?? ""} ${e.detail ?? ""}`.includes(kolom);
+    }
+    return false;
+}
+
+/** Nominal ketikan id-ID ("Rp 1.500.000,50") atau angka -> rupiah. Tidak terbaca = 0, jadi cek galatNominal sebelum menyimpan. */
 export function parseCurrency(value: unknown) {
     if (typeof value === "number") return Number.isFinite(value) ? value : 0;
-    const raw = String(value || "").trim();
-    if (!raw) return 0;
-    const cleaned = raw.replace(/[^\d,.-]/g, "");
-    if (!cleaned) return 0;
-    const hasComma = cleaned.includes(",");
-    const hasDot = cleaned.includes(".");
-    if (hasComma && hasDot) {
-        const lastComma = cleaned.lastIndexOf(",");
-        const lastDot = cleaned.lastIndexOf(".");
-        const decimalSep = lastComma > lastDot ? "," : ".";
-        const normalized = cleaned
-            .replace(new RegExp(`\\${decimalSep === "," ? "." : ","}`, "g"), "")
-            .replace(decimalSep, ".");
-        return Number(normalized) || 0;
-    }
-    if (hasDot) return Number(cleaned.replace(/\./g, "")) || 0;
-    if (hasComma) return Number(cleaned.replace(/,/g, "")) || 0;
-    return Number(cleaned) || 0;
+    const r = nominalKeTeks(String(value ?? ""), { ketat: true });
+    return "galat" in r ? 0 : Number(r.teks);
+}
+
+/** Kalimat galat bila nominal tidak terbaca; undefined = terbaca (kosong = 0). Dipakai form dan server. */
+export function galatNominal(value: unknown): string | undefined {
+    if (typeof value === "number") return undefined;
+    const r = nominalKeTeks(String(value ?? ""), { ketat: true });
+    return "galat" in r ? r.galat : undefined;
+}
+
+/** galatNominal untuk daftar item: menyebut nomor item pertama yang salah. */
+export function galatNominalItem(items: Array<{ nominal?: unknown }>): string | undefined {
+    const i = items.findIndex((item) => galatNominal(item?.nominal));
+    return i < 0 ? undefined : `Nominal item ${i + 1} belum benar. ${galatNominal(items[i].nominal)}`;
 }
 
 export function money(value: number | null | undefined) {

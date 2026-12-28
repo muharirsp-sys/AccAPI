@@ -23,7 +23,7 @@
  *   baru semenit. Yang lewat 2 jam adalah bahan eskalasi ke OM (keputusan pengguna).
  */
 import { NextRequest, NextResponse } from "next/server";
-import { and, asc, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { invoiceOutbox, principalOrderBatch, principalOrderLine } from "@/db/schema";
 import { OUTBOX_STATES, type OutboxState } from "@/lib/accurate-invoice-write";
@@ -57,13 +57,14 @@ export async function GET(request: NextRequest) {
 
     // Bawaan: semua yang BELUM selesai. Faktur yang sudah `posted` bukan pekerjaan siapa pun.
     const stateFilter = wanted.length ? inArray(invoiceOutbox.state, wanted) : ne(invoiceOutbox.state, "posted");
-    const overdueFilter = sql`${invoiceOutbox.createdAt} < now() - make_interval(mins => ${ESCALATE_AFTER_MINUTES})`;
+    // Yang menunggu putusan Credit Control bukan antrean yang macet: lama tunggunya dihitung di Pemeriksaan Kredit.
+    const overdueFilter = sql`${invoiceOutbox.createdAt} < now() - make_interval(mins => ${ESCALATE_AFTER_MINUTES}) AND NOT (${invoiceOutbox.state} = 'queued' AND ${invoiceOutbox.tahanKredit})`;
 
     const rows = await db.select({
         orderId: invoiceOutbox.orderId, customerNo: invoiceOutbox.customerNo, orderDate: invoiceOutbox.orderDate,
         state: invoiceOutbox.state, attempts: invoiceOutbox.attempts, lastError: invoiceOutbox.lastError,
         accurateNumber: invoiceOutbox.accurateNumber, queuedBy: invoiceOutbox.queuedBy, salesmanPayload: salesmanDariPayload(invoiceOutbox.payload),
-        createdAt: invoiceOutbox.createdAt, updatedAt: invoiceOutbox.updatedAt,
+        createdAt: invoiceOutbox.createdAt, updatedAt: invoiceOutbox.updatedAt, tahanKredit: invoiceOutbox.tahanKredit,
         ageMinutes: sql<number>`floor(extract(epoch from (now() - ${invoiceOutbox.createdAt})) / 60)::int`,
     }).from(invoiceOutbox)
         .where(onlyOverdue ? and(stateFilter, ne(invoiceOutbox.state, "posted"), overdueFilter) : stateFilter)
@@ -104,6 +105,7 @@ export async function GET(request: NextRequest) {
 
     const counts = await db.select({ state: invoiceOutbox.state, total: sql<number>`count(*)::int` })
         .from(invoiceOutbox).groupBy(invoiceOutbox.state);
+    const [ditahan] = await db.select({ total: sql<number>`count(*)::int` }).from(invoiceOutbox).where(and(eq(invoiceOutbox.state, "queued"), eq(invoiceOutbox.tahanKredit, true)));
     const [overdue] = await db.select({ total: sql<number>`count(*)::int` }).from(invoiceOutbox)
         .where(and(ne(invoiceOutbox.state, "posted"), overdueFilter));
 
@@ -112,6 +114,8 @@ export async function GET(request: NextRequest) {
         ok: true,
         escalateAfterMinutes: ESCALATE_AFTER_MINUTES,
         summary: Object.fromEntries(counts.map((row) => [row.state, row.total])),
+        // Antre tetapi menunggu putusan Credit Control: tidak ikut terkirim.
+        ditahanKredit: ditahan?.total ?? 0,
         // Eskalasi = yang menggantung di ANTREAN + yang masih tertahan di BATCH.
         overdue: (overdue?.total ?? 0) + batchOverdue.length,
         overdueQueue: overdue?.total ?? 0,
@@ -127,7 +131,7 @@ export async function GET(request: NextRequest) {
                 // Jalur Heinz (Ekspor invoice Dome) tidak punya baris batch: salesnya dari payload, seperti order internal.
                 salesman: (soNo ? context.get(soNo)?.salesman : undefined) ?? row.salesmanPayload ?? "",
                 outlet: soNo ? context.get(soNo)?.outlet ?? "" : "",
-                overdue: row.state !== "posted" && row.ageMinutes >= ESCALATE_AFTER_MINUTES,
+                overdue: row.state !== "posted" && !(row.state === "queued" && row.tahanKredit) && row.ageMinutes >= ESCALATE_AFTER_MINUTES,
             };
         }),
     });

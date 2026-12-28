@@ -38,7 +38,7 @@ def main():
     on = asyncio.run(run("u|a"))
     assert not on.get("cached"), "editor aktif harus memakai kunci cache berbeda"
     assert on["rows"][0]["paket"] == "7+1", on["rows"]
-    assert any("diubah editor QA" in w and "Baris 1" in w for w in on["warnings"]), on["warnings"]
+    assert any("diubah koreksi otomatis" in w and "Baris 1" in w for w in on["warnings"]), on["warnings"]
     assert on["self_correction"]["patches"][0]["from"] == "4+1"
     again = asyncio.run(run("u|a"))
     assert again.get("cached") and len(calls) == 1, "hasil terkoreksi dibekukan; run ke-2 tanpa panggilan MiMo"
@@ -46,7 +46,7 @@ def main():
     self_correction.mimo_post = broken
     os.environ["SUMMARY_EDITOR_MODEL"] = "other"
     fail = asyncio.run(run("u|a"))
-    assert fail["rows"][0]["paket"] == "4+1" and any("Editor QA tidak berjalan" in w for w in fail["warnings"]), fail["warnings"]
+    assert fail["rows"][0]["paket"] == "4+1" and any("Koreksi otomatis tidak berjalan" in w for w in fail["warnings"]), fail["warnings"]
     # Foto surat (WhatsApp) masuk jalur yang sama: dibungkus PDF satu halaman, byte-nya tetap
     # sama untuk foto yang sama (cache OCR), dan berkas palsu berekstensi .jpg ditolak.
     gambar = fitz.open(); gambar.new_page(width=60, height=40)

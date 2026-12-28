@@ -115,12 +115,13 @@ Body `{ userId }`. POST → `{ ok: true, added, primaryGroupId, role }` (sudah a
 PUT body `{ groupId }` (harus grup user itu, selain itu 404 `BUKAN_ANGGOTA`) → `{ ok: true, primaryGroupId, role, roleChanged }`.
 DELETE (tanpa body) melepas bintang → jawaban sama (user 1 grup: grup itu tetap utama). Audit `user_group.star` / `user_group.unstar`.
 
-### 5.7 Route lama — `POST /api/admin/users/[id]/group` (`users.manage`) — DIPENSIUNKAN (tetap hidup untuk layar lama)
-Semantik "ganti semua" dihapus: kini = **tambah (bila belum) + bintang** grup itu; grup lain TIDAK dihapus. Jawaban
-`{ ok: true, role, primaryGroupId }`. S7a memakai 5.5 + 5.6.
+### 5.7 Route lama — `POST /api/admin/users/[id]/group` — DIHAPUS (25 Des 2026)
+Tidak ada layar yang memanggilnya lagi. Pakai 5.5 + 5.6.
 
 ### 5.8 Grup — `GET/POST /api/admin/groups`, `GET/PATCH/DELETE /api/admin/groups/[id]` (`users.manage`)
 Bentuk jawaban lama tetap; `GET [id]` → `members[]` menambah `isPrimary`. POST/PATCH nama bentrok → 409 `NAMA_GRUP_TERPAKAI`.
+Layar mengirim izin sebagai SELISIH: `ubahIzin: { tambah: string[], cabut: string[] }`, dihitung terhadap izin yang dilihat layar, supaya izin
+yang baru ditambahkan admin lain tidak ikut tercabut. `permissions: string[]` (daftar penuh) tetap diterima.
 PATCH nama/deskripsi + izin = SATU transaksi (validasi kunci dulu → 400 `KUNCI_TIDAK_VALID` tanpa tulis). 409 `PRESET_NAMA_TERKUNCI`,
 `ADMIN_PRESET_TERKUNCI`, penjaga. DELETE (custom saja; 409 `PRESET_TIDAK_BISA_DIHAPUS`) = satu transaksi: grup, izin, keanggotaan,
 grup utama + role tiap anggota, audit `group.delete` + `user_group.remove` per anggota (`detail.via = "group.delete"`); `GRUP_TERAKHIR`

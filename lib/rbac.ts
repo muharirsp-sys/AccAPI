@@ -6,6 +6,35 @@
  * Side Effects: Tidak ada; hanya normalisasi data permission in-memory.
  */
 import { defaultAc } from "better-auth/plugins/admin/access";
+import { DIVISI, IZIN_KASUS } from "./kasus/aturan";
+import { IZIN_KELUHAN } from "./keluhan/aturan";
+import { IZIN_PB_SEMUA } from "./pusat-barang/aturan";
+import { IZIN_PEL_SEMUA } from "./pelanggan/aturan";
+import { IZIN_JALAN, IZIN_PENGIRIMAN } from "./pengiriman/aturan";
+import { IZIN_RETUR } from "./retur/aturan";
+import { IZIN_STOK_HALAMAN } from "./stok/aturan";
+import { IZIN_KREDIT_HALAMAN } from "./kredit/aturan";
+import { IZIN_PT_SEMUA } from "./program-toko/aturan";
+import { IZIN_MJ_SEMUA } from "./keberatan/aturan";
+import { IZIN_NKA_SEMUA } from "./nka/aturan";
+import { IZIN_GUDANG_SEMUA } from "./gudang/aturan";
+import { IZIN_BELI_SEMUA } from "./pembelian/aturan";
+import { IZIN_KAS_SEMUA } from "./kas/aturan";
+import { IZIN_DANA_SEMUA } from "./dana/aturan";
+import { IZIN_PROFIL_SEMUA } from "./profil-principal/aturan";
+import { IZIN_MANAJEMEN_SEMUA } from "./manajemen/aturan";
+import { IZIN_BUKU_SEMUA } from "./buku/aturan";
+import { IZIN_PERIKSA_SEMUA } from "./periksa/aturan";
+import { IZIN_HR_SEMUA } from "./hr/aturan";
+import { IZIN_GAJI_SEMUA } from "./gaji/aturan";
+import { IZIN_KINERJA_SEMUA } from "./kinerja/aturan";
+import { IZIN_DOKUMEN_SEMUA } from "./dokumen/aturan";
+import { IZIN_PEMASOK_SEMUA } from "./pemasok/aturan";
+import { IZIN_OTOMATIS_SEMUA } from "./otomatis/aturan";
+import { IZIN_UMUM_SEMUA } from "./umum/aturan";
+import { IZIN_REKRUT_SEMUA } from "./rekrutmen/aturan";
+import { IZIN_LATIH_SEMUA } from "./pelatihan/aturan";
+import { IZIN_LIHAT_PROMO } from "./promo-persetujuan";
 import type { PermissionModule } from "./rbac/registry";
 import { IZIN_HALAMAN as IZIN_LAPORAN_SALES } from "./laporan-sales/kontrak";
 
@@ -127,23 +156,71 @@ export const permissionActions = [
     "create_batch", "edit_returned_batch", "submit_batch", "sm_approve", "sm_return", "claim_review", "claim_final",
     "om_approve", "om_cancel", "finance_payment", "submit_refund", "audit_read", "audit_export", "audit_correct",
     "period_close", "period_unlock", "discount_view", "discount_manage", "potong_tagihan", "pantau_sales",
+    // Pusat Pemulihan (owner 23 Des 2026) — label saja (registry pemulihan; bukan AppModule, preset role lama tidak berubah).
+    "isi", "periksa", "kelola",
+    // Persetujuan promo (owner Q795) — label saja (registry persetujuan_promo; bukan AppModule).
+    "sm", "accounting",
+    // Penutupan harian bertingkat (P0.4 4B): label saja, kapabilitas registry kasir; preset role lama tidak berubah.
+    "tutup_accounting",
+    // Pemeriksaan Tax klaim (owner 6 Nov 2026): label saja, kapabilitas registry claim_workflow; preset role lama (termasuk admin) tidak mendapatkannya.
+    "tax_review",
+    // Kasus antarbagian (P1.5): label saja (registry kasus; bukan AppModule).
+    "jks", "master", "order", "promo", "incaso", "finance", "atur",
+    // Kamus KPI (P0.6): label saja (registry kpi; bukan AppModule).
+    "lihat", "sahkan_finance", "sahkan_sales",
+    // Pusat Barang (P1.2): label saja (registry pusat_barang; bukan AppModule).
+    "usul", "sahkan", "relasi", "gudang", "ganti_nama",
+    // SuPer AI (P1.3): label saja (registry super_ai; bukan AppModule). `kelola` dipakai bersama Pusat Pemulihan.
+    "panduan",
+    // Pelanggan 360 (P1.6): label saja (registry pelanggan; bukan AppModule).
+    "semua_divisi", "sahkan_toko",
+    // Materi Jualan (Q61): label saja (registry materi_jualan; bukan AppModule). `sahkan` dipakai bersama Pusat Barang.
+    "tulis",
+    // Pengiriman (Q174-Q190): label saja (registry pengiriman; bukan AppModule). `lihat`, `atur`, `gudang` dipakai bersama modul lain.
+    "driver",
+    // Pemeriksaan kredit: Admin Collection dan Credit Control (lib/kredit/aturan).
+    "periksa_bukti", "putus",
+    // Toko NKA (Q1154): petugas yang mengecek outlet dari ponsel (lib/nka/aturan).
+    "cek",
+    // Gudang (Q148-Q173): label saja (registry gudang; bukan AppModule). `lihat`, `catat`, dan `atur` dipakai bersama modul lain.
+    "setuju",
+    // Pembelian (Q442-Q467): label saja (registry pembelian dan kasus; bukan AppModule). `lihat`, `catat`, dan `atur` dipakai bersama modul lain.
+    "harga", "pembelian",
+    // Profil Principal (Q250, Q255): label saja (registry profil_principal; bukan AppModule). `lihat`, `catat`, dan `atur` dipakai bersama modul lain.
+    "angka",
+    // Pemeriksaan (Q587-Q633): label saja (registry periksa; bukan AppModule). `lihat`, `catat`, dan `atur` dipakai bersama modul lain.
+    "tanggapi", "rahasia",
+    // Rapat (Q764-Q773): label saja (registry rapat; bukan AppModule).
+    "buat", "semua",
+    // Karyawan (Q343-Q371): label saja (registry karyawan; bukan AppModule). `lihat`, `kelola`, dan `atur` dipakai bersama modul lain.
+    "pribadi", "hadir", "aduan",
+    // Gaji (Q372-Q384): label saja (registry gaji; bukan AppModule). `lihat`, `kelola`, `periksa`, dan `sahkan` dipakai bersama modul lain.
+    "unduh", "bayar",
+    // Rekrutmen (Q407): label saja (registry rekrutmen; bukan AppModule). `kelola` dan `sahkan` dipakai bersama modul lain, juga oleh Penilaian dan Pelatihan.
+    "ajukan",
+    // Urusan Umum (Q473): label saja (registry umum; bukan AppModule). `kelola`, `setuju`, `bayar`, dan `atur` dipakai bersama modul lain.
+    "setuju_atas",
+    // Usulan Perbaikan (Q854-Q863): label saja (registry perbaikan; bukan AppModule). `semua` dipakai bersama Rapat.
+    "nilai",
 ] as const;
 export type PermissionAction = (typeof permissionActions)[number];
 
 export const actionLabels: Record<PermissionAction, string> = {
     send: "Kirim Email",
+    cek: "Cek Outlet",
+    angka: "Lihat Untung, Utang, dan Harga Beli",
     print: "Cetak",
     approve_takeout: "Setujui Take-out",
-    catat: "Catat Setoran & Jelaskan Selisih",
+    catat: "Catat Setoran & Jelaskan Selisih (Gudang: petugas barang datang, rak, dan hitung stok, tanpa melihat jumlah stok)",
     tutup: "Tutup Hari",
     buka: "Buka Kembali Hari",
     view_dashboard: "Lihat Dashboard",
-    view_all: "Lihat Semua Cakupan",
+    view_all: "Lihat Semua Tim",
     upload_target: "Unggah Target",
     upload_progress: "Unggah Closing",
     input_support: "Isi Support",
     manage_payment: "Kelola Pembayaran",
-    manage_hierarchy: "Kelola Hierarki",
+    manage_hierarchy: "Kelola Struktur Tim",
     view: "Lihat",
     create: "Buat",
     edit: "Ubah",
@@ -161,9 +238,9 @@ export const actionLabels: Record<PermissionAction, string> = {
     transfer: "Transfer",
     upload_proof: "Unggah Bukti",
     post_accurate: "Posting ke Accurate",
-    retry_post: "Ulangi Posting (kunci lama, tanpa efek)", // tinjauan K2 R-3: lib/rbac/registry.ts, tidak ditegakkan
+    retry_post: "Ulangi Posting (sudah tidak dipakai)", // tinjauan K2 R-3: lib/rbac/registry.ts, tidak ditegakkan
     resolve_unknown: "Selesaikan Posting Tidak Pasti",
-    override_duplicate: "Lewati Blok Duplikat",
+    override_duplicate: "Izinkan Kirim Ulang yang Terdeteksi Ganda",
     repost_payment: "Posting Ulang Pembayaran yang Dihapus/Void di Accurate", // D-15
     run: "Jalankan",
     email: "Email",
@@ -173,10 +250,10 @@ export const actionLabels: Record<PermissionAction, string> = {
     robot_dome: "Jalankan Robot Dome (menulis di Dome)",
     noo_setujui: "Setujui/Tolak NOO",
     noo_ktp: "Lihat KTP NOO",
-    noo_tautkan: "Tautkan NOO ke Pelanggan",
+    noo_tautkan: "Hubungkan NOO ke Pelanggan",
     lokasi_bebas: "Check-in/out di Luar Lokasi Toko",
     create_batch: "Buat Batch",
-    edit_returned_batch: "Edit Batch Dikembalikan",
+    edit_returned_batch: "Ubah Batch yang Dikembalikan",
     submit_batch: "Ajukan Batch",
     sm_approve: "Setujui (SM)",
     sm_return: "Kembalikan (SM)",
@@ -186,8 +263,8 @@ export const actionLabels: Record<PermissionAction, string> = {
     om_cancel: "Batalkan (OM)",
     finance_payment: "Bayar (Keuangan)",
     submit_refund: "Ajukan Pengembalian Selisih",
-    audit_read: "Baca Audit",
-    audit_export: "Ekspor Audit",
+    audit_read: "Lihat Audit",
+    audit_export: "Unduh Riwayat",
     audit_correct: "Koreksi Audit",
     period_close: "Tutup Periode",
     period_unlock: "Buka Kunci Periode",
@@ -195,12 +272,82 @@ export const actionLabels: Record<PermissionAction, string> = {
     discount_manage: "Kelola Diskon",
     potong_tagihan: "Catat Potong Tagihan (Incaso)",
     pantau_sales: "Pantau Pengajuan (Salesman)",
+    isi: "Cetak Bernomor dan Catat Formulir",
+    periksa: "Periksa (Pusat Pemulihan: formulir; Program Toko: bukti dari toko; Gaji: hitungan gaji dan memasukkan insentif)",
+    kelola: "Kelola (Karyawan: petugas HRD; Gaji: penyusun gaji; Penilaian, Rekrutmen, dan Pelatihan: petugasnya; Pusat Pemulihan: gangguan; SuPer AI: kuota dan nyala/mati; Program Toko: buat program dan pesertanya; Toko NKA: jaringan, gudang, outlet, dan urusan kantor pusat; Urusan Umum, Pemasok, dan Dokumen: petugasnya)",
+    sm: "Setujui sebagai Sales Manager",
+    accounting: "Setujui sebagai Accounting dan Berlakukan",
+    tutup_accounting: "Selesaikan Bagian Accounting di Penutupan Hari",
+    tax_review: "Setujui atau Kembalikan Pajak Klaim (hanya tim Tax)",
+    ...DIVISI,
+    atur: "Kepala Bagian: bagi tugas, petugas, dan pemeriksaan (Gudang: rak, barang bermasalah, dan jadwal hitung; Pembelian: aturan beli, stok pengaman, dan target; Urusan Umum: batas nilai persetujuan dan daftar pemeriksaan kendaraan; Pekerjaan Otomatis: penanggung jawab dan jeda)",
+    lihat: "Lihat (Gaji: nominal semua orang; Penilaian: nilai semua orang; Kamus KPI: angka seluruh perusahaan; Pelanggan 360 dan Toko NKA: divisi sesuai tugas; Gudang: jumlah stok dan tanggal kedaluwarsa; Pembelian: saran beli dan pesanan; Pemasok dan Dokumen: daftar dan isinya)",
+    sahkan_finance: "Setujui Definisi Nilai Uang dan Terbitkan Laporan",
+    sahkan_sales: "Setujui Definisi Distribusi dan Aktivitas",
+    usul: "Usulkan Barang, Kemasan, dan Ganti Nama",
+    sahkan: "Setujui (Gaji: cara hitung, nilai, dan gaji bulanan; Penilaian: ukuran tiap jabatan; Rekrutmen: permintaan karyawan, uraian jabatan, dan kandidat; Pelatihan: materi; Pusat Barang: identitas barang dan mapping; Materi Jualan: jawaban resmi untuk Sales; Toko NKA: hubungan kode Accurate; Pemasok: pemasok baru, rekening, penggabungan, dan keadaannya; Dokumen: dokumen berlaku)",
+    tulis: "Tulis Materi Jualan dari Bahan Principal",
+    relasi: "Setujui Katalog dan Hubungan Produk (BD)",
+    gudang: "Catat Cek Fisik Kemasan Lama",
+    ganti_nama: "Jalankan Ganti Nama di Accurate",
+    panduan: "Tulis dan Setujui SOP, Periksa Laporan Jawaban",
+    semua_divisi: "Lihat Pelanggan Semua Divisi dan Hasil Peluang (BD)",
+    sahkan_toko: "Setujui Beberapa Kode sebagai Satu Toko",
+    driver: "Driver: Bukti dari Toko",
+    periksa_bukti: "Periksa Bukti Bayar (Admin Collection)",
+    putus: "Credit Control: Putuskan Pengajuan dan Beri Pengecualian",
+    setuju: "Setujui Pengajuan Orang Lain (Gudang: selisih hitung stok; Dana Marketing, Manajemen, dan Tutup Buku: usulan dan pengesahan; Urusan Umum: pembelian sampai batas nilai)",
+    tanggapi: "Jawab Temuan yang Ditugaskan kepadanya",
+    rahasia: "Lihat Temuan Sensitif dan Dokumen Rahasia (hanya yang ditunjuk)",
+    harga: "Lihat Harga Beli, Nilai Pesanan, dan Margin",
+    pribadi: "Lihat dan Ubah Data Pribadi serta Dokumen Karyawan",
+    hadir: "Petugas Kehadiran: Laporan Mesin, Pembetulan, dan Jam Kerja",
+    aduan: "Terima Pengaduan Karyawan (hanya yang ditunjuk)",
+    buat: "Buat Jadwal Rapat",
+    semua: "Lihat Semua (Rapat: termasuk rapat direksi, hanya yang ditunjuk; Usulan Perbaikan: semua usulan dan laporannya)",
+    nilai: "Menilai Usulan Perbaikan dan Hasilnya",
+    unduh: "Unduh Excel Gaji",
+    bayar: "Catat Pembayaran (Gaji: gaji karyawan; Urusan Umum: penggantian uang karyawan)",
+    ajukan: "Ajukan Permintaan Karyawan (Kepala Bagian)",
+    setuju_atas: "Setujui Pembelian di Atas Batas Nilai dan Pelepasan Aset",
 };
 
-/** SATU sumber label modul untuk layar grup/izin (S7a): 20 modul registry, termasuk `form_kontrol` yang bukan AppModule. */
+/** SATU sumber label modul untuk layar grup/izin (S7a): semua modul registry, termasuk `form_kontrol` dan `pemulihan` yang bukan AppModule. */
 export const permissionModuleLabels: Record<PermissionModule, string> = {
     ...moduleLabels,
     form_kontrol: "Form Kontrol",
+    pemulihan: "Pusat Pemulihan",
+    persetujuan_promo: "Persetujuan Promo",
+    kasus: "Kasus Antar Bagian",
+    kpi: "Kamus KPI",
+    pusat_barang: "Pusat Barang",
+    super_ai: "SuPer AI",
+    pelanggan: "Pelanggan 360",
+    pengiriman: "Pengiriman",
+    stok: "Stok",
+    kredit: "Pemeriksaan Kredit",
+    program_toko: "Program Toko",
+    materi_jualan: "Materi Jualan",
+    nka: "Toko NKA",
+    gudang: "Isi Gudang",
+    pembelian: "Pembelian",
+    kas: "Kas dan Bank",
+    dana: "Dana Marketing",
+    profil_principal: "Profil Principal",
+    manajemen: "Manajemen",
+    buku: "Tutup Buku",
+    periksa: "Pemeriksaan",
+    karyawan: "Karyawan",
+    gaji: "Gaji",
+    kinerja: "Penilaian Kinerja",
+    rekrutmen: "Rekrutmen",
+    pelatihan: "Pelatihan",
+    umum: "Urusan Umum",
+    pemasok: "Pemasok",
+    dokumen: "Dokumen",
+    rapat: "Rapat",
+    otomatis: "Pekerjaan Otomatis",
+    perbaikan: "Usulan Perbaikan",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -227,8 +374,8 @@ export const auditActionLabels: Record<string, string> = {
     "group.delete": "Grup dihapus",
     "group_permission.sync": "Izin grup diubah",
     // O1 (owner 12 Okt 2026): tautan akun salesman <-> karyawan salesman Accurate (app/api/admin/users/[id]/salesman).
-    "salesman.link": "Salesman Accurate ditautkan",
-    "salesman.unlink": "Tautan salesman Accurate dilepas",
+    "salesman.link": "Dihubungkan ke karyawan Accurate",
+    "salesman.unlink": "Dilepas dari karyawan Accurate",
 };
 
 export const moduleActions: Record<AppModule, readonly PermissionAction[]> = {
@@ -391,6 +538,13 @@ export const SESI_ACCURATE_KEYS = ["api_wrapper.view", "order.edit", "pelunasan.
  * kelak perlu dipisah, tambah kunci baru di registry + preset grup.
  */
 export const IZIN_TAGIHAN_KUNJUNGAN = ["pelunasan.kirim", "kasir.view", "form_kontrol.manage"] as const;
+/**
+ * Kasus selisih Kasir (P0.4 tahap 3C, owner 22 Des 2026): Kasir/OM/Admin (kasir.view), Admin Incaso (pelunasan.kirim), Finance (finance.view).
+ * Menindak = penanggung jawab kasus itu saja (lib/kasir/kasus-db bolehTindak). Juga membuka bukti transfer kasus.
+ */
+export const IZIN_KASUS_KASIR = ["kasir.view", "pelunasan.kirim", "finance.view"] as const;
+/** Penutupan harian bertingkat (P0.4 4B): Kasir/OM/Admin, Admin Incaso, Finance, dan Accounting. Tindakan per bagian: lib/kasir/tutup-hari aksiBagian. */
+export const IZIN_TUTUP_HARI = [...IZIN_KASUS_KASIR, "kasir.tutup_accounting"] as const;
 /** Mengubah Form Tagihan (owner 11 Des 2026: buang/tambah nota, nota kembali): Admin Incaso + Manager/Admin Sales; Kasir hanya melihat. */
 export const IZIN_UBAH_FORM_TAGIHAN = ["pelunasan.kirim", "form_kontrol.manage"] as const;
 
@@ -407,10 +561,30 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     { prefix: "/pelunasan", module: "pelunasan", action: "kirim" },
     // Kasir ↔ Incaso (K1a BL-59; halaman = K2). Tanpa entri ini /kasir jatuh ke "/" = dashboard.view.
     { prefix: "/kasir", module: "kasir", action: "view" },
+    // Kasus antarbagian (P1.5): tiap divisi melihat kasusnya. Pengelola akun juga bisa membuka halamannya, tetapi isinya tetap menurut izin kasus (API).
+    { prefix: "/kasus", module: "users", action: "manage", anyOf: IZIN_KASUS },
+    // Keluhan pelanggan (Q1080): dicatat Sales atau kantor. Isinya disaring per akun (API).
+    { prefix: "/keluhan", module: "users", action: "manage", anyOf: IZIN_KELUHAN },
+    { prefix: "/kasus-kasir", module: "kasir", action: "view", anyOf: IZIN_KASUS_KASIR },
+    // Daftar giro (P0.4 4A): pembaca sama dengan kasus; menandai = lib/kasir/giro bolehAksi.
+    { prefix: "/giro", module: "kasir", action: "view", anyOf: IZIN_KASUS_KASIR },
+    { prefix: "/tutup-hari", module: "kasir", action: "view", anyOf: IZIN_TUTUP_HARI },
     // Tagihan kunjungan (owner 16 Nov 2026): kunjungan tidak tertagih / tidak order untuk Incaso.
     { prefix: "/tagihan-kunjungan", module: "kasir", action: "view", anyOf: IZIN_TAGIHAN_KUNJUNGAN },
     { prefix: "/principal-mapping", module: "principles", action: "view" },
     { prefix: "/master-barang", module: "master_barang", action: "view" },
+    // Pusat Barang (P1.2). Pengelola akun bisa membuka halamannya; isi dan tindakannya tetap menurut izin pusat_barang (API).
+    { prefix: "/pusat-barang", module: "users", action: "manage", anyOf: IZIN_PB_SEMUA },
+    // Pelanggan 360 (P1.6). Pengelola akun bisa membuka halamannya; isinya tetap menurut izin pelanggan dan divisi tugasnya (API).
+    { prefix: "/pelanggan", module: "users", action: "manage", anyOf: IZIN_PEL_SEMUA },
+    // Pengiriman (Q174-Q190) dan pusat retur (Q1077-Q1079). /pengiriman/jalan HARUS sebelum /pengiriman (entri pertama menang).
+    { prefix: "/pengiriman/jalan", module: "users", action: "manage", anyOf: IZIN_JALAN },
+    { prefix: "/pengiriman", module: "users", action: "manage", anyOf: IZIN_PENGIRIMAN },
+    { prefix: "/retur", module: "users", action: "manage", anyOf: IZIN_RETUR },
+    // Stok yang bisa dipesan (Q1065): isinya menurut divisi dan izin akun (API).
+    { prefix: "/stok", module: "users", action: "manage", anyOf: IZIN_STOK_HALAMAN },
+    // Pemeriksaan kredit (Q1062, Q1063): piutang semua principal hanya Credit Control; yang lain melihat pengajuannya sendiri atau langkahnya (API).
+    { prefix: "/kredit", module: "users", action: "manage", anyOf: IZIN_KREDIT_HALAMAN },
     { prefix: "/principles", module: "principles", action: "view" },
     // Data Principal (S7b). Tanpa entri ini /data-principal jatuh ke "/" = dashboard.view.
     { prefix: "/data-principal", module: "principles", action: "view" },
@@ -421,6 +595,42 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     { prefix: "/antrean-faktur", module: "order", action: "view" },
     { prefix: "/orders", module: "order", action: "view" },
     { prefix: "/aturan-promo", module: "summary", action: "view" },
+    // Kewajiban program per toko (Q1092): isinya menurut divisi dan izin akun (API).
+    { prefix: "/program-toko", module: "users", action: "manage", anyOf: IZIN_PT_SEMUA },
+    // Materi jualan (Q61): penulis dan pengesah; Sales membacanya dari layar kunjungan.
+    { prefix: "/materi-jualan", module: "users", action: "manage", anyOf: IZIN_MJ_SEMUA },
+    // Toko NKA (Q1154): isinya menurut divisi dan izin akun (API).
+    { prefix: "/nka", module: "users", action: "manage", anyOf: IZIN_NKA_SEMUA },
+    // Isi gudang (Q148-Q173): isinya menurut izin akun (API).
+    { prefix: "/gudang", module: "users", action: "manage", anyOf: IZIN_GUDANG_SEMUA },
+    // Pembelian (Q442-Q467): isinya menurut izin akun (API); harga hanya untuk pemegang pembelian.harga.
+    { prefix: "/pembelian", module: "users", action: "manage", anyOf: IZIN_BELI_SEMUA },
+    // Kas dan Bank (Q109, Q304): isinya menurut izin akun (API).
+    { prefix: "/kas-bank", module: "users", action: "manage", anyOf: IZIN_KAS_SEMUA },
+    // Dana Marketing (Q241-Q247) dan Profil Principal (Q248-Q258): isinya menurut izin akun (API).
+    { prefix: "/dana-marketing", module: "users", action: "manage", anyOf: IZIN_DANA_SEMUA },
+    { prefix: "/profil-principal", module: "users", action: "manage", anyOf: IZIN_PROFIL_SEMUA },
+    // Manajemen (Q267-Q342): laba hanya untuk izin lihat, setuju, dan atur; petugas anggaran hanya membuka Anggaran (API).
+    { prefix: "/manajemen", module: "users", action: "manage", anyOf: IZIN_MANAJEMEN_SEMUA },
+    // Tutup Buku (Q552-Q586) dan Pemeriksaan (Q587-Q633): isinya menurut izin akun (API); penanggung jawab temuan hanya melihat temuannya sendiri.
+    { prefix: "/tutup-buku", module: "users", action: "manage", anyOf: IZIN_BUKU_SEMUA },
+    { prefix: "/pemeriksaan", module: "users", action: "manage", anyOf: IZIN_PERIKSA_SEMUA },
+    // Karyawan (Q343-Q371): isinya menurut izin akun (API); data pribadi hanya untuk pemegang karyawan.pribadi.
+    { prefix: "/karyawan", module: "users", action: "manage", anyOf: IZIN_HR_SEMUA },
+    // Gaji (Q372-Q384): isinya menurut izin akun (API); slip milik sendiri dibuka di Halaman Saya.
+    { prefix: "/gaji", module: "users", action: "manage", anyOf: IZIN_GAJI_SEMUA },
+    // Penilaian (Q385-Q394), Rekrutmen (Q406-Q414), Pelatihan (Q415-Q436): isinya menurut izin akun (API); penilaian tim, tanggapan, dan belajar ada di Halaman Saya.
+    { prefix: "/penilaian", module: "users", action: "manage", anyOf: IZIN_KINERJA_SEMUA },
+    { prefix: "/rekrutmen", module: "users", action: "manage", anyOf: IZIN_REKRUT_SEMUA },
+    { prefix: "/pelatihan", module: "users", action: "manage", anyOf: IZIN_LATIH_SEMUA },
+    // Urusan Umum (Q468-Q534): tindakannya menurut izin akun (API); permintaan dan laporan rusak dari karyawan ada di Halaman Saya.
+    { prefix: "/umum", module: "users", action: "manage", anyOf: IZIN_UMUM_SEMUA },
+    // Pemasok (Q478-Q491) dan Dokumen (Q521, Q541, Q542, Q734-Q742): tindakannya menurut izin akun (API); dokumen yang ia urus ada di Halaman Saya.
+    { prefix: "/pemasok", module: "users", action: "manage", anyOf: IZIN_PEMASOK_SEMUA },
+    { prefix: "/dokumen", module: "users", action: "manage", anyOf: IZIN_DOKUMEN_SEMUA },
+    // Pekerjaan Otomatis (Q834-Q843): keadaan tiap pekerjaan terjadwal; tindakannya dijaga API.
+    { prefix: "/otomatis", module: "users", action: "manage", anyOf: IZIN_OTOMATIS_SEMUA },
+    { prefix: "/persetujuan-promo", module: "summary", action: "view", anyOf: IZIN_LIHAT_PROMO },
     { prefix: "/rekap-promo", module: "summary", action: "view" },
     { prefix: "/normalisasi-diskon", module: "summary", action: "view" },
     { prefix: "/summary", module: "summary", action: "view" },
@@ -517,6 +727,9 @@ export function canAccess(module: AppModule, action: PermissionAction, roleValue
     return Boolean(permissions[module]?.includes(action));
 }
 
+/** Terbuka untuk setiap akun yang masuk: cara kerja manual (Q1142), arti resmi indikator (Q287), SuPer AI (Q31), Halaman Saya (Q432), Pusat Persetujuan (Q794; pengaju menjawab pertanyaan di sana), Rapat (Q764), dan Usulan Perbaikan (Q854). Tindakan dan datanya tetap dijaga API. */
+export const HALAMAN_SEMUA_AKUN = ["/pemulihan", "/kamus-kpi", "/super-ai", "/saya", "/persetujuan", "/rapat", "/perbaikan"] as const;
+
 export function getPagePermission(pathname: string) {
     const path = pathname || "/";
     return pagePermissions.find((item) => path === item.prefix || path.startsWith(`${item.prefix}/`)) || pagePermissions[pagePermissions.length - 1];
@@ -528,6 +741,7 @@ export function getPagePermission(pathname: string) {
  * agar keputusan akses halaman konsisten dengan guard API.
  */
 export function canAccessPathWithKeys(pathname: string, keys: ReadonlySet<string> | readonly string[]): boolean {
+    if (HALAMAN_SEMUA_AKUN.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return true;
     const permission = getPagePermission(pathname);
     const set = keys instanceof Set ? keys : new Set(keys);
     return set.has(`${permission.module}.${permission.action}`) || Boolean(permission.anyOf?.some((key) => set.has(key)));

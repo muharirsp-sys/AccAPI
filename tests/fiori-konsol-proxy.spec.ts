@@ -44,7 +44,7 @@ const hasil = (page: Page) => page.getByRole("region", { name: "Hasil" });
 async function isi(page: Page, route: string, payload: unknown) {
     await page.goto("/api-wrapper", NAV);
     await expect(page.getByRole("button", { name: KIRIM })).toBeEnabled(NAV);
-    await page.getByLabel("Endpoint API").selectOption(route);
+    await page.getByLabel("Jenis data (endpoint API)").selectOption(route);
     await page.getByLabel("Payload JSON").fill(JSON.stringify(payload));
 }
 
@@ -74,7 +74,7 @@ test("bulk-save tanpa api_wrapper.execute: 403 berkode sent:false -> berhenti di
     await eksekusi(page, "salesReturnBulkSave", baris);
     const log = hasil(page).getByRole("alert");
     await expect(log).toContainText(IZIN, NAV);
-    await expect(page.getByText(/TIDAK DIKETAHUI|TIDAK PASTI/)).toHaveCount(0);
+    await expect(page.getByText(/tidak diketahui|tidak pasti/i)).toHaveCount(0);
     expect(proxy).toEqual([{ endpointPath: "/api/sales-return/bulk-save.do", method: "POST" }]);
 });
 
@@ -98,7 +98,7 @@ test("tinjauan A: tahap 1 = 504 (TIDAK PASTI), tahap 2 = 400 sent:false -> ringk
         if (p.method === "GET") return { status: 200, body: { s: true, d: [] } }; // riwayat Accurate: tidak ditemukan
         tulis += 1;
         return tulis === 1
-            ? { status: 504, body: { error: "Accurate tidak merespons dalam 30 detik (timeout). Status tulis TIDAK PASTI: periksa di Accurate sebelum mengirim ulang." } }
+            ? { status: 504, body: { error: "Accurate tidak merespons dalam 30 detik (timeout). Hasil kirimnya tidak pasti: periksa di Accurate sebelum mengirim ulang." } }
             : { status: 400, body: { error: SESI, code: "ACCURATE_SESSION_INCOMPLETE", sent: false } };
     });
     const baris = Array.from({ length: 150 }, (_, i) => ({ customerNo: `C-${i}`, transDate: "01/10/2026", detailItem: [{ itemNo: "I1", quantity: 1 }] }));
@@ -107,18 +107,18 @@ test("tinjauan A: tahap 1 = 504 (TIDAK PASTI), tahap 2 = 400 sent:false -> ringk
     await eksekusi(page, "salesReturnBulkSave", baris);
     const log = hasil(page).getByRole("alert");
     await expect(log).toContainText(SESI, NAV);
-    await expect(log).toContainText("100 baris TIDAK DIKETAHUI");
+    await expect(log).toContainText("100 baris tidak diketahui hasilnya");
     await expect(log).toContainText("2 tahap gagal");
-    await expect(log).toContainText("tekan Unduh log galat");
+    await expect(log).toContainText("tekan Unduh daftar yang gagal");
     // No 7: tidak ada unduhan otomatis (dulu setTimeout 2 dtk); log galat hanya lewat tombol.
     await page.waitForTimeout(3_000);
     expect(unduhan).toEqual([]);
     const unduh = page.waitForEvent("download");
-    await hasil(page).getByRole("button", { name: "Unduh log galat" }).click();
+    await hasil(page).getByRole("button", { name: "Unduh daftar yang gagal" }).click();
     const berkas = await (await unduh).path();
-    const isi = XLSX.utils.sheet_to_json<Record<string, unknown>>(XLSX.readFile(berkas).Sheets["Error Log"]);
+    const isi = XLSX.utils.sheet_to_json<Record<string, unknown>>(XLSX.readFile(berkas).Sheets["Yang gagal"]);
     const hitung = (awal: string) => isi.filter((r) => String(r.Status).startsWith(awal)).length;
-    expect([isi.length, hitung("TIDAK DIKETAHUI"), hitung("Gagal: tidak terkirim")]).toEqual([150, 100, 50]);
+    expect([isi.length, hitung("Tidak diketahui"), hitung("Gagal: tidak terkirim")]).toEqual([150, 100, 50]);
     expect(isi.filter((r) => String(r.Status).includes("—"))).toEqual([]);
     expect(proxy.filter((p) => p.method === "POST").map((p) => p.endpointPath)).toEqual(["/api/sales-return/bulk-save.do", "/api/sales-return/bulk-save.do"]);
 });
@@ -143,6 +143,18 @@ test("Kirim: dialog menyebut endpoint, jumlah baris, database aktif, tidak bisa 
     expect(proxy).toEqual([{ endpointPath: "/api/sales-return/bulk-save.do", method: "POST" }]);
 });
 
+test("satu dari dua baris ditolak Accurate: strip merah menyebut 1 dari 2 baris, log galat memuat baris ke-2, tanpa kirim ulang", async ({ page }) => {
+    const proxy = await mockKonsol(page, () => ({ status: 200, body: { s: true, d: [{ s: true, d: "Berhasil", r: { id: 1, number: "PR/1" } }, { s: false, d: ["Kuantitas melebihi stok"] }] } }));
+    await eksekusi(page, "purchaseReturnBulkSave", [1, 2].map((i) => ({ vendorNo: `PEMASOK-${i}`, transDate: "01/10/2026", detailItem: [{ itemNo: "BARANG-A", quantity: 1 }] })));
+    await expect(hasil(page).getByRole("alert")).toContainText("Data yang berhasil: 1 dari 2 baris", NAV);
+    await expect(page.getByText("Accurate menerima kiriman.")).toHaveCount(0);
+    const unduh = page.waitForEvent("download");
+    await hasil(page).getByRole("button", { name: "Unduh daftar yang gagal" }).click();
+    const isi = XLSX.utils.sheet_to_json<Record<string, unknown>>(XLSX.readFile(await (await unduh).path()).Sheets["Yang gagal"]);
+    expect(isi.map((r) => [r["Baris Ke"], r.Status, r["Pesan Accurate"]])).toEqual([[2, "Gagal: ditolak Accurate", "Kuantitas melebihi stok"]]);
+    expect(proxy).toHaveLength(1);
+});
+
 test("usulan G: tab Unggah Excel tanpa berkas = Kirim nonaktif dengan alasan terlihat, nol POST (tulis dan baca)", async ({ page }) => {
     const proxy = await mockKonsol(page, () => ({ status: 200, body: { s: true, d: [] } }));
     for (const route of ["salesReturnBulkSave", "purchaseOrder"]) {
@@ -165,20 +177,24 @@ test("usulan G: tab Unggah Excel tanpa berkas = Kirim nonaktif dengan alasan ter
 });
 
 test("Format Pelunasan dengan retur yang tidak ketemu: strip + tombol Unduh retur manual, tanpa unduhan otomatis, nol POST", async ({ page }) => {
-    const proxy = await mockKonsol(page, () => ({ status: 200, body: { s: true, d: [], sp: { page: 1, pageCount: 1, rowCount: 0 } } }));
+    // Fakturnya ada (hanya INV/A/001); returnya tidak ada.
+    const proxy = await mockKonsol(page, (p) => ({ status: 200, body: { s: true, sp: { page: 1, pageCount: 1, rowCount: 1 },
+        d: p.endpointPath === "/api/sales-invoice/list.do" ? [{ number: "INV/A/001", primeOwing: 150000, customer: { customerNo: "PELANGGAN-A" }, branch: { name: "CABANG A" } }] : [] } }));
     const unduhan: string[] = [];
     page.on("download", (d) => unduhan.push(d.suggestedFilename()));
     await page.goto("/api-wrapper", NAV);
     await expect(page.getByRole("button", { name: KIRIM })).toBeEnabled(NAV);
-    await page.getByLabel("Endpoint API").selectOption("salesReceiptBulkSave");
+    await page.getByLabel("Jenis data (endpoint API)").selectOption("salesReceiptBulkSave");
     await page.getByRole("button", { name: "Unggah Excel" }).click();
-    const ws = XLSX.utils.json_to_sheet([{ "Code Outlet": "PELANGGAN-A", "No. Nota": "INV/A/001", "Tunai": 100000, "No.SRB Rt Ktr": "SRB A.0001", "Pot.RT Ktr": 50000 }]);
+    const ws = XLSX.utils.json_to_sheet([{ "Code Outlet": "PELANGGAN-A", "No. Nota": "INV/A/001", "Tunai": 100000, "No.SRB Rt Ktr": "SRB A.0001", "Pot.RT Ktr": 50000 },
+        { "Code Outlet": "PELANGGAN-A", "No. Nota": "INV/A/002", "Tunai": 7000 }]);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Pelunasan");
     await page.locator('input[type="file"]').setInputFiles({ name: "format-pelunasan.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         buffer: XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer });
     const strip = page.getByRole("status").filter({ hasText: "retur atau potongan lain yang belum diproses" });
     await expect(strip).toBeVisible(NAV);
+    await expect(page.getByRole("status").filter({ hasText: "1 baris berkas tidak ikut dikirim." })).toContainText("No. Nota tidak ditemukan di Accurate (pasti ditolak bila dikirim): baris data ke-2.");
     await page.waitForTimeout(2_000); // dulu setTimeout 800 ms mengunduh otomatis
     expect(unduhan).toEqual([]);
     const unduh = page.waitForEvent("download");
@@ -227,10 +243,10 @@ test("override duplikat pelunasan: alasan < 15 karakter menahan kiriman, Batal =
     await tinjau.getByRole("checkbox").check();
     await tinjau.getByRole("button", { name: "Kirim 1 baris ke Accurate" }).click();
 
-    const ov = page.getByRole("dialog", { name: "Kirim ulang 1 blok yang ditandai ganda?" });
+    const ov = page.getByRole("dialog", { name: "Tetap kirim 1 kelompok yang ditandai ganda?" });
     await expect(ov).toContainText("INV/A/001");
-    const alasan = ov.getByLabel("Alasan override");
-    const tombol = ov.getByRole("button", { name: "Override dan kirim" });
+    const alasan = ov.getByLabel("Alasan tetap kirim");
+    const tombol = ov.getByRole("button", { name: "Tetap kirim" });
     await alasan.fill("  terlalu pendek  "); // 14 karakter sesudah trim
     await expect(tombol).toBeDisabled();
     await ov.getByRole("button", { name: "Batal" }).click();

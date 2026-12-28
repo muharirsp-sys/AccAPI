@@ -27,10 +27,10 @@ export async function GET(request: NextRequest) {
     const gate = await resolveRequestPermissions(request);
     if (gate.response) return gate.response;
     if (!gate.perms?.has("websales.create") && !gate.perms?.has("order.create")) {
-        return galat(403, "TIDAK_DIIZINKAN", "Akses master barang tidak diizinkan");
+        return galat(403, "TIDAK_DIIZINKAN", "Akun Anda belum punya izin melihat data barang.");
     }
     const no = (request.nextUrl.searchParams.get("no") ?? "").trim();
-    if (!no || no.length > 60) return galat(400, "INPUT_TIDAK_VALID", "no (kode barang) wajib, maksimal 60 huruf");
+    if (!no || no.length > 60) return galat(400, "INPUT_TIDAK_VALID", "Kode barang wajib diisi, maksimal 60 huruf.");
 
     const scope = await cakupanCabang(String(gate.session?.user?.id ?? ""), gate.perms);
     if ("galat" in scope) return jawabGalat(scope.galat);
@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
         unit1Name: item.unit1Name, unit2Name: item.unit2Name, unit3Name: item.unit3Name, unit4Name: item.unit4Name, unit5Name: item.unit5Name,
         ratio2: item.ratio2, ratio3: item.ratio3, ratio4: item.ratio4, ratio5: item.ratio5,
     }).from(item).where(eq(item.no, no)).limit(1);
-    if (!b) return galat(404, "BARANG_TIDAK_ADA", `Barang ${no} tidak ada di master Accurate hasil sync.`);
+    if (!b) return galat(404, "BARANG_TIDAK_ADA", `Barang ${no} belum ada di data Accurate yang sudah disinkronkan.`);
     const luar = tolakCabangLain(scope.cakupan, b.branchId, `Barang ${no}`);
     if (luar) return jawabGalat(luar);
 

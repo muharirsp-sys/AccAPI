@@ -29,10 +29,10 @@ export async function POST(req: NextRequest) {
     try {
         body = await req.json();
     } catch {
-        return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+        return NextResponse.json({ error: "Data yang dikirim tidak terbaca. Muat ulang halaman, lalu coba lagi." }, { status: 400 });
     }
     if (!body.requestId || (body.decision !== "approve" && body.decision !== "reject")) {
-        return NextResponse.json({ error: "requestId dan decision ('approve'|'reject') wajib diisi" }, { status: 400 });
+        return NextResponse.json({ error: "Permintaan atau keputusannya tidak terbaca. Muat ulang halaman, lalu coba lagi." }, { status: 400 });
     }
 
     const [reqRow] = await db
@@ -40,8 +40,8 @@ export async function POST(req: NextRequest) {
         .from(spvSalesClaimRequest)
         .where(eq(spvSalesClaimRequest.id, body.requestId))
         .limit(1);
-    if (!reqRow) return NextResponse.json({ error: "Request tidak ditemukan" }, { status: 404 });
-    if (reqRow.status !== "pending") return NextResponse.json({ error: `Request sudah ${reqRow.status}` }, { status: 409 });
+    if (!reqRow) return NextResponse.json({ error: "Permintaan pindah tidak ditemukan. Muat ulang halaman." }, { status: 404 });
+    if (reqRow.status !== "pending") return NextResponse.json({ error: `Permintaan ini sudah ${reqRow.status === "approved" ? "disetujui" : reqRow.status === "rejected" ? "ditolak" : "diputuskan"}. Muat ulang halaman.` }, { status: 409 });
 
     const now = new Date();
 

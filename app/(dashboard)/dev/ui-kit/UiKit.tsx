@@ -18,7 +18,7 @@ import {
 import { ConfirmDialog, FilterBar, FormField, SchemeSwitcher, useUnsavedGuard } from "@/components/fiori/interactive";
 
 type Keadaan = "default" | "memuat" | "kosong" | "galat" | "sukses" | "draf";
-const KEADAAN: Array<[Keadaan, string]> = [["default", "Default"], ["memuat", "Memuat"], ["kosong", "Kosong"], ["galat", "Galat"], ["sukses", "Sukses"], ["draf", "Draf"]];
+const KEADAAN: Array<[Keadaan, string]> = [["default", "Default"], ["memuat", "Memuat"], ["kosong", "Kosong"], ["galat", "Gagal"], ["sukses", "Sukses"], ["draf", "Draf"]];
 
 type Faktur = { no: string; outlet: string; salesman: string; tanggal: string; total: number; status: [Tone, string] };
 const FAKTUR: Faktur[] = [
@@ -128,7 +128,7 @@ export default function UiKit() {
                     </div>
                 </Section>
 
-                <Section id="pesan" title="Message strip" note="Info yang harus terbaca di halaman. Galat = role alert; lainnya role status. Toast hanya untuk sukses singkat.">
+                <Section id="pesan" title="Message strip" note="Info yang harus terbaca di halaman. Kegagalan memakai role alert; lainnya role status. Toast hanya untuk sukses singkat.">
                     <div className="grid gap-2.5">
                         <MessageStrip tone="info" title="Info.">Faktur yang sudah terposting tidak bisa diubah dari sini.</MessageStrip>
                         {sukses && <MessageStrip tone="pos" title="Berhasil.">Faktur terpilih terkirim ke Accurate.</MessageStrip>}
@@ -156,7 +156,7 @@ export default function UiKit() {
                     )}
                 </Section>
 
-                <Section id="daftar" title="List Report: filter bar + tabel responsif" note="Tabel di desktop; kolom sekunder pindah ke bawah baris di tablet; list item di ponsel. Saringan pindah ke bottom sheet di ponsel.">
+                <Section id="daftar" title="List Report: filter bar + tabel responsif" note="Tabel di desktop; kolom sekunder pindah ke bawah baris di tablet; list item di ponsel. Filter pindah ke bottom sheet di ponsel.">
                     <div className="fi-panel" style={{ padding: 0, overflow: "clip" }}>
                         <FilterBar
                             title="Antrean faktur"
@@ -189,7 +189,7 @@ export default function UiKit() {
                             error="Koneksi ke server terputus."
                             onRetry={() => setKeadaan("default")}
                             empty={saringanAktif.length && keadaan !== "kosong"
-                                ? { title: "Tidak ada faktur yang sesuai saringan", message: "Ubah atau hapus saringan untuk melihat faktur lain." }
+                                ? { title: "Tidak ada faktur yang sesuai filter", message: "Ubah atau hapus filter untuk melihat faktur lain." }
                                 : { title: "Belum ada faktur di antrean", message: "Faktur muncul di sini setelah order divalidasi." }}
                             sort={sort}
                             onSortChange={(key) => setSort((s) => ({ key, dir: s.key === key && s.dir === "asc" ? "desc" : "asc" }))}
@@ -209,7 +209,7 @@ export default function UiKit() {
                     </div>
                 </Section>
 
-                <Section id="objek" title="Object Page: header, alur, anchor bar, form, footer" note="Draf: indikator di header, alasan di footer, peringatan peramban saat meninggalkan halaman.">
+                <Section id="objek" title="Object Page: header, alur, anchor bar, form, footer" note="Draf: indikator di header, alasan di footer, peringatan browser saat meninggalkan halaman.">
                     <div className="fi-panel" style={{ padding: 0, overflow: "clip" }}>
                         <ObjectPageHeader
                             breadcrumbs={[{ label: "Antrean faktur", href: "#daftar" }, { label: "INV/XXXX/0002" }]}
@@ -292,7 +292,7 @@ export default function UiKit() {
                     />
                 </Section>
 
-                <Section id="keadaan" title="Keadaan kosong, memuat, galat" note="Tiga keadaan yang selalu berbeda: galat tidak pernah tampil sebagai kosong.">
+                <Section id="keadaan" title="Keadaan kosong, memuat, gagal" note="Tiga keadaan yang selalu berbeda: gagal tidak pernah tampil sebagai kosong.">
                     <div className="grid gap-4 md:grid-cols-3">
                         <div className="fi-panel"><EmptyState title="Belum ada data" message="Data muncul setelah berkas pertama diunggah." /></div>
                         <div className="fi-panel"><Skeleton rows={4} /></div>

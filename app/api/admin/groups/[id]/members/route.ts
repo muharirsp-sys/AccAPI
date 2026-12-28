@@ -10,9 +10,9 @@ type Context = { params: Promise<{ id: string }> };
 /** Grup & user target dibaca DI DALAM transaksi (terhapus bersamaan -> 404, bukan FK 500). */
 async function target(tx: Tx, groupId: string, userId: string) {
     const [group] = await tx.select({ id: accessGroup.id, name: accessGroup.name }).from(accessGroup).where(eq(accessGroup.id, groupId)).limit(1);
-    if (!group) throw new GalatOtorisasi(404, "GRUP_TIDAK_ADA", "Group tidak ditemukan");
+    if (!group) throw new GalatOtorisasi(404, "GRUP_TIDAK_ADA", "Grup tidak ditemukan.");
     const [targetUser] = await tx.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, userId)).limit(1);
-    if (!targetUser) throw new GalatOtorisasi(404, "USER_TIDAK_ADA", "User tidak ditemukan");
+    if (!targetUser) throw new GalatOtorisasi(404, "USER_TIDAK_ADA", "User tidak ditemukan.");
     return { group, targetUser };
 }
 
@@ -27,7 +27,7 @@ export async function POST(request: NextRequest, context: Context) {
 
     const { id } = await context.params;
     const userId = await userIdDari(request);
-    if (!userId) return galat(400, "INPUT_TIDAK_VALID", "userId wajib diisi");
+    if (!userId) return galat(400, "INPUT_TIDAK_VALID", "Pilih user dulu.");
 
     const actor = gate.session!.user;
     const now = new Date();
@@ -58,14 +58,14 @@ export async function DELETE(request: NextRequest, context: Context) {
 
     const { id } = await context.params;
     const userId = await userIdDari(request);
-    if (!userId) return galat(400, "INPUT_TIDAK_VALID", "userId wajib diisi");
+    if (!userId) return galat(400, "INPUT_TIDAK_VALID", "Pilih user dulu.");
 
     const actor = gate.session!.user;
     const now = new Date();
     try {
         const h = await transaksiOtorisasi(actor.id, async (tx) => {
             const { group, targetUser } = await target(tx, id, userId);
-            if (!(await anggota(tx, userId, id))) throw new GalatOtorisasi(404, "BUKAN_ANGGOTA", "User bukan anggota grup ini");
+            if (!(await anggota(tx, userId, id))) throw new GalatOtorisasi(404, "BUKAN_ANGGOTA", "User bukan anggota grup ini.");
             tolakGrupTerakhir(await anggotaTunggal(tx, id, [userId]));
             const lama = await mulaiUtama(tx, userId);
             // Baris berbintang ikut terhapus -> bintang hilang; selesaiUtama menerapkan aturan 1 grup + role.

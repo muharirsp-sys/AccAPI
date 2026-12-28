@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { alokasikan } from "./alokasi.ts";
+import { rekonsiliasi, type BarisUnggah } from "../pelunasan-wizard.ts";
 
 const PETA = { mapTunaiAutoNum: "", mapTunaiBank: "", mapTrfAutoNum: "", mapTrfBank: "", mapBgAutoNum: "", mapBgBank: "", mapPot1Account: "", mapPot2Account: "", mapPot3Account: "" };
 const faktur = (no: string, sisa: number) => [no, { invoiceNo: no, customerNo: "C-X0001-SZ", branchId: 1, branchName: "B", outstanding: sisa }] as const;
@@ -87,6 +88,65 @@ const peta = (key: string, returns: ReturnType<typeof rjn>[]) => new Map<string,
     isArray: true, number: returns[0].number, outstanding: returns.reduce((s, r) => s + Math.abs(r.primeOwing), 0), customerNo: returns[0].customer.customerNo, returns,
 }]]);
 const semua = (out: ReturnType<typeof alokasikan>) => [...out.groupedMap.values(), ...out.ayatSilangDocs];
+
+/* 25 Des 2026: dokumen retur ketemu tetapi sisanya 0. Dulu nilai retur di berkas tetap mengambil jatah faktur, lalu dibuang, sehingga uang yang
+ * diterima tercatat kurang (transfer 70.000 → 40.000). Uang harus utuh; kekurangan retur hanya dicatat bila fakturnya memang masih bersisa. */
+const returHabis = (sisaFaktur: number, kolom: Record<string, unknown>) => alokasikan(
+    [{ "Code Outlet": "C-X0001", "No. Nota": "INV/A", "Ket. Trf": "TF MAYBANK 24/12", "Pot. RT Gt": 30000, "No.RJS RT Gt": "RJN/1", ...kolom }],
+    { trxDate: "2026-12-24", peta: PETA, returMap: peta("DOC|RJN/1", [rjn("RJN/1", 0, "C-X0001-SZ")]),
+        invoiceBranchMap: new Map<string, Record<string, unknown>>([faktur("INV/A", sisaFaktur)]), invoiceLookupDebugMap: new Map() });
+const bayar = (out: ReturnType<typeof alokasikan>) => semua(out).filter((d) => d.detailInvoice.length > 0).map((d) => [d.bankNo, d.chequeAmount, d.detailInvoice]);
+
+test("retur habis sudah memotong faktur (sisa 70.000): transfer 70.000 tercatat penuh, dengan atau tanpa kolom Saldo; pencocokan akhir = Cocok", () => {
+    for (const saldo of [{}, { Saldo: 70000 }]) {
+        const out = returHabis(70000, { Trf: 70000, ...saldo });
+        assert.deepEqual(bayar(out), [["110105", 70000, [{ invoiceNo: "INV/A", paymentAmount: 70000 }]]], JSON.stringify(saldo));
+        assert.deepEqual(out.returIkutAccurate, [], "faktur lunas oleh transfernya: tidak ada sisa piutang yang perlu dilaporkan");
+        const [r] = rekonsiliasi([{ baris: 1, faktur: "INV/A", outlet: "C-X0001", saldo: 70000, total: 100000, status: "terposting" } as unknown as BarisUnggah],
+            new Map([["INV/A", { sisa: 0, tanggal: "24/12/2026" }]]), { dilewati: [], manual: [], kurang: new Map(out.returIkutAccurate.map((x) => [x.row, x.kurang])) });
+        assert.equal(r.status, "Cocok", r.keterangan);
+    }
+});
+
+test("retur habis dipakai faktur lain (faktur utuh 100.000): transfer 70.000 penuh, sisa 30.000 tetap piutang dan tetap dilaporkan", () => {
+    const out = returHabis(100000, { Trf: 70000 });
+    assert.deepEqual(bayar(out), [["110105", 70000, [{ invoiceNo: "INV/A", paymentAmount: 70000 }]]]);
+    assert.deepEqual(out.returIkutAccurate, [{ row: 1, invoiceNo: "INV/A", refs: ["RJN/1"], kurang: 30000 }]);
+});
+
+test("retur ketemu tetapi sisanya tidak terbaca: retur manual bertanda gagal dibaca, uang tetap utuh, bukan 'sesuai Accurate'", () => {
+    for (const gagal of [true, false]) {
+        const dok = { number: "RJN/1", customer: { customerNo: "C-X0001-SZ" }, branch: { id: 9, name: "DIV" }, ...(gagal ? { sisaGagalDibaca: true } : {}) };
+        const out = alokasikan([{ "Code Outlet": "C-X0001", "No. Nota": "INV/A", "Trf": 70000, "Ket. Trf": "TF MAYBANK 24/12", "Pot. RT Gt": 30000, "No.RJS RT Gt": "RJN/1" }],
+            { trxDate: "2026-12-24", peta: PETA, returMap: new Map<string, Record<string, unknown>>([["DOC|RJN/1", { isArray: true, number: "RJN/1", outstanding: 0, customerNo: "C-X0001-SZ", returns: [dok] }]]),
+                invoiceBranchMap: new Map<string, Record<string, unknown>>([faktur("INV/A", 100000)]), invoiceLookupDebugMap: new Map() });
+        assert.equal(semua(out).reduce((n, d) => n + d.chequeAmount, 0), 70000);
+        assert.deepEqual(out.returIkutAccurate, []);
+        assert.deepEqual(out.unresolvedReturWarnings.map((w) => [w.unresolvedRjsAmt, w.tidakTerbaca === true]), [[30000, gagal]]);
+    }
+});
+
+test("uang sudah diinput admin dan sisa salah satu returnya tidak terbaca: barisnya perlu dicek, bukan tercatat 'hanya retur' tanpa kiriman", () => {
+    const tanpaSisa = { number: "RJN/2", customer: { customerNo: "C-X0001-SZ" }, branch: { id: 9, name: "DIV" }, sisaGagalDibaca: true };
+    const out = alokasikan([{ "Code Outlet": "C-X0001", "No. Nota": "INV/A", "Saldo": 100000, "Trf": 70000, "Ket. Trf": "TF MAYBANK 24/12", "Pot. RT Gt": 30000, "No.RJS RT Gt": "RJN/1,RJN/2" }],
+        { trxDate: "2026-12-24", peta: PETA, returMap: peta("DOC|RJN/1,RJN/2", [rjn("RJN/1", -20000, "C-X0001-SZ"), tanpaSisa]),
+            invoiceBranchMap: new Map<string, Record<string, unknown>>([faktur("INV/A", 30000)]), invoiceLookupDebugMap: new Map() });
+    assert.deepEqual([semua(out), out.hanyaReturBaris, out.dilewati.map((d) => [d.row, d.reason])], [[], [], [[1, "PERLU_CEK"]]]);
+    // Dua referensi, satu terbaca dan satu tidak (dokumen tanpa sisa, atau pencariannya gagal).
+    for (const gelap of [{ isArray: true, number: "RJN/2", outstanding: 0, customerNo: "C-X0001-SZ", returns: [tanpaSisa] }, { number: "NOT_FOUND", tidakTerbaca: true }]) {
+        const dua = alokasikan([{ "Code Outlet": "C-X0001", "No. Nota": "INV/A", "Saldo": 100000, "Trf": 70000, "Ket. Trf": "TF MAYBANK 24/12", "Pot. RT Gt": 20000, "No.RJS RT Gt": "RJN/1",
+            "Pot.RT Ktr": 10000, "No.SRB Rt Ktr": "RJN/2" }],
+            { trxDate: "2026-12-24", peta: PETA, returMap: new Map<string, Record<string, unknown>>([...peta("DOC|RJN/1", [rjn("RJN/1", -20000, "C-X0001-SZ")]), ["DOC|RJN/2", gelap]]),
+                invoiceBranchMap: new Map<string, Record<string, unknown>>([faktur("INV/A", 30000)]), invoiceLookupDebugMap: new Map() });
+        assert.deepEqual([semua(dua), dua.hanyaReturBaris, dua.returIkutAccurate, dua.dilewati.map((d) => [d.row, d.reason])], [[], [], [], [[1, "PERLU_CEK"]]]);
+    }
+});
+
+test("baris hanya retur dengan retur habis: tidak ada pelunasan, tetapi barisnya tetap terlihat di laporan", () => {
+    const out = returHabis(100000, {});
+    assert.deepEqual(bayar(out), []);
+    assert.deepEqual(out.returIkutAccurate, [{ row: 1, invoiceNo: "INV/A", refs: ["RJN/1"], kurang: 30000 }]);
+});
 
 test("RJN primeOwing negatif dipakai: divisi sama = baris negatif di pelunasan Kas, divisi lain = ayat silang 110120 (26/11 C-CIT036 & C-BA0003)", () => {
     const rows = [{ "Code Outlet": "C-CIT036", "No. Nota": "INV/2611/CS00066", "Saldo": 1640824.2, "Trf": 1509511.2, "Ket. Trf": "TF MAYBANK 26/11",
@@ -200,7 +260,7 @@ test("4A: berkas ber-Saldo + faktur gagal dibaca → ditahan FAKTUR_TAK_TERBACA,
     ];
     const out = await parsePelunasan(rows, { trxDate: "2026-11-25", isKeySaved: true, peta: PETA, accurateFetch: emu.accurateFetch as never });
     assert.deepEqual(out.counts.skipped.map((d) => [d.row, d.reason, d.invoiceNo]), [[1, "FAKTUR_TAK_TERBACA", "INV/2608/M200309"]]);
-    assert.match(out.counts.skipped[0].detail ?? "", /tidak terbaca dari Accurate \(galat saat membaca\).*Ulangi pratinjau/);
+    assert.match(out.counts.skipped[0].detail ?? "", /tidak terbaca dari Accurate \(gagal saat membaca\).*Ulangi pratinjau/);
     const faktur = out.payload.flatMap((s) => s.detailInvoice.map((d: { invoiceNo: string }) => d.invoiceNo));
     assert.deepEqual(faktur.sort(), ["INV/2608/M200305", "INV/2608/M200400"], "dulu: M200309 ikut dikirim Rp500.000 atas C-ALF052");
     // Jejak Hermes: perlu_cek (dinilai Hermes), bukan "dilewati" (diabaikan Hermes).
@@ -228,12 +288,12 @@ test("4D: akun Accurate tanpa hak Lihat Retur Penjualan → peringatan jelas di 
     const rows = [{ "Code Outlet": "C-X0001", "No. Nota": "INV/2611/CS00001", "Tunai": 90000, "No.SRB Rt Ktr": "SRB 2676.01", "Pot.RT Ktr": 10000 }];
     await parsePelunasan(rows, { trxDate: "2026-11-26", isKeySaved: true, peta: PETA, accurateFetch: fetchTanpaHak as never,
         lapor: (jenis, p) => { if (jenis === "warning") pesan.push(p); } });
-    assert.ok(pesan.some((p) => /1 referensi retur tidak bisa dicari: akun Accurate di sesi ini tidak punya hak Lihat Retur Penjualan/.test(p)), pesan.join(" | "));
+    assert.ok(pesan.some((p) => /1 referensi retur tidak bisa dicari: akun Accurate yang sedang dipakai belum punya izin Lihat Retur Penjualan/.test(p)), pesan.join(" | "));
     // Galat lain (mis. jaringan) tidak memicu kalimat hak akses.
     const lain: string[] = [];
     await parsePelunasan(rows, { trxDate: "2026-11-26", isKeySaved: true, peta: PETA, accurateFetch: (async () => { throw new Error("HTTP 502"); }) as never,
         lapor: (jenis, p) => { if (jenis === "warning") lain.push(p); } });
-    assert.ok(!lain.some((p) => /hak Lihat Retur/.test(p)));
+    assert.ok(!lain.some((p) => /izin Lihat Retur/.test(p)));
 });
 
 test("PERLU_CEK: keterangan memuat riwayat pelunasan FAKTUR itu (tanggal berapa pun, tanpa kode pelanggan) + tanda dugaan input dobel (P.27-11-2026 INV/2610/HZ02233)", async () => {
@@ -256,10 +316,10 @@ test("PERLU_CEK: keterangan memuat riwayat pelunasan FAKTUR itu (tanggal berapa 
     assert.equal(out.payload.length, 0, "tetap tidak dikirim");
     const d = out.counts.skipped[0];
     assert.equal(d.reason, "PERLU_CEK");
-    assert.match(d.detail ?? "", /Riwayat pelunasan faktur di Accurate: 110102\.2026\.07\.00001 \(01\/07\/2026, Tunai\) Rp 800\.000; .*110102\.2026\.11\.16019 \(28\/11\/2026, Tunai\) Rp 700\.000; 110102\.2026\.11\.16020 \(28\/11\/2026, Tunai\) Rp 700\.000\. DUGAAN INPUT DOBEL: 110102\.2026\.11\.16019, 110102\.2026\.11\.16020 \(tanggal & nilai sama\)\./,
+    assert.match(d.detail ?? "", /Riwayat pelunasan faktur di Accurate: 110102\.2026\.07\.00001 \(01\/07\/2026, Tunai\) Rp 800\.000; .*110102\.2026\.11\.16019 \(28\/11\/2026, Tunai\) Rp 700\.000; 110102\.2026\.11\.16020 \(28\/11\/2026, Tunai\) Rp 700\.000\. Dugaan diinput dua kali: 110102\.2026\.11\.16019, 110102\.2026\.11\.16020 \(tanggal & nilai sama\)\./,
         "dulu hanya 60 hari: pelunasan Juli tidak tampak");
     assert.doesNotMatch(d.detail ?? "", /16021/, "pelunasan batal tidak ditulis");
-    assert.doesNotMatch((d.detail ?? "").split("DOBEL:")[1] ?? "", /15105|00001/, "nilai sama beda tanggal (cicilan) bukan dobel");
+    assert.doesNotMatch((d.detail ?? "").split("dua kali:")[1] ?? "", /15105|00001/, "nilai sama beda tanggal (cicilan) bukan dobel");
     assert.ok(!kueri.includes("/api/sales-receipt/list.do"), "tidak lagi mencari lewat pelanggan");
     // Galat baca riwayat: Tinjau tetap jalan, keterangan menyebutnya.
     const galat = await parsePelunasan(rows, { trxDate: "2026-11-27", isKeySaved: true, peta: PETA,
@@ -268,7 +328,7 @@ test("PERLU_CEK: keterangan memuat riwayat pelunasan FAKTUR itu (tanggal berapa 
     // Bentuk tak dikenal (receiptHistory hilang — field tidak terdokumentasi resmi) = tidak terbaca, BUKAN "belum ada".
     const tanpa = await parsePelunasan(rows, { trxDate: "2026-11-27", isKeySaved: true, peta: PETA,
         accurateFetch: (async (path: string, m: string, q?: unknown) => (path.endsWith("/detail.do") ? { s: true, d: { number: "INV/2610/HZ02233" } } : fetch(path, m, q))) as never });
-    assert.match(tanpa.counts.skipped[0].detail ?? "", /tidak terbaca \(bentuk riwayat pelunasan tidak dikenali\)/);
+    assert.match(tanpa.counts.skipped[0].detail ?? "", /tidak terbaca \(isi riwayat pelunasan tidak dikenali\)/);
 });
 
 test("pelanggan dari faktur (5 Des 2026): Code Outlet salah tulis tetapi CUSTOMER {kode} cocok → pelanggan faktur; berspasi di Accurate → cocok; pelanggan lain → PERLU_CEK", async () => {

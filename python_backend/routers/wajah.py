@@ -100,6 +100,6 @@ async def sidik(request: Request):
     if not raw:
         raise HTTPException(400, "Foto kosong")
     if len(raw) > BATAS_BYTE:
-        raise HTTPException(413, "Foto maksimal 8 MB")
+        raise HTTPException(413, "Foto terlalu besar, paling besar 8 MB")
     # Dekode + deteksi ±100 ms CPU: di luar event loop supaya permintaan lain (pembayaran, summary) tidak ikut menunggu.
     return await asyncio.to_thread(_hitung, raw)

@@ -12,7 +12,7 @@ type Context = { params: Promise<{ id: string }> };
 export async function GET(_request: Request, context: Context) {
     const actor = await requireClaimSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     const gate = await requirePermissionH("claim_workflow.approve");
     if (gate.response) return gate.response;
@@ -24,7 +24,7 @@ export async function GET(_request: Request, context: Context) {
             .from(claimWorkflow)
             .where(eq(claimWorkflow.id, id));
         if (!workflow) {
-            return NextResponse.json({ ok: false, error: "Claim Workflow not found" }, { status: 404 });
+            return NextResponse.json({ ok: false, error: "Klaim tidak ditemukan." }, { status: 404 });
         }
 
         const audit = await db
@@ -36,6 +36,6 @@ export async function GET(_request: Request, context: Context) {
         return NextResponse.json({ ok: true, audit });
     } catch (error) {
         console.error("[CLAIM WORKFLOW AUDIT ERROR]", error);
-        return NextResponse.json({ ok: false, error: "Gagal mengambil audit Claim Workflow." }, { status: 500 });
+        return NextResponse.json({ ok: false, error: "Riwayat klaim gagal dimuat." }, { status: 500 });
     }
 }

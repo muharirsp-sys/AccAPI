@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { getJksPrinciples, resolveScope } from "@/lib/form-kontrol";
 import { cakupanCabang } from "@/lib/order-cabang";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 export async function GET() {
     const gate = await requirePermissionH("form_kontrol.view");
@@ -21,7 +22,7 @@ export async function GET() {
             else if (!c.cakupan.semua && c.cakupan.branchName) principalCabang = c.cakupan.branchName;
         }
         return NextResponse.json({ ...scope, principles, principalCabang, alasanCabang });
-    } catch {
-        return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("my-scope GET", e);
     }
 }

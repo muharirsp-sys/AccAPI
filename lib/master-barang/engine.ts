@@ -443,7 +443,7 @@ function buildQc(rows: FormFixRow[], codebook: CodebookEntry[], source: SourceIt
     const codes = new Map<string, number[]>();
     rows.forEach((row) => {
         if (!row.namaBarangPrinciple) issues.push({ severity: "error", code: "NAME_REQUIRED", row: row.no, message: "Nama Barang Principle kosong." });
-        if (row.len50 > NAMA_WIN_MAX) issues.push({ severity: "warning", code: "LEN50_REVIEW", row: row.no, message: `Nama Win ${row.len50} karakter (maks ${NAMA_WIN_MAX}); perlu review/override bulk.` });
+        if (row.len50 > NAMA_WIN_MAX) issues.push({ severity: "warning", code: "LEN50_REVIEW", row: row.no, message: `Nama Win ${row.len50} karakter (maks ${NAMA_WIN_MAX}); periksa, atau setujui sekaligus.` });
         if (row.len15 !== 15) issues.push({ severity: "warning", code: "CODE_LENGTH", row: row.no, message: `Kode barang ${row.len15} digit; target struktur 15.` });
         if (row.confidence < 0.8) issues.push({ severity: "warning", code: "LOW_CONFIDENCE", row: row.no, message: "Hasil ekstraksi dokumen perlu review." });
         const same = codes.get(row.kodeBarangWin2) ?? [];

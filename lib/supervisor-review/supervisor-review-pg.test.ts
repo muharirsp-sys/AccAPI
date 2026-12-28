@@ -19,6 +19,7 @@ import { Pool } from "pg";
 import * as XLSX from "xlsx";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { salesInvoiceCache, salesProfile, tokoKoordinat } from "../../db/schema.ts";
+import { pasangKunjungan } from "../form-kontrol/uji-skema.ts";
 
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const pgSkip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
@@ -46,6 +47,7 @@ async function muat() {
         dbMod: await import("../db.ts"),
         sync: await import("../sync.ts"),
         backfill: await import("../../scripts/backfill-ringkas-faktur.mjs") as { backfill: (p: Pool, o: object) => Promise<Record<string, number>> },
+        cabang: await import("../../scripts/backfill-cabang-faktur.mjs") as { backfill: (p: Pool, o: object) => Promise<Record<string, number>> },
         sr: await r("../../app/api/supervisor-review/route.ts"),
         koord: await r("../../app/api/supervisor-review/koordinat/route.ts"),
         profil: await r("../../app/api/form-kontrol/sales-profiles/route.ts"),
@@ -95,6 +97,8 @@ before(async () => {
     // JKS Web-LL + Item Super (owner 13 Nov 2026): kolom baru jks_master/sales_profile + tabel item super — Drizzle memilih semua kolom.
     await pool.query(await berkas("../../db/migrations/0041_jks_item_super.sql"));
     await pool.query(await berkas("../../db/migrations/0042_gps_kunjungan.sql"));
+    await pool.query(await berkas("../../db/migrations/0051_cabang_faktur.sql"));
+    await pasangKunjungan(pool);
     const p = pool;
     await p.query(`INSERT INTO "user" (id, name, email, "emailVerified", role, "createdAt", "updatedAt") VALUES
         ('u-spva', 'SPV A (SPV)', 'spva@uji.test', true, 'spv', now(), now()), ('u-spvx', 'SPV X (SPV)', 'spvx@uji.test', true, 'spv', now(), now()),
@@ -158,9 +162,17 @@ test("PG sinkron: webhook detail.do mengisi ringkasan; cron list.do (tanpa detai
     await webhook(FAKTUR(103, { customer: { customerNo: "C-7-CBA", name: "TOKO G" }, masterSalesmanId: 5 })); // karyawan tanpa nomor
     await webhook(FAKTUR(104, { customer: { customerNo: "C-9-CBB", name: "TOKO H" }, masterSalesmanId: 4 })); // M-SLD tanpa profil
     await webhook(FAKTUR(106, { number: "SR/CBA/106" })); // bukan INV -> tidak dihitung
+    // Faktur LAMA: rincian ada di raw_data tetapi jumlah_item NULL (produksi 19 Des 2026: 54.994 faktur begini). Penjaga raw_data
+    // di lib/sync tidak boleh menganggapnya "tanpa rincian" hanya karena ringkasannya kosong.
+    await pool.query(`INSERT INTO sales_invoice (id, number, trans_date, total_amount, raw_data, synced_at) VALUES (108, 'INV/CBA/108', $1, 111000,
+        to_jsonb($2::text), '2026-01-01T00:00:00Z')`, [TGL.split("-").reverse().join("/"), JSON.stringify(FAKTUR(108))]);
+    const mentah = async (id: number) => (await pool.query(`SELECT (raw_data #>> '{}') LIKE '%detailItem%' AS rinci, jumlah_item AS i, total_amount::float8 AS t
+        FROM sales_invoice WHERE id = $1`, [id])).rows[0];
+    assert.deepEqual(await mentah(108), { rinci: true, i: null, t: 111000 });
 
-    palsukanAccurate((url) => (url.includes("/sales-invoice/list.do") ? { s: true, sp: { pageCount: 1, rowCount: 2 },
-        d: [tanpaRincian(FAKTUR(101, { totalAmount: 222000 })), tanpaRincian(FAKTUR(105, { customer: { customerNo: "C-9-CBB", name: "TOKO H" } }))] }
+    palsukanAccurate((url) => (url.includes("/sales-invoice/list.do") ? { s: true, sp: { pageCount: 1, rowCount: 3 },
+        d: [tanpaRincian(FAKTUR(101, { totalAmount: 222000 })), tanpaRincian(FAKTUR(105, { customer: { customerNo: "C-9-CBB", name: "TOKO H" } })),
+            tanpaRincian(FAKTUR(108, { totalAmount: 333000 }))] }
         : { s: false, m: `tak terduga ${url}` }));
     try {
         const hasil = await m.sync.syncModule("sales_invoice", CREDS);
@@ -168,6 +180,22 @@ test("PG sinkron: webhook detail.do mengisi ringkasan; cron list.do (tanpa detai
     } finally { globalThis.fetch = fetchAsli; }
     assert.deepEqual(await ringkasDb(101), { s: 1, q: 12, i: 1, d: 100000, t: 222000 }, "list.do memperbarui total tetapi ringkasan tetap");
     assert.deepEqual(await ringkasDb(105), { s: null, q: null, i: null, d: null, t: 111000 }, "faktur baru dari list.do = rincian belum terbaca");
+    // raw_data: jawaban list.do (tanpa rincian) tidak menimpa rincian yang sudah ada — ber-ringkasan (101, tanpa membongkar teks lama)
+    // MAUPUN faktur lama tanpa ringkasan (108, teks lama tetap diperiksa); faktur yang memang belum ber-rincian (105) ditimpa.
+    assert.deepEqual(await mentah(101), { rinci: true, i: 1, t: 222000 }, "ber-ringkasan: rincian dipertahankan");
+    assert.deepEqual(await mentah(108), { rinci: true, i: null, t: 333000 }, "faktur lama tanpa ringkasan: rincian TIDAK tertimpa list.do");
+    assert.deepEqual(await mentah(105), { rinci: false, i: null, t: 111000 }, "belum ber-rincian: raw_data dari list.do");
+    palsukanAccurate((url) => (url.includes("/sales-invoice/list.do") ? { s: true, sp: { pageCount: 1, rowCount: 1 },
+        d: [tanpaRincian(FAKTUR(105, { customer: { customerNo: "C-9-CBB", name: "TOKO H" }, totalAmount: 444000, description: "versi kedua" }))] }
+        : { s: false, m: `tak terduga ${url}` }));
+    try { assert.equal((await m.sync.syncModule("sales_invoice", CREDS)).success, true); } finally { globalThis.fetch = fetchAsli; }
+    assert.equal((await pool.query(`SELECT (raw_data #>> '{}') LIKE '%versi kedua%' AS baru FROM sales_invoice WHERE id = 105`)).rows[0].baru, true,
+        "tanpa rincian di kedua sisi: raw_data mengikuti jawaban terbaru");
+    // Kembalikan keadaan untuk uji berikutnya: faktur lama uji dibuang, 105 kembali ke jawaban list.do semula.
+    await pool.query(`DELETE FROM sales_invoice WHERE id = 108`);
+    palsukanAccurate((url) => (url.includes("/sales-invoice/list.do") ? { s: true, sp: { pageCount: 1, rowCount: 1 },
+        d: [tanpaRincian(FAKTUR(105, { customer: { customerNo: "C-9-CBB", name: "TOKO H" } }))] } : { s: false, m: `tak terduga ${url}` }));
+    try { assert.equal((await m.sync.syncModule("sales_invoice", CREDS)).success, true); } finally { globalThis.fetch = fetchAsli; }
 
     await webhook(FAKTUR(107, { transDate: "11/10/2026" }));
     await webhook(FAKTUR(107, { transDate: "11/10/2026", masterSalesmanId: null, detailItem: [{ quantityDefault: 3, dppAmount: 30000 }] }));
@@ -196,6 +224,41 @@ test("PG backfill: --cek hanya menghitung; isi baris qty_total NULL dari raw_dat
         { cwd: AKAR, env: { ...process.env, DATABASE_URL: urlSkema() }, encoding: "utf8", timeout: 60_000 });
     assert.match(keluar, /CEK: \d+ kosong/);
     await pool.query(`DELETE FROM sales_invoice WHERE id IN (201, 202, 203)`);
+});
+
+test("PG cabang faktur: sinkron mengisi dari detail.do, list.do tidak mengosongkan; isi ulang hanya cabang_faktur; 0051 = migrate-pg = Drizzle", { skip: pgSkip }, async () => {
+    const baca = async (id: number) => (await pool.query(`SELECT cabang_faktur c, jumlah_item i, synced_at = '2026-01-01T00:00:00Z' tetap FROM sales_invoice WHERE id = $1`, [id])).rows[0];
+    await webhook(FAKTUR(301, { branchName: "CABANG A" }));
+    assert.equal((await baca(301)).c, "CABANG A");
+    await webhook(FAKTUR(301, { branchName: "CABANG B" }));
+    assert.equal((await baca(301)).c, "CABANG B", "pindah cabang di Accurate ikut pindah");
+    palsukanAccurate((url) => (url.includes("/sales-invoice/list.do") ? { s: true, sp: { pageCount: 1, rowCount: 1 },
+        d: [tanpaRincian(FAKTUR(301, { branchName: "CABANG LIST", totalAmount: 5 }))] } : { s: false, m: `tak terduga ${url}` }));
+    try { assert.equal((await m.sync.syncModule("sales_invoice", CREDS)).success, true); } finally { globalThis.fetch = fetchAsli; }
+    assert.equal((await baca(301)).c, "CABANG B", "list.do tanpa rincian tidak mengubah cabang");
+
+    const sisip = (id: number, raw: string) => pool.query(`INSERT INTO sales_invoice (id, number, trans_date, raw_data, synced_at)
+        VALUES ($1, $2, '01/02/2026', to_jsonb($3::text), '2026-01-01T00:00:00Z')`, [id, `INV/CBA/${id}`, raw]);
+    // Kunci "branchName" milik objek BERSARANG muncul lebih dulu di teks: yang dipakai harus milik fakturnya.
+    await sisip(302, JSON.stringify({ warehouse: { branchName: "SALAH" }, ...FAKTUR(302), branchName: "CABANG C" }));
+    await sisip(303, JSON.stringify(tanpaRincian(FAKTUR(303, { branchName: "CABANG A" }))));
+    await sisip(304, "{rusak");
+    const diam = { jeda: 0, log: () => {} };
+    const cek = await m.cabang.backfill(pool, { ...diam, cek: true });
+    assert.equal((await baca(302)).c, null, "--cek tidak menulis");
+    const satu = await m.cabang.backfill(pool, diam);
+    assert.equal(satu.kosong, cek.kosong);
+    assert.equal(satu.diisi + satu.tanpaRincian, satu.kosong);
+    assert.deepEqual(await baca(302), { c: "CABANG C", i: null, tetap: true }, "hanya cabang_faktur yang berubah");
+    assert.deepEqual([(await baca(303)).c, (await baca(304)).c], [null, null], "tanpa rincian / JSON rusak tetap NULL -> Rekap membaca raw_data");
+    assert.equal((await m.cabang.backfill(pool, diam)).diisi, 0, "idempoten");
+    await pool.query(`DELETE FROM sales_invoice WHERE id BETWEEN 301 AND 304`);
+
+    const { migrations } = await import("../../scripts/migrate-pg.mjs") as unknown as { migrations: { nama: string; sudahAda: string; sql: string }[] };
+    const entri = migrations.find((x) => x.nama === "cabang faktur")!;
+    assert.equal((await pool.query(entri.sudahAda)).rowCount, 1, "sudah ada -> SKIP");
+    await pool.query(entri.sql);
+    assert.equal(getTableConfig(salesInvoiceCache).columns.some((c) => c.name === "cabang_faktur" && !c.notNull), true);
 });
 
 test("PG koordinat: unggah xlsx -> tolak per baris Excel (kode bukan JKS, bukan angka, luar Indonesia), baris sah tersimpan; GET ringkasan; izin", { skip: pgSkip }, async () => {
@@ -271,7 +334,7 @@ test("PG GET /api/supervisor-review: cakupan SPV / SM (tidak 403) / global, chec
     const g = await ringkas("u-admin");
     assert.equal(g.body.cakupan, "global");
     assert.deepEqual((g.body.salesman as Baris[]).map((r) => [r.cabang, r.salesCode, r.nama]), [["CABANG A", "M-SLA", "SALES A"], ["CABANG A", "M-SLB", "SALES B"],
-        ["CABANG A", "", "Tanpa salesman terpetakan"], ["CABANG B", "M-SLC", "SALES C"], ["CABANG B", "M-SLD", "SALES D"]]);
+        ["CABANG A", "", "Salesman belum dikenali"], ["CABANG B", "M-SLC", "SALES C"], ["CABANG B", "M-SLD", "SALES D"]]);
     assert.deepEqual(g.body.fakturBelumTerbaca, [{ cabang: "CABANG B", jumlah: 1 }]);
     assert.deepEqual([g.body.pilihanCabang, g.body.pilihanPrinciple], [["CABANG A", "CABANG B"], ["PRINCIPLE A", "PRINCIPLE B"]]);
     const tA = (g.body.totalCabang as Baris[]).find((t) => t.cabang === "CABANG A")!;

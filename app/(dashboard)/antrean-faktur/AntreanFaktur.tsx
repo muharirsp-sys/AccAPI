@@ -4,7 +4,7 @@
  *   pratinjau server (BL-39), hasil per baris dari jawaban Kirim, tindakan per baris (Selesaikan/Antre ulang/Buang/Riwayat) mengikuti
  *   izin, verifikasi balik dan batch belum diantrekan dimuat terpisah. Galat tidak pernah tampil sebagai kosong.
  * Caller: app/(dashboard)/antrean-faktur/page.tsx (permKeys dari server).
- * Dependensi: GET /api/invoice-outbox; ./Dialog (semua aksi tulis), ./VerifikasiBalik, ./bersama; components/fiori/*;
+ * Dependensi: GET /api/invoice-outbox; GET /api/kredit?bagian=antre + FormAjukan (components/order/PeriksaKredit); ./Dialog (semua aksi tulis), ./VerifikasiBalik, ./bersama; components/fiori/*;
  *   lib/rekapan-nota/ui (ambil); lib/tampil (KOSONG, tanggalWita, waktuWita).
  *   Kolom Overdue NPL: GET /api/invoice-outbox/overdue-npl per pelanggan -KN yang Ditolak batas piutang (baca saja, satu per satu).
  * Main Functions: AntreanFaktur.
@@ -23,6 +23,8 @@ import {
     Button, ListItem, MessageStrip, ResponsiveTable, Section, Skeleton, StatusBadge, type Column, type Tone,
 } from "@/components/fiori/core";
 import { FilterBar, FormField, useLoad, type Load } from "@/components/fiori/interactive";
+import { FormAjukan, bacaKredit, type Ajuan, type IzinKredit } from "@/components/order/PeriksaKredit";
+import type { Status as StatusKredit } from "@/lib/kredit/aturan";
 import { ambil } from "@/lib/rekapan-nota/ui";
 import { discardable, resendable } from "@/lib/accurate-invoice-write";
 import { KOSONG, tanggalWita, waktuWita } from "@/lib/tampil";
@@ -53,7 +55,8 @@ const RINGKAS_NPL: Record<OverdueNpl["ringkas"], { tone: Tone; label: string }> 
 };
 const JENIS_NOTA: Record<JenisNota, string> = { npl: "NPL", campur: "NPL + di luar NPL", biasa: "bukan NPL" };
 /** Baris yang diperiksa: pelanggan Kino yang Ditolak Accurate karena batas piutang (hari dan/atau nominal). */
-const perluCekNpl = (r: Row) => r.state === "rejected" && /-KN$/i.test(r.customerNo) && /melewati batas piutang/i.test(r.lastError ?? "");
+const lewatPiutang = (r: Row) => r.state === "rejected" && /melewati batas piutang/i.test(r.lastError ?? "");
+const perluCekNpl = (r: Row) => lewatPiutang(r) && /-KN$/i.test(r.customerNo);
 /** Diperiksa ulang bila barisnya berubah (Antre ulang + Kirim lagi = updatedAt baru). */
 const kunciNpl = (r: Row) => `${r.customerNo}|${r.updatedAt}`;
 const rp = (n: number) => `Rp${Math.round(n).toLocaleString("id-ID")}`;
@@ -149,7 +152,10 @@ export default function AntreanFaktur({ permKeys }: { permKeys: string[] }) {
         return r.status === "galat" ? { ...r, error: `Antrean gagal dimuat: ${r.error}.` } : r;
     }, [q]), { pertahankan: true });
     const [verif, muatVerif] = useLoad(muatVerifikasi);
-    const muatSemua = () => { muatUlang(); muatVerif(); };
+    // Risiko kredit (Q1062): peringatan saja. Yang menahan order adalah `tahanKredit` di barisnya, jadi bagian ini gagal pun kirim tetap benar.
+    const [kredit, muatKredit] = useLoad(useCallback(() => bacaKredit<{ periksa: Record<string, { id: number; status: StatusKredit }>; risiko: string[]; izin: IzinKredit }>({ bagian: "antre" }), []), { pertahankan: true });
+    const risiko = useMemo(() => new Set(kredit.data?.risiko), [kredit.data]), [ajuan, setAjuan] = useState<Ajuan | null>(null);
+    const muatSemua = () => { muatUlang(); muatVerif(); muatKredit(); };
 
     const data = list.data;
     const [cekNpl, setCekNpl] = useState<Record<string, Load<OverdueNpl>>>({});
@@ -192,7 +198,7 @@ export default function AntreanFaktur({ permKeys }: { permKeys: string[] }) {
     const terkunci = kunci !== null && (list.status !== "siap" || data === kunci.data);
     const segar = list.status === "siap" && !terkunci;
     const ringkas = data?.summary ?? {};
-    const antre = ringkas.queued ?? 0;
+    const ditahan = data?.ditahanKredit ?? 0, antre = (ringkas.queued ?? 0) - ditahan;
 
     const principals = useMemo(() => [...new Set((data?.rows ?? []).map((r) => principalDari(r.orderId)))].sort(), [data]);
     const kata = cari.trim().toLowerCase();
@@ -200,16 +206,16 @@ export default function AntreanFaktur({ permKeys }: { permKeys: string[] }) {
         (!principal || principalDari(r.orderId) === principal)
         && (!kata || [r.orderId, r.outlet, r.customerNo, r.salesman, r.accurateNumber].some((v) => v?.toLowerCase().includes(kata)))), [data, principal, kata]);
     // Hanya baris yang TERLIHAT: baris yang tersembunyi oleh Cari/principal tidak boleh ikut terkirim sebagai pilihan.
-    const dipilihSah = baris.filter((r) => r.state === "queued" && dipilih.has(r.orderId)).map((r) => r.orderId);
+    const dipilihSah = baris.filter((r) => r.state === "queued" && !r.tahanKredit && dipilih.has(r.orderId)).map((r) => r.orderId);
     const nKirim = dipilihSah.length || Math.min(antre, MAKS_KIRIM);
 
     const alasanKirim = !bolehUbah ? "Hanya petugas berizin ubah order yang boleh mengirim faktur ke Accurate"
         : terkunci ? "Hasil tindakan terakhir belum pasti; tunggu antrean selesai dimuat ulang"
             : list.status === "galat" ? "Muat ulang dulu: antrean belum terbaru"
                 : list.status === "memuat" ? "Memuat antrean…"
-                    : antre === 0 ? "Tidak ada faktur antre" : "";
+                    : antre === 0 ? (ditahan ? "Semua faktur antre sedang diperiksa Credit Control" : "Tidak ada faktur antre") : "";
     const alasanTulis = !bolehUbah ? "Hanya petugas berizin ubah order yang boleh mengubah antrean" : !segar ? "Muat ulang dulu: antrean belum terbaru" : "";
-    const alasanSelesai = !bolehSelesai ? "Hanya pemegang izin Selesaikan posting tidak pasti yang boleh menyelesaikan; minta IT Support menambahkannya ke grup Anda"
+    const alasanSelesai = !bolehSelesai ? "Hanya yang punya izin Selesaikan posting tidak pasti yang boleh menyelesaikan; minta IT Support menambahkannya ke grup Anda"
         : !segar ? "Muat ulang dulu: antrean belum terbaru" : "";
 
     // Saringan berubah = pilihan dikosongkan (yang dipilih selalu yang terlihat).
@@ -237,7 +243,19 @@ export default function AntreanFaktur({ permKeys }: { permKeys: string[] }) {
         </div>
     );
     const macet = (r: Row) => r.state === "sending" && data !== undefined && data.diambil - Date.parse(r.updatedAt) > SAPU_MENIT * 60_000;
-    const badge = (r: Row) => <StatusBadge tone={STATUS[r.state].tone} busy={r.state === "sending"}>{STATUS[r.state].label}</StatusBadge>;
+    const badge = (r: Row) => r.tahanKredit && r.state === "queued" ? <StatusBadge tone="warn">{kredit.data?.periksa[r.orderId]?.status === "ditahan" ? "Ditahan Credit Control" : "Diperiksa Credit Control"}</StatusBadge>
+        : <StatusBadge tone={STATUS[r.state].tone} busy={r.state === "sending"}>{STATUS[r.state].label}</StatusBadge>;
+    /** Di bawah status, bukan di kolom tindakan: kolom itu sudah melebihi lebar layar laptop. */
+    const ketKredit = (r: Row) => {
+        const p = kredit.data?.periksa[r.orderId], berisiko = r.state === "queued" && risiko.has(r.orderId);
+        if (p && r.state !== "posted") return <div><Link href={`/kredit?id=${p.id}`}>Lihat pemeriksaan kredit</Link></div>;
+        if (r.tahanKredit || !(berisiko || lewatPiutang(r))) return null;
+        return <>
+            {berisiko && <span className="fi-sub fi-why">Tokonya perlu dilihat Credit Control</span>}
+            {bolehUbah && <div><Button variant="tertiary" style={{ marginLeft: "calc(-1 * var(--ctl-px))" }} aria-label={`Ajukan pemeriksaan kredit SO ${nomorSo(r)}`}
+                onClick={() => setAjuan({ sebab: lewatPiutang(r) ? ["batas", "sudah_bayar", "lintas"] : ["lintas", "batas", "sudah_bayar"], order: { ref: r.orderId, nomor: nomorSo(r) } })}>Periksa kredit…</Button></div>}
+        </>;
+    };
     // Ambang eskalasi dari jawaban server (bukan angka tetap di layar); dipakai di kartu, kolom, strip, dan daftar ponsel.
     const lewat = `lewat ${ambang(data?.escalateAfterMinutes)}`;
     const Lewat = `Lewat ${ambang(data?.escalateAfterMinutes)}`;
@@ -246,7 +264,7 @@ export default function AntreanFaktur({ permKeys }: { permKeys: string[] }) {
         { key: "so", header: "SO / sumber", cell: (r) => <><span className="fi-mono">{nomorSo(r)}</span><span className="fi-sub">{principalDari(r.orderId)} · {r.source}{r.accurateNumber ? ` · ${r.accurateNumber}` : ""}</span></> },
         { key: "outlet", header: "Outlet", secondary: true, cell: (r) => <>{r.outlet || KOSONG}<span className="fi-sub">{r.customerNo}{r.salesman ? ` · ${r.salesman}` : ""}</span></> },
         { key: "tgl", header: "Tgl SO", secondary: true, cell: (r) => <span className="fi-tnum">{tanggalWita(r.orderDate)}</span> },
-        { key: "status", header: "Status", cell: (r) => <>{badge(r)}{macet(r) && <span className="fi-sub fi-why">lebih dari {SAPU_MENIT} menit, menjadi Tidak pasti otomatis</span>}</> },
+        { key: "status", header: "Status", cell: (r) => <>{badge(r)}{macet(r) && <span className="fi-sub fi-why">lebih dari {SAPU_MENIT} menit, menjadi Tidak pasti otomatis</span>}{ketKredit(r)}</> },
         { key: "umur", header: "Umur", cell: (r) => r.state === "posted" ? KOSONG : <>
             <span className={`fi-tnum${r.overdue ? " fi-why" : ""}`} style={{ whiteSpace: "nowrap" }}>{usia(r.ageMinutes)}</span>
             {r.overdue && <span className="fi-sub fi-why">{lewat}</span>}
@@ -267,7 +285,7 @@ export default function AntreanFaktur({ permKeys }: { permKeys: string[] }) {
 
     const KARTU: Array<{ key: Saring; label: string; nilai: number | undefined; tone?: Tone; kecil?: string }> = [
         { key: "menggantung", label: "Menggantung", nilai: data ? (ringkas.queued ?? 0) + (ringkas.sending ?? 0) + (ringkas.unknown ?? 0) + (ringkas.rejected ?? 0) : undefined, kecil: "belum terposting" },
-        { key: "queued", label: "Antre", nilai: data ? antre : undefined, tone: "info" },
+        { key: "queued", label: "Antre", nilai: data ? ringkas.queued ?? 0 : undefined, tone: "info", kecil: ditahan ? `${ditahan} diperiksa kredit` : undefined },
         { key: "sending", label: "Mengirim", nilai: data ? ringkas.sending ?? 0 : undefined },
         { key: "unknown", label: "Tidak pasti", nilai: data ? ringkas.unknown ?? 0 : undefined, tone: ringkas.unknown ? "warn" : undefined },
         { key: "rejected", label: "Ditolak", nilai: data ? ringkas.rejected ?? 0 : undefined, tone: ringkas.rejected ? "neg" : undefined },
@@ -277,14 +295,14 @@ export default function AntreanFaktur({ permKeys }: { permKeys: string[] }) {
     const label = KARTU.find((k) => k.key === saring)?.label ?? "";
     const kosong = !data?.rows.length
         ? saring === "menggantung"
-            ? { title: "Tidak ada faktur yang menggantung", message: "Faktur baru muncul di sini setelah batch Order Principal diantrekan atau order internal dibuat fakturnya." }
+            ? { title: "Tidak ada faktur yang menggantung", message: "Faktur baru muncul di sini setelah batch Order Principal dimasukkan ke antrean atau order internal dibuat fakturnya." }
             : { title: `Tidak ada faktur ${label.toLowerCase()}`, message: "Pilih kartu lain untuk melihat status lain." }
-        : { title: "Tidak ada faktur yang sesuai saringan", message: "Ubah kata kunci atau hapus saringan principal." };
+        : { title: "Tidak ada faktur yang sesuai filter", message: "Ubah kata kunci atau hapus filter principal." };
 
     return (
         <div className="fi-page">
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Penjualan</span></li><li><span aria-current="page">Antrean Faktur</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Penjualan</span></li><li><span aria-current="page">Antrean Faktur</span></li></ol></nav>
                 <div className="fi-page-bar">
                     <h1>Antrean Faktur</h1>
                     <span className="fi-spacer" />
@@ -307,7 +325,7 @@ export default function AntreanFaktur({ permKeys }: { permKeys: string[] }) {
             )}
             {data && data.overdue > 0 && saring !== "lewat" && (
                 <MessageStrip tone="warn" title={`${data.overdue} masalah ${lewat}:`}>
-                    {data.overdueQueue} faktur di antrean{data.overdueBatches > 0 ? ` dan ${data.overdueBatches} batch belum diantrekan (${data.reviewLinesOverdue} baris perlu ditinjau)` : ""}. Masuk laporan OM.{" "}
+                    {data.overdueQueue} faktur di antrean{data.overdueBatches > 0 ? ` dan ${data.overdueBatches} batch belum masuk antrean (${data.reviewLinesOverdue} baris perlu ditinjau)` : ""}. Masuk laporan OM.{" "}
                     <button type="button" className="fi-btn fi-btn--tertiary" onClick={() => ganti("lewat")}>Tampilkan saja yang {lewat}</button>
                 </MessageStrip>
             )}
@@ -315,7 +333,7 @@ export default function AntreanFaktur({ permKeys }: { permKeys: string[] }) {
 
             {!data && list.status === "memuat" ? <div className="fi-panel"><Skeleton rows={2} label="Memuat ringkasan antrean" /></div> : (
                 // Tujuh kartu: dua kolom di ponsel supaya daftar tidak terdorong jauh ke bawah.
-                <div className="fi-kcards" role="group" aria-label="Saring menurut status" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr))" }}>
+                <div className="fi-kcards" role="group" aria-label="Filter menurut status" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr))" }}>
                     {KARTU.map((k) => (
                         <button key={k.key} type="button" className="fi-kc" aria-pressed={saring === k.key} data-tone={k.tone} onClick={() => ganti(k.key)}>
                             <span>{k.label}</span>
@@ -328,19 +346,19 @@ export default function AntreanFaktur({ permKeys }: { permKeys: string[] }) {
             )}
 
             <div className="fi-panel" style={{ padding: 0, overflow: "clip" }}>
-                <FilterBar title="Saringan" activeCount={Number(Boolean(principal))} onReset={() => { gantiPrincipal(""); gantiCari(""); }}
+                <FilterBar title="Filter" activeCount={Number(Boolean(principal))} onReset={() => { gantiPrincipal(""); gantiCari(""); }}
                     search={<FormField label="Cari">{(a11y) => <input {...a11y} className="fi-input" type="search" placeholder="SO, outlet, pelanggan, sales, nomor faktur" value={cari} onChange={(e) => gantiCari(e.target.value)} />}</FormField>}
                     fields={<FormField label="Principal">{(a11y) => <select {...a11y} className="fi-input" value={principal} onChange={(e) => gantiPrincipal(e.target.value)}><option value="">Semua principal</option>{principals.map((p) => <option key={p}>{p}</option>)}</select>}</FormField>}
                     chips={principal ? [{ label: `Principal: ${principal}`, onRemove: () => gantiPrincipal("") }] : []} />
             </div>
 
             {saring === "posted" && data && (ringkas.posted ?? 0) > data.rows.length && (
-                <MessageStrip tone="info">Daftar Terposting memuat {data.rows.length} baris TERLAMA dari {ringkas.posted} (batas server). Faktur terbaru dan hasil bacanya ada di Verifikasi balik di bawah.</MessageStrip>
+                <MessageStrip tone="info">Daftar Terposting memuat {data.rows.length} baris paling lama dari {ringkas.posted}. Faktur terbaru dan hasil bacanya ada di Verifikasi balik di bawah.</MessageStrip>
             )}
 
             <ResponsiveTable<Row> title={saring === "menggantung" ? "Antrean" : `Antrean · ${label}`} count={baris.length} columns={kolom} rows={baris} rowKey={(r) => r.orderId}
                 status={list.status} error={list.error} onRetry={muatUlang} empty={kosong}
-                selected={dipilih} onSelectedChange={setDipilih} selectableRow={(r) => r.state === "queued" && bolehUbah}
+                selected={dipilih} onSelectedChange={setDipilih} selectableRow={(r) => r.state === "queued" && !r.tahanKredit && bolehUbah}
                 rowLabel={(r) => `Pilih SO ${nomorSo(r)}`}
                 actions={
                     <div className="fi-btnrow" role="group" aria-label="Kirim ke Accurate" style={{ alignItems: "flex-end" }}>
@@ -352,7 +370,7 @@ export default function AntreanFaktur({ permKeys }: { permKeys: string[] }) {
                             onClick={() => setDialog({ jenis: "kirim" })}>
                             {dipilihSah.length ? `Kirim ${nKirim} terpilih…` : nKirim ? `Kirim ${nKirim} faktur…` : "Kirim faktur…"}
                         </Button>
-                        {alasanKirim && <p className="fi-small fi-subtle" style={{ flexBasis: "100%" }}>Kirim nonaktif: {alasanKirim}.</p>}
+                        {alasanKirim && <p className="fi-small fi-subtle" style={{ flexBasis: "100%" }}>Belum bisa kirim: {alasanKirim}.</p>}
                     </div>
                 }
                 mobileItem={(r) => (
@@ -361,19 +379,18 @@ export default function AntreanFaktur({ permKeys }: { permKeys: string[] }) {
                             meta={`${principalDari(r.orderId)} · ${tanggalWita(r.orderDate)}${r.overdue ? ` · ${lewat}` : ""}${r.lastError ? ` · ${kalimatAccurate(r.lastError)}` : ""}`}
                             badge={badge(r)} />
                         {perluCekNpl(r) && <div style={{ padding: "0 14px 6px" }}>{selNpl(r)}</div>}
+                        {ketKredit(r) && <div style={{ padding: "0 14px 6px" }}>{ketKredit(r)}</div>}
                         <div style={{ padding: "0 14px 10px" }}>{aksiBaris(r)}</div>
                     </div>
                 )} />
-            <p className="fi-small fi-subtle">
-                Hanya baris Antre yang bisa dipilih; tanpa pilihan, Kirim mengambil yang antre paling lama (maks. {MAKS_KIRIM} per tekan). Tidak pasti berarti
-                Accurate tidak memberi jawaban yang pasti; fakturnya mungkin sudah terbentuk, jadi baris itu tidak pernah dikirim ulang; selesaikan lewat pencarian.
-                Mengirim lebih dari {SAPU_MENIT} menit otomatis menjadi Tidak pasti.
-            </p>
+            <p className="fi-small fi-subtle">Hanya baris Antre yang bisa dipilih. Tanpa pilihan, Kirim mengambil yang antre paling lama (maks. {MAKS_KIRIM} per tekan).</p>
+            <details><summary>Arti Tidak pasti</summary><p className="fi-small">Accurate tidak memberi jawaban yang pasti, jadi fakturnya mungkin sudah terbentuk. Baris itu tidak pernah dikirim ulang; selesaikan lewat pencarian.
+                Mengirim lebih dari {SAPU_MENIT} menit otomatis menjadi Tidak pasti.</p></details>
 
             <VerifikasiBalik bolehUbah={bolehUbah} load={verif} muatUlang={muatVerif} />
 
             {data && data.pendingBatches.length > 0 && (
-                <ResponsiveTable<Batch> title="Batch belum diantrekan" count={data.pendingBatches.length} columns={kolomBatch} rows={data.pendingBatches} rowKey={(b) => b.id}
+                <ResponsiveTable<Batch> title="Batch belum masuk antrean" count={data.pendingBatches.length} columns={kolomBatch} rows={data.pendingBatches} rowKey={(b) => b.id}
                     empty={{ title: "Tidak ada batch tertahan" }}
                     mobileItem={(b) => <ListItem href="/principal-order" doc={b.fileName} amount={usia(b.ageMinutes)} title={`${b.principal} · ${b.lineCount} baris · ${b.reviewCount} perlu ditinjau`}
                         meta={`diunggah ${waktuWita(b.uploadedAt)} WITA`} badge={b.overdue ? <StatusBadge tone="warn">{Lewat}</StatusBadge> : undefined} />} />
@@ -398,6 +415,7 @@ export default function AntreanFaktur({ permKeys }: { permKeys: string[] }) {
             {dialog?.jenis === "antreUlang" && <AntreUlangDialog row={dialog.row} onClose={tutupDialog} onSelesai={aksiSelesai} onTidakPasti={tidakPastiTerjadi} />}
             {dialog?.jenis === "buang" && <BuangDialog row={dialog.row} onClose={tutupDialog} onSelesai={aksiSelesai} onTidakPasti={tidakPastiTerjadi} />}
             {dialog?.jenis === "riwayat" && <RiwayatDialog row={dialog.row} onClose={tutupDialog} />}
+            {ajuan && <FormAjukan ajuan={ajuan} onTutup={() => setAjuan(null)} onJadi={(kabar) => { setAjuan(null); setDipilih(new Set()); setAksi({ tone: "pos", judul: kabar, isi: "Fakturnya tidak ikut terkirim sampai Credit Control memutuskan." }); muatSemua(); }} />}
         </div>
     );
 }

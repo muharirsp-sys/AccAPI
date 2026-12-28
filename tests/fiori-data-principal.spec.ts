@@ -205,7 +205,7 @@ test("Object Page: kepala (kode tetap), Varian, Alias (alias kode tanpa Hapus), 
     await page.getByRole("button", { name: "Muat riwayat lebih lama" }).click();
     await expect(r).toHaveCount(25);
     await expect(r.last()).toContainText("Principal dibuat");
-    await expect(r.last()).toContainText("benih S7-2");
+    await expect(r.last()).toContainText("data awal S7-2");
     await expect(page.getByRole("button", { name: "Muat riwayat lebih lama" })).toHaveCount(0);
     // React Strict Mode (dev) bisa memanggil efek dua kali: halaman pertama dihitung "minimal 1", halaman berkursor TEPAT 1.
     const pertama = c.riwayat.filter((x) => !x.includes("sebelum="));
@@ -306,7 +306,7 @@ test("Nonaktif principal: dialog menyebut nama; batal tidak mengirim; sesudahnya
     await expect(page.locator(".fi-oph").getByRole("button", { name: "Aktifkan…" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Tambah varian…" })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Tambah alias…" })).toBeDisabled();
-    await expect(page.locator("#p-varian")).toContainText("Terkunci: Principal nonaktif, aktifkan dulu.");
+    await expect(page.locator("#p-varian")).toContainText("Belum bisa diubah: Principal nonaktif, aktifkan dulu.");
     await expect(daftar(page).getByRole("button", { name: /PRINCIPLE A/ })).toContainText("Nonaktif");
     await expect(page.getByRole("list", { name: "Riwayat principal" }).getByRole("listitem").first()).toContainText("Principal dinonaktifkan");
 });
@@ -380,7 +380,7 @@ test("Galat 409 ALIAS_TABRAKAN dan 403 tampil dengan kalimat server di dialog; 4
 
     await page.locator(".fi-oph").getByRole("button", { name: "Nonaktifkan…" }).click();
     await dialog(page).getByRole("button", { name: "Nonaktifkan", exact: true }).click();
-    await expect(dialog(page).getByRole("alert")).toContainText("Forbidden. Akun Anda belum berhak atas aksi ini");
+    await expect(dialog(page).getByRole("alert")).toContainText("Akun Anda belum berhak melakukan ini");
     await expect(dialog(page)).toBeVisible();
     expect(c.get).toBe(sesudah409); // 403 tidak memuat ulang
 });
@@ -401,7 +401,7 @@ test("Jawaban hilang saat tulis = 'belum pasti' + muat ulang tanpa ulang otomati
 
 test("Galat muat tampil sebagai galat (bukan daftar kosong), kalimat server + Coba lagi; kosong sungguhan = Belum ada principal", async ({ page }) => {
     let gagal = true;
-    await pasang(page, { get: () => (gagal ? json({ ok: false, code: "PRINCIPAL_DDL_BELUM", error: "Penjaga database principal belum terpasang persis. Hubungi IT Support. Perubahan tidak disimpan." }, 503) : undefined) });
+    await pasang(page, { get: () => (gagal ? json({ ok: false, code: "PRINCIPAL_DDL_BELUM", error: "Pengaturan database principal belum lengkap. Hubungi IT Support. Perubahan tidak disimpan." }, 503) : undefined) });
     await page.goto("/data-principal", NAV);
     await expect(page.getByRole("alert").filter({ hasText: "Daftar principal gagal dimuat" })).toContainText("Hubungi IT Support", NAV);
     await expect(page.getByRole("heading", { name: "Belum ada principal" })).toHaveCount(0);
@@ -420,7 +420,7 @@ test("Tanpa upload & delete: baca-saja, semua tombol tulis tersembunyi (bukan no
     await tanpaIzin(page, ["principles.upload", "principles.delete"]);
     const c = await pasang(page);
     await page.goto("/data-principal", NAV);
-    await expect(page.getByRole("status").filter({ hasText: "Baca-saja." })).toBeVisible(NAV);
+    await expect(page.getByRole("status").filter({ hasText: "Hanya bisa dilihat." })).toBeVisible(NAV);
     await pilih(page, "PRINCIPLE A");
     await expect(page.getByRole("heading", { name: "PRINCIPLE A", exact: true })).toBeVisible();
     await expect(page.getByRole("list", { name: "Alias PRINCIPLE A" }).getByRole("listitem")).toHaveCount(3);
@@ -441,7 +441,7 @@ test("Hanya upload (tanpa delete): tambah/nonaktif tampil, Hapus alias tersembun
     await expect(page.getByRole("button", { name: "Tambah principal…" })).toBeEnabled();
     await expect(page.locator(".fi-oph").getByRole("button", { name: "Nonaktifkan…" })).toBeEnabled();
     await expect(page.getByRole("button", { name: /^Hapus alias/ })).toHaveCount(0);
-    await expect(page.getByRole("status").filter({ hasText: "Baca-saja." })).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: "Hanya bisa dilihat." })).toHaveCount(0);
 });
 
 test("Ponsel 390 px: daftar → detail dengan Kembali, tanpa gulir menyamping; dialog muat di layar", async ({ page }) => {

@@ -5,10 +5,10 @@
  * Main Functions: `workbookRouteParsers`.
  * Side Effects: Tidak ada; hanya memetakan route key ke parser yang sesuai.
  */
-import { parsePurchaseReturnBulkSaveWorkbook } from "./purchaseReturnBulkSave";
 import type { WorkbookRouteParser } from "./types";
 
 export const workbookRouteParsers: Partial<Record<string, WorkbookRouteParser>> = {
-  purchaseReturnBulkSave: parsePurchaseReturnBulkSaveWorkbook,
+  // Dimuat saat dipakai: parser ini membawa pustaka Excel (±300 KB) yang tidak perlu ikut saat halaman dibuka.
+  purchaseReturnBulkSave: async (a) => (await import("./purchaseReturnBulkSave")).parsePurchaseReturnBulkSaveWorkbook(a),
 };
 

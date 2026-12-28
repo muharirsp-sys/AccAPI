@@ -28,7 +28,7 @@ export async function POST(request: Request, context: Context) {
     const actor = await requireOffSession();
     if (!actor)
       return NextResponse.json(
-        { ok: false, error: "Anda tidak memiliki akses untuk melakukan tindakan ini." },
+        { ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." },
         { status: 401 },
       );
     const gate = await requirePermissionH("off_program_control.claim_review");
@@ -42,7 +42,7 @@ export async function POST(request: Request, context: Context) {
       );
     if (actor.role !== "admin" && await isOffPeriodClosedForBatch(data.batch)) {
       return NextResponse.json(
-        { ok: false, error: "Periode ini sudah ditutup dan tidak dapat diubah." },
+        { ok: false, error: "Periode ini sudah ditutup, jadi tidak bisa diubah." },
         { status: 409 },
       );
     }
@@ -94,14 +94,14 @@ export async function POST(request: Request, context: Context) {
       const updated = await getBatchWithItems(id);
       return NextResponse.json({
         ok: true,
-        message: "Pengajuan dikembalikan oleh Claim untuk diperbaiki.",
+        message: "Pengajuan dikembalikan Klaim untuk diperbaiki.",
         batch: updated ? publicBatch(updated.batch) : null,
       });
     }
 
     if (action !== "approve")
       return NextResponse.json(
-        { ok: false, error: "Action Claim tidak valid." },
+        { ok: false, error: "Tindakan tidak dikenali." },
         { status: 400 },
       );
 
@@ -110,24 +110,24 @@ export async function POST(request: Request, context: Context) {
 
     if (!claimSubmittedDate)
       return NextResponse.json(
-        { ok: false, error: "Tanggal Diajukan wajib diisi." },
+        { ok: false, error: "Tanggal diajukan wajib diisi." },
         { status: 400 },
       );
     if (!claimDeadline)
       return NextResponse.json(
-        { ok: false, error: "Deadline Claim wajib diisi." },
+        { ok: false, error: "Deadline klaim wajib diisi." },
         { status: 400 },
       );
     if (!note)
       return NextResponse.json(
-        { ok: false, error: "Keterangan kelengkapan wajib diisi sebelum submit validasi Claim." },
+        { ok: false, error: "Keterangan kelengkapan wajib diisi sebelum klaim disetujui." },
         { status: 400 },
       );
     // #10: Status dokumen Lengkap/Kurang/Revisi. Hanya "Lengkap" yang boleh approve
     // (terima "Aman" sebagai nilai legacy agar data lama tetap kompatibel).
     if (completenessStatus !== "Lengkap" && completenessStatus !== "Aman")
       return NextResponse.json(
-        { ok: false, error: "Status Kelengkapan harus Lengkap untuk approve." },
+        { ok: false, error: "Batch hanya bisa disetujui bila kelengkapannya Lengkap." },
         { status: 400 },
       );
     const sendiri = resolveAlasanSendiri(data.batch.createdBy, actor.id, body.alasanSendiri);
@@ -162,13 +162,13 @@ export async function POST(request: Request, context: Context) {
     const updated = await getBatchWithItems(id);
     return NextResponse.json({
       ok: true,
-      message: "Claim menyetujui pengajuan dan meneruskan ke OM.",
+      message: "Pengajuan disetujui Klaim dan diteruskan ke OM.",
       batch: updated ? publicBatch(updated.batch) : null,
     });
   } catch (error) {
     console.error("[OFF CLAIM REVIEW ERROR]", error);
     return NextResponse.json(
-      { ok: false, error: "Gagal memproses validasi Claim." },
+      { ok: false, error: "Gagal memproses validasi Klaim." },
       { status: 500 },
     );
   }

@@ -46,9 +46,8 @@ const angka = (n: number) => new Intl.NumberFormat("id-ID").format(Math.round(n)
 
 /** Kalimat penolakan 409 DI_LUAR_RADIUS (tampil di layar kunjungan apa adanya). */
 export function kalimatLuarRadius(h: Extract<HasilRadius, { dalam: false }>, akurasiM: number, tahap: "check-in" | "check-out"): string {
-    return `Lokasi ${tahap} Anda ±${angka(h.jarakM)} m dari titik toko (batas ${h.radiusM} m untuk ${LABEL_STATUS_TITIK[h.statusTitik].toLowerCase()}, `
-        + `ditambah toleransi akurasi GPS ±${angka(h.toleransiM)} m dari akurasi ±${angka(akurasiM)} m). Pastikan Anda di depan toko lalu tekan Coba lagi, `
-        + `atau ajukan ke IT dengan alasan bila titik toko memang keliru.`;
+    return `Lokasi ${tahap} Anda ±${angka(h.jarakM)} m dari titik toko. Batasnya ${h.radiusM} m, ditambah ${angka(h.toleransiM)} m karena akurasi GPS ponsel ±${angka(akurasiM)} m. `
+        + `Pastikan Anda di depan toko, lalu tekan Coba lagi. Bila titik tokonya yang salah, ajukan ke IT dengan alasannya.`;
 }
 
 /** Alasan pengajuan: ter-trim, MIN_ALASAN..MAKS_ALASAN huruf; selain itu null. */

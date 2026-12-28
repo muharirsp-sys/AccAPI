@@ -142,7 +142,7 @@ test("Cari (debounce), Hanya nomor INV, halaman; pencarian tanpa hasil ≠ cache
     await expect(main.getByText("matikan “Hanya nomor INV”")).toBeVisible();
     expect(minta.filter((m) => m.has("q")).map((m) => `${m.get("q")}@${m.get("page")}`)).toEqual(["KN0199@1"]);
     expect(minta.at(-1)!.has("all")).toBe(false);
-    await expect(main.getByText("Belum ada faktur di cache.")).toHaveCount(0);
+    await expect(main.getByText("Belum ada faktur tersimpan.")).toHaveCount(0);
     await main.getByLabel("Hanya nomor INV").uncheck();
     await expect.poll(() => minta.at(-1)!.get("all")).toBe("1");
     await expect(main.getByText("Coba sebagian nomor (mis. KN01412) atau nama pelanggan.")).toBeVisible();
@@ -150,7 +150,7 @@ test("Cari (debounce), Hanya nomor INV, halaman; pencarian tanpa hasil ≠ cache
 
     mode = "kosong";
     await main.getByLabel("Cari faktur").fill("");
-    await expect(main.getByText("Belum ada faktur di cache.")).toBeVisible();
+    await expect(main.getByText("Belum ada faktur tersimpan.")).toBeVisible();
     await expect(main.getByText(/Tidak ada faktur yang cocok/)).toHaveCount(0);
 
     // Galat pemuatan pertama: bukan kosong; 502 HTML dan putus tidak menampilkan HTML mentah.
@@ -158,7 +158,7 @@ test("Cari (debounce), Hanya nomor INV, halaman; pencarian tanpa hasil ≠ cache
         mode = m;
         await page.reload(NAV);
         await expect(main.getByRole("alert").filter({ hasText: teks })).toContainText("Ini bukan daftar kosong.", NAV);
-        await expect(main.getByText("Belum ada faktur di cache.")).toHaveCount(0);
+        await expect(main.getByText("Belum ada faktur tersimpan.")).toHaveCount(0);
         await expect(main).not.toContainText("Bad Gateway");
     }
     await page.screenshot({ path: "test-results/fiori-faktur-galat.png", fullPage: true });

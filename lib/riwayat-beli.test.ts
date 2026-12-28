@@ -237,8 +237,8 @@ test("route 200: bentuk jawaban; barang yang KINI tak bisa diorder (cabang lain 
     const per = Object.fromEntries(j.items.map((x: { code: string }) => [x.code, x]));
     assert.deepEqual([per["A-1"].name, per["A-1"].bisaDiorder, per["A-1"].alasan], ["BARANG A", true, null]); // nama master menang
     assert.deepEqual([per["B-1"].bisaDiorder, per["B-1"].alasan], [false, "barang cabang CABANG B"]);
-    assert.deepEqual([per["A-5"].bisaDiorder, per["A-5"].alasan], [false, "nonaktif (suspended) di Accurate"]);
-    assert.deepEqual([per["A-9"].name, per["A-9"].bisaDiorder, per["A-9"].alasan], ["BARANG HILANG", false, "tidak ada di master Accurate"]);
+    assert.deepEqual([per["A-5"].bisaDiorder, per["A-5"].alasan], [false, "nonaktif di Accurate"]);
+    assert.deepEqual([per["A-9"].name, per["A-9"].bisaDiorder, per["A-9"].alasan], ["BARANG HILANG", false, "tidak ada di data Accurate"]);
     // SATU kueri faktur per pelanggan, dengan kode pelanggan sebagai parameter (indeks customer_no), bukan disisipkan ke teks SQL.
     const kf = r.log.execute.filter((s) => s.includes("sales_invoice"));
     assert.equal(kf.length, 1);

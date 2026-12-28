@@ -117,14 +117,14 @@
     "toasts": [
       [
         "loading",
-        "Membedah Format Pelunasan Internal...",
+        "Membaca Format Pelunasan…",
         {
           "id": "parse"
         }
       ],
       [
         "loading",
-        "Menarik data Cabang dari 6 tagihan Invoice...",
+        "Membaca cabang 6 faktur…",
         {
           "id": "parse"
         }
@@ -135,7 +135,7 @@
       ],
       [
         "success",
-        "Format Pelunasan dikonversi menjadi 2 Sales Receipt.",
+        "Format Pelunasan siap menjadi 2 pelunasan.",
         {
           "id": "parse"
         }
@@ -345,21 +345,21 @@
     "toasts": [
       [
         "loading",
-        "Membedah Format Pelunasan Internal...",
+        "Membaca Format Pelunasan…",
         {
           "id": "parse"
         }
       ],
       [
         "loading",
-        "Menarik data Cabang dari 9 tagihan Invoice...",
+        "Membaca cabang 9 faktur…",
         {
           "id": "parse"
         }
       ],
       [
         "success",
-        "Format Pelunasan dikonversi menjadi 4 Sales Receipt.",
+        "Format Pelunasan siap menjadi 4 pelunasan.",
         {
           "id": "parse"
         }
@@ -576,21 +576,21 @@
     "toasts": [
       [
         "loading",
-        "Membedah Format Pelunasan Internal...",
+        "Membaca Format Pelunasan…",
         {
           "id": "parse"
         }
       ],
       [
         "loading",
-        "Menarik data Cabang dari 3 tagihan Invoice...",
+        "Membaca cabang 3 faktur…",
         {
           "id": "parse"
         }
       ],
       [
         "success",
-        "Format Pelunasan dikonversi menjadi 4 Sales Receipt.",
+        "Format Pelunasan siap menjadi 4 pelunasan.",
         {
           "id": "parse"
         }
@@ -779,14 +779,14 @@
     "toasts": [
       [
         "loading",
-        "Membedah Format Pelunasan Internal...",
+        "Membaca Format Pelunasan…",
         {
           "id": "parse"
         }
       ],
       [
         "loading",
-        "Menarik data Cabang dari 4 tagihan Invoice...",
+        "Membaca cabang 4 faktur…",
         {
           "id": "parse"
         }
@@ -797,7 +797,7 @@
       ],
       [
         "success",
-        "Format Pelunasan dikonversi menjadi 3 Sales Receipt.",
+        "Format Pelunasan siap menjadi 3 pelunasan.",
         {
           "id": "parse"
         }
@@ -1011,28 +1011,28 @@
     "toasts": [
       [
         "loading",
-        "Membedah Format Pelunasan Internal...",
+        "Membaca Format Pelunasan…",
         {
           "id": "parse"
         }
       ],
       [
         "loading",
-        "Mencari 5 referensi Retur Penjualan...",
+        "Mencari 5 nomor Retur Penjualan di Accurate…",
         {
           "id": "parse"
         }
       ],
       [
         "loading",
-        "Menarik data Cabang dari 5 tagihan Invoice...",
+        "Membaca cabang 5 faktur…",
         {
           "id": "parse"
         }
       ],
       [
         "success",
-        "Format Pelunasan dikonversi menjadi 4 Sales Receipt.",
+        "Format Pelunasan siap menjadi 4 pelunasan.",
         {
           "id": "parse"
         }
@@ -1183,21 +1183,21 @@
     "toasts": [
       [
         "loading",
-        "Membedah Format Pelunasan Internal...",
+        "Membaca Format Pelunasan…",
         {
           "id": "parse"
         }
       ],
       [
         "loading",
-        "Mencari 2 referensi Retur Penjualan...",
+        "Mencari 2 nomor Retur Penjualan di Accurate…",
         {
           "id": "parse"
         }
       ],
       [
         "loading",
-        "Menarik data Cabang dari 3 tagihan Invoice...",
+        "Membaca cabang 3 faktur…",
         {
           "id": "parse"
         }
@@ -1208,7 +1208,7 @@
       ],
       [
         "success",
-        "Format Pelunasan dikonversi menjadi 5 Sales Receipt.",
+        "Format Pelunasan siap menjadi 5 pelunasan.",
         {
           "id": "parse"
         }
@@ -1376,7 +1376,7 @@
         "BG Tetap Diproses": 0,
         "Biaya Tetap Diproses": 0,
         "Ket. All Trx": "",
-        "Aksi Manual": "Retur GAGAL DIBACA dari Accurate (belum tentu tidak ada): ulangi pratinjau di menit sepi sebelum input manual"
+        "Aksi Manual": "Retur gagal dibaca dari Accurate (belum tentu tidak ada): ulangi pratinjau di menit sepi sebelum input manual"
       },
       {
         "Invoice No": "INV/2610/XX00065",
@@ -1395,32 +1395,32 @@
     "toasts": [
       [
         "loading",
-        "Membedah Format Pelunasan Internal...",
+        "Membaca Format Pelunasan…",
         {
           "id": "parse"
         }
       ],
       [
         "loading",
-        "Mencari 4 referensi Retur Penjualan...",
+        "Mencari 4 nomor Retur Penjualan di Accurate…",
         {
           "id": "parse"
         }
       ],
       [
         "loading",
-        "Menarik data Cabang dari 4 tagihan Invoice...",
+        "Membaca cabang 4 faktur…",
         {
           "id": "parse"
         }
       ],
       [
         "warning",
-        "2 baris retur yang belum ditemukan di Accurate dilewati sementara. Contoh: INV/2610/XX00064 [RB-0007], INV/2610/XX00065 [RB-0008]. 1 di antaranya GAGAL DIBACA dari Accurate (Accurate sibuk/timeout), belum tentu tidak ada: ulangi pratinjau di luar menit :00/:15/:30/:45 sebelum input manual."
+        "2 baris retur yang belum ditemukan di Accurate dilewati sementara. Contoh: INV/2610/XX00064 [RB-0007], INV/2610/XX00065 [RB-0008]. 1 di antaranya gagal dibaca dari Accurate (Accurate sibuk atau tidak menjawab), belum tentu tidak ada: ulangi pratinjau di luar menit :00/:15/:30/:45 sebelum input manual."
       ],
       [
         "success",
-        "Format Pelunasan dikonversi menjadi 3 Sales Receipt.",
+        "Format Pelunasan siap menjadi 3 pelunasan.",
         {
           "id": "parse"
         }
@@ -1599,21 +1599,21 @@
     "toasts": [
       [
         "loading",
-        "Membedah Format Pelunasan Internal...",
+        "Membaca Format Pelunasan…",
         {
           "id": "parse"
         }
       ],
       [
         "loading",
-        "Menarik data Cabang dari 4 tagihan Invoice...",
+        "Membaca cabang 4 faktur…",
         {
           "id": "parse"
         }
       ],
       [
         "success",
-        "Format Pelunasan dikonversi menjadi 3 Sales Receipt.",
+        "Format Pelunasan siap menjadi 3 pelunasan.",
         {
           "id": "parse"
         }
@@ -1712,7 +1712,7 @@
     "toasts": [
       [
         "loading",
-        "Membedah Format Pelunasan Internal...",
+        "Membaca Format Pelunasan…",
         {
           "id": "parse"
         }
@@ -1723,7 +1723,7 @@
       ],
       [
         "success",
-        "Format Pelunasan dikonversi menjadi 2 Sales Receipt.",
+        "Format Pelunasan siap menjadi 2 pelunasan.",
         {
           "id": "parse"
         }
@@ -1794,28 +1794,28 @@
     "toasts": [
       [
         "loading",
-        "Membedah Format Pelunasan Internal...",
+        "Membaca Format Pelunasan…",
         {
           "id": "parse"
         }
       ],
       [
         "loading",
-        "Mencari 2 referensi Retur Penjualan...",
+        "Mencari 2 nomor Retur Penjualan di Accurate…",
         {
           "id": "parse"
         }
       ],
       [
         "loading",
-        "Menarik data Cabang dari 2 tagihan Invoice...",
+        "Membaca cabang 2 faktur…",
         {
           "id": "parse"
         }
       ],
       [
         "success",
-        "Format Pelunasan dikonversi menjadi 1 Sales Receipt.",
+        "Format Pelunasan siap menjadi 1 pelunasan.",
         {
           "id": "parse"
         }
@@ -1893,28 +1893,28 @@
     "toasts": [
       [
         "loading",
-        "Membedah Format Pelunasan Internal...",
+        "Membaca Format Pelunasan…",
         {
           "id": "parse"
         }
       ],
       [
         "loading",
-        "Mencari 2 referensi Retur Penjualan...",
+        "Mencari 2 nomor Retur Penjualan di Accurate…",
         {
           "id": "parse"
         }
       ],
       [
         "loading",
-        "Menarik data Cabang dari 2 tagihan Invoice...",
+        "Membaca cabang 2 faktur…",
         {
           "id": "parse"
         }
       ],
       [
         "success",
-        "Format Pelunasan dikonversi menjadi 1 Sales Receipt.",
+        "Format Pelunasan siap menjadi 1 pelunasan.",
         {
           "id": "parse"
         }

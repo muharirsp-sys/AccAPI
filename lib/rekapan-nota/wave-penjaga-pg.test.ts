@@ -207,7 +207,7 @@ test("BL-24: exception ditutup Selesai/Abaikan beralasan; 409 bila sudah ditutup
 
     const ditahan = await transisi(w, "confirm");
     assert.equal(ditahan.status, 409);
-    assert.match(String(ditahan.body.error), /2 exception konversi/);
+    assert.match(String(ditahan.body.error), /2 masalah isi per karton/);
 
     const detail = await jawab(rWaveId.GET(new Request(`http://app.test/x/${w}`), ctx(w)));
     const beda = (detail.body.exception as Array<Record<string, unknown>>).find((e) => e.jenis === "KONVERSI_BEDA_DENGAN_EXPORT");

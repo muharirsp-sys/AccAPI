@@ -17,7 +17,7 @@ import { labelTipe } from "@/lib/off-program-control/program-type";
 import { canReviewClaim } from "@/lib/off-program-control/workflow";
 import { matchesSearch, normalizeSearchText } from "@/lib/off-program-control/search";
 import { rupiah } from "@/lib/promo-ui";
-import { KOSONG } from "@/lib/tampil";
+import { KOSONG, kecilAwal } from "@/lib/tampil";
 
 export { waktuWita } from "@/lib/tampil";
 
@@ -108,7 +108,7 @@ const LABEL_STATUS: Record<string, string> = {
     "Not Started": "Belum dimulai",
     Approved: "Disetujui",
     Cancelled: "Dibatalkan",
-    "Overpaid - Pending Refund": "Kelebihan dana, menunggu pengembalian",
+    "Overpaid - Pending Refund": "Kelebihan bayar, menunggu pengembalian",
     "Pending Refund": "Menunggu pengembalian",
     "Partially Refunded": "Sebagian dikembalikan",
     "Fully Refunded": "Sudah dikembalikan penuh",
@@ -356,7 +356,7 @@ export function izinAksi(peran: OffRole, aksi: OffAction): string | undefined {
     if (canPerformOffAction(peran, aksi)) return undefined;
     return peran === "manager"
         ? "Manager hanya membaca OFF Program Control. Aksi ini milik Supervisor, Sales Manager, Klaim, OM, atau Keuangan."
-        : "Peran OFF Anda tidak mencakup aksi ini.";
+        : "Peran OFF Anda belum boleh melakukan ini.";
 }
 
 /**
@@ -425,7 +425,7 @@ const AKSI_AUDIT: Record<string, string> = {
     final_remind_incomplete_documents: "Mengingatkan kelengkapan berkas", complete: "Menyelesaikan verifikasi final",
     final_claim_overpaid: "Verifikasi final: ada selisih yang harus dikembalikan", submit_refund: "Mengajukan pengembalian selisih",
     verify_refund: "Memverifikasi pengembalian", reject_refund: "Menolak pengembalian", refund_settled: "Selisih lunas dikembalikan",
-    legacy_type_migrated: "Tipe program lama dipetakan", audit_correction: "Koreksi riwayat", period_closed: "Periode ditutup",
+    legacy_type_migrated: "Jenis program lama disesuaikan", audit_correction: "Koreksi riwayat", period_closed: "Periode ditutup",
     period_unlocked: "Kunci periode dibuka",
 };
 export const labelAksiAudit = (action: string) => AKSI_AUDIT[action] ?? "Aksi lain";
@@ -502,7 +502,7 @@ export function labelTipeItem(i: Pick<ItemOpc, "type" | "typeNote">): string {
  * Dipakai form Supervisor, form batch CLM, dan mode latihan supaya kalimatnya sama di semua tempat.
  */
 export const BANTUAN_KOLOM = {
-    supervisorName: "Nama Anda sebagai pengaju. Tercetak di PDF pengajuan.",
+    supervisorName: "Nama Anda yang mengajukan. Tercetak di PDF pengajuan.",
     principal: "Principal pemilik program, sesuai kop surat program.",
     kodePrincipal: "Terisi otomatis dari principal.",
     gelombang: "Urutan pengajuan principal ini di bulan yang sama. Terisi otomatis.",
@@ -541,8 +541,8 @@ export function progresBatch(b: Parameters<typeof infoTahap>[0], items: ItemOpc[
     const ke = info.posisi + 1;
     const teksTahap = info.kunci === "dibatalkan" ? "Dibatalkan"
         : info.kunci === "selesai" ? `Selesai, tahap ${dari} dari ${dari}`
-        : info.posisi === 0 ? `Tahap 1 dari ${dari}: ${info.label.toLowerCase()}, belum dikirim ke Sales Manager`
-        : `Tahap ${ke} dari ${dari}: ${info.label.toLowerCase()}`;
+        : info.posisi === 0 ? `Tahap 1 dari ${dari}: ${kecilAwal(info.label)}, belum dikirim ke Sales Manager`
+        : `Tahap ${ke} dari ${dari}: ${kecilAwal(info.label)}`;
     const final = ["final", "selesai"].includes(info.kunci);
     const punya = (i: ItemOpc) => (final
         ? Boolean(i.finalKwt || i.finalSkp || i.finalFp || i.finalPc || i.finalFoto || i.finalRekap || i.finalOthers)

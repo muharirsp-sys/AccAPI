@@ -138,7 +138,7 @@ test("kosong: belum ada faktur ≠ tidak cocok dengan cabang", async ({ page }) 
     await page.setViewportSize({ width: 1366, height: 900 });
     await buka(page);
     await expect(page.getByRole("heading", { name: "Belum ada faktur bulan ini" })).toBeVisible(NAV);
-    await expect(page.getByText("Tidak ada faktur penjualan (INV) pada bulan ini dalam cakupan Anda.")).toBeVisible();
+    await expect(page.getByText("Tidak ada faktur penjualan (INV) pada bulan ini untuk tim yang Anda pegang.")).toBeVisible();
     await page.getByLabel("Cabang").selectOption("CABANG B");
     await expect(page.getByRole("heading", { name: "Tidak ada yang cocok" })).toBeVisible();
     await page.screenshot({ path: "test-results/laporan-sales-harian-kosong.png" });
@@ -200,11 +200,11 @@ test("galat ganti bulan: data bulan lama tetap tampil tetapi judul menyebut bula
 });
 
 test("akun belum tertaut hierarki: 403 berkode menampilkan pesan server, bukan tabel kosong", async ({ page }) => {
-    await pasang(page, () => json({ kode: "HIERARKI_BELUM_TERTAUT", error: "Akun belum tertaut ke hierarki. Hubungi Admin." }, 403));
+    await pasang(page, () => json({ kode: "HIERARKI_BELUM_TERTAUT", error: "Akun Anda belum terhubung ke struktur tim. Hubungi Admin." }, 403));
     await page.setViewportSize({ width: 1366, height: 900 });
     await buka(page);
     const galat = page.getByRole("alert").filter({ hasText: "Monitoring Harian belum berhasil dimuat." });
-    await expect(galat).toContainText("Akun belum tertaut ke hierarki. Hubungi Admin.", NAV);
+    await expect(galat).toContainText("Akun Anda belum terhubung ke struktur tim. Hubungi Admin.", NAV);
     await expect(page.getByRole("heading", { name: "Belum ada faktur bulan ini" })).toHaveCount(0);
 });
 

@@ -1,6 +1,6 @@
 # Tujuan: Membangun image standalone Next.js dan menolak startup production tanpa PostgreSQL runtime.
 # Caller: GitHub Actions deploy.yml dan operator Docker/Coolify.
-# Dependensi: Node.js 22, package-lock.json, Next.js standalone output, init-db.mjs, dan migrate-pg.mjs.
+# Dependensi: Node.js 22, package-lock.json, Next.js standalone output, migrate-pg.mjs, dan seed-insentif-sales.mjs.
 # Main Functions: Install dependency, build frontend, copy artifact minimum, validate DATABASE_URL, start migrations/server.
 # Side Effects: Build filesystem image; startup dapat menjalankan migrasi PostgreSQL aditif sebelum membuka port 3000.
 FROM node:22-slim AS deps
@@ -40,11 +40,10 @@ ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0 \
     PORT=3000
 
-# standalone self-contains server.js + node_modules (incl. @libsql/client for init-db)
+# standalone self-contains server.js + node_modules (incl. @libsql/client for seed-insentif-sales)
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/public ./public
-COPY --from=builder /app/scripts/init-db.mjs ./scripts/init-db.mjs
 COPY --from=builder /app/scripts/migrate-pg.mjs ./scripts/migrate-pg.mjs
 COPY --from=builder /app/scripts/seed-insentif-sales.mjs ./scripts/seed-insentif-sales.mjs
 
@@ -56,4 +55,4 @@ ARG GIT_SHA=unknown
 ENV APP_COMMIT_SHA=$GIT_SHA
 
 EXPOSE 3000
-CMD ["sh", "-c", "case \"${DATABASE_URL:-}\" in postgres://*|postgresql://*) ;; *) echo 'DATABASE_URL must be an injected PostgreSQL URL' >&2; exit 1;; esac; node scripts/init-db.mjs && node scripts/migrate-pg.mjs && node server.js"]
+CMD ["sh", "-c", "case \"${DATABASE_URL:-}\" in postgres://*|postgresql://*) ;; *) echo 'DATABASE_URL must be an injected PostgreSQL URL' >&2; exit 1;; esac; node scripts/migrate-pg.mjs && node server.js"]

@@ -6,6 +6,7 @@
  * Dependensi: ../shared (Scope, BRIEFING_AGENDA, hariIniWita, ambilFk, tulisFk, useIzinFk), lib/tampil (waktuWita), components/fiori/{core,interactive},
  *   lib/rekapan-nota/ui (tanggalPendek).
  * Main Functions: TabBriefing (default).
+ *   ../Analisis (BahanBriefing, P1.4: Sales tertinggal dan tugas jatuh tempo; hanya dibaca).
  * Side Effects: GET /api/form-kontrol/briefing?spvName&date; POST /api/form-kontrol/briefing (payload sama dengan hari ini).
  */
 "use client";
@@ -16,6 +17,7 @@ import { Button, MessageStrip, Section, Skeleton } from "@/components/fiori/core
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { KOSONG as TANDA_KOSONG, waktuWita } from "@/lib/tampil";
+import { BahanBriefing } from "../Analisis";
 import { BRIEFING_AGENDA, TulisTidakPasti, ambilFk, hariIniWita, tulisFk, useIzinFk, type Scope } from "../shared";
 
 type Sesi = "pagi" | "sore";
@@ -48,9 +50,9 @@ export default function TabBriefing({ scope }: { scope: Scope }) {
     const sesiIni = (load.data ?? []).filter((b) => b.session === sesi);
     const terakhir = sesiIni.map((b) => b.createdAt).filter(Boolean).sort().at(-1) ?? null;
     const blokir = izin
-        ?? (!spvName ? "Akun ini tidak tertaut ke nama SPV; briefing diisi oleh akun SPV." : undefined)
-        ?? (tidakPasti ? "Hasil simpan terakhir belum pasti; muat ulang untuk memeriksa sebelum menyimpan lagi." : undefined)
-        ?? (load.status !== "siap" ? "Briefing tersimpan belum termuat; simpan dikunci agar tidak tercatat ganda." : undefined);
+        ?? (!spvName ? "Akun ini belum terhubung ke nama SPV. Briefing diisi oleh akun SPV." : undefined)
+        ?? (tidakPasti ? "Belum pasti tersimpan. Muat ulang dan periksa dulu sebelum menyimpan lagi." : undefined)
+        ?? (load.status !== "siap" ? "Briefing yang sudah tersimpan belum termuat. Tunggu dulu supaya tidak tercatat dua kali." : undefined);
     const muatPeriksa = () => { setTidakPasti(false); muatUlang(); };
 
     const gantiSesi = (s: Sesi) => {
@@ -64,15 +66,16 @@ export default function TabBriefing({ scope }: { scope: Scope }) {
     return (
         <>
             {!spvName && (
-                <MessageStrip tone="info" title="Briefing diisi oleh akun SPV.">Akun ini tidak tertaut ke nama SPV, jadi tidak bisa menyimpan briefing.</MessageStrip>
+                <MessageStrip tone="info" title="Briefing diisi oleh akun SPV.">Akun ini belum terhubung ke nama SPV, jadi tidak bisa menyimpan briefing.</MessageStrip>
             )}
             {sukses && <MessageStrip tone="pos" title={sukses} onClose={() => setSukses("")} />}
             {tidakPasti && (
-                <MessageStrip tone="warn" title="Hasil simpan terakhir belum pasti.">
-                    Briefing mungkin sudah tersimpan. Muat ulang untuk melihat jumlah yang tersimpan sebelum menyimpan lagi.{" "}
+                <MessageStrip tone="warn" title="Belum pasti tersimpan.">
+                    Briefing mungkin sudah tersimpan. Muat ulang dan periksa dulu sebelum menyimpan lagi.{" "}
                     <button type="button" className="fi-btn fi-btn--tertiary" onClick={muatPeriksa}>Muat ulang</button>
                 </MessageStrip>
             )}
+            <BahanBriefing />
             <Section
                 title="Briefing Wajib SPV"
                 subtitle={tanggalPendek(date)}

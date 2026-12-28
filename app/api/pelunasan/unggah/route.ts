@@ -20,15 +20,15 @@ async function baca(request: Request) {
     const access = await resolveRequestPermissions(request);
     if (access.response) return { galat: access.response };
     if (!access.perms!.has("pelunasan.kirim")) {
-        return { galat: NextResponse.json({ ok: false, code: "forbidden", error: "Jejak pelunasan butuh izin pelunasan.kirim." }, { status: 403 }) };
+        return { galat: NextResponse.json({ ok: false, code: "forbidden", error: "akun Anda belum punya izin mengirim pelunasan (pelunasan.kirim)" }, { status: 403 }) };
     }
     const teks = await request.text();
-    if (teks.length > MAKS_BADAN) return { galat: NextResponse.json({ ok: false, error: "Jejak pelunasan terlalu besar." }, { status: 413 }) };
+    if (teks.length > MAKS_BADAN) return { galat: NextResponse.json({ ok: false, error: "catatannya terlalu besar" }, { status: 413 }) };
     let body: Record<string, unknown>;
-    try { body = JSON.parse(teks); } catch { return { galat: NextResponse.json({ ok: false, error: "Badan bukan JSON." }, { status: 400 }) }; }
+    try { body = JSON.parse(teks); } catch { return { galat: NextResponse.json({ ok: false, error: "isi kiriman tidak terbaca" }, { status: 400 }) }; }
     const id = typeof body.id === "string" && /^[A-Za-z0-9-]{8,64}$/.test(body.id) ? body.id : null;
     const baris = bersihkanBarisUnggah(body.baris);
-    if (!id || !baris) return { galat: NextResponse.json({ ok: false, error: "id atau baris jejak tidak sah." }, { status: 400 }) };
+    if (!id || !baris) return { galat: NextResponse.json({ ok: false, error: "isi catatan tidak lengkap" }, { status: 400 }) };
     return { userId: String(access.session!.user.id), body, id, baris };
 }
 
@@ -39,13 +39,13 @@ export async function POST(request: Request) {
     const databaseId = typeof body.databaseId === "string" ? body.databaseId.trim().slice(0, 40) : "";
     const tanggal = typeof body.tanggal === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.tanggal) ? body.tanggal : "";
     const namaBerkas = typeof body.namaBerkas === "string" ? body.namaBerkas.trim().slice(0, 200) : "";
-    if (!databaseId || !tanggal || !namaBerkas) return NextResponse.json({ ok: false, error: "databaseId, tanggal, dan namaBerkas wajib." }, { status: 400 });
+    if (!databaseId || !tanggal || !namaBerkas) return NextResponse.json({ ok: false, error: "database, tanggal, atau nama berkas kosong" }, { status: 400 });
     try {
         await db.insert(pelunasanUnggah).values({ id, databaseId, tanggal, namaBerkas, dibuatOleh: userId, baris }).onConflictDoNothing();
         return NextResponse.json({ ok: true });
     } catch (e) {
         console.error("[pelunasan/unggah POST]", e);
-        return NextResponse.json({ ok: false, error: "Jejak pelunasan gagal disimpan." }, { status: 500 });
+        return NextResponse.json({ ok: false, error: "catatan gagal disimpan" }, { status: 500 });
     }
 }
 
@@ -55,10 +55,10 @@ export async function PATCH(request: Request) {
     try {
         const ubah = await db.update(pelunasanUnggah).set({ baris: r.baris, dikirimPada: new Date() })
             .where(and(eq(pelunasanUnggah.id, r.id), eq(pelunasanUnggah.dibuatOleh, r.userId))).returning({ id: pelunasanUnggah.id });
-        if (ubah.length === 0) return NextResponse.json({ ok: false, error: "Jejak tidak ditemukan atau bukan milik Anda." }, { status: 404 });
+        if (ubah.length === 0) return NextResponse.json({ ok: false, error: "catatan tidak ditemukan atau bukan milik Anda" }, { status: 404 });
         return NextResponse.json({ ok: true });
     } catch (e) {
         console.error("[pelunasan/unggah PATCH]", e);
-        return NextResponse.json({ ok: false, error: "Jejak pelunasan gagal diperbarui." }, { status: 500 });
+        return NextResponse.json({ ok: false, error: "catatan gagal diperbarui" }, { status: 500 });
     }
 }

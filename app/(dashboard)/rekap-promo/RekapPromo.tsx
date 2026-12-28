@@ -14,12 +14,13 @@
 import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Download } from "lucide-react";
-import { Button, EmptyState, ErrorState, ListItem, MessageStrip, ResponsiveTable, Section, Skeleton, StatusBadge, type Column } from "@/components/fiori/core";
+import { Button, EmptyState, ErrorState, ListItem, MessageStrip, ResponsiveTable, Section, Skeleton, StatusBadge, type Column, Nama } from "@/components/fiori/core";
 import { FilterBar, FormField, useLoad } from "@/components/fiori/interactive";
 import { ambil } from "@/lib/rekapan-nota/ui";
 import { BEBAN, angkaKoma, bulanWita, persen, rupiah, tgl } from "@/lib/promo-ui";
 import { KOSONG } from "@/lib/tampil";
 import { pesanGalat } from "@/lib/claim-workflow-ui";
+import { namaSaja } from "@/lib/nama";
 
 type Program = { key: string; suratProgram: string; promoLabel: string; promoGroup: string; amount: number; lines: number; invoices: number; normalisasi?: number; normalisasiBaris?: number };
 type DetailRow = { bucket: "principal" | "distributor" | "sellin" | "unowned"; invoiceNo: string; transDate: string; branchName: string; customerNo: string; customerName: string;
@@ -35,7 +36,7 @@ type Buka = { jenis: "bucket" | "program"; nilai: string } | null;
 
 const BOM = String.fromCharCode(0xFEFF);
 const CRLF = String.fromCharCode(13, 10);
-const BUCKET_LABEL = { principal: BEBAN.principal.label, distributor: BEBAN.distributor.label, sellin: BEBAN.sellin.label, unowned: "Tak bertuan" } as const;
+const BUCKET_LABEL = { principal: BEBAN.principal.label, distributor: BEBAN.distributor.label, sellin: BEBAN.sellin.label, unowned: "Belum dikenali" } as const;
 
 export default function RekapPromo() {
     const [awal] = useState(() => bulanWita()); // bulan berjalan WITA, bukan jam perangkat
@@ -89,7 +90,7 @@ export default function RekapPromo() {
         { key: "belanja", header: "Outlet belanja?", cell: (t) => t.outletBertransaksi ? <StatusBadge tone="warn">Ya, periksa</StatusBadge> : <span className="fi-small fi-subtle">Tidak belanja</span> },
     ];
     const kolomTanpa: Column<OutletTanpaAturan>[] = [
-        { key: "outlet", header: "Outlet", cell: (o) => <><span className="fi-mono">{o.customerNo}</span><span className="fi-sub">{o.customerName}</span></> },
+        { key: "outlet", header: "Outlet", cell: (o) => <><span className="fi-mono">{o.customerNo}</span><span className="fi-sub"><Nama tanpaKode>{o.customerName}</Nama></span></> },
         { key: "potongan", header: "Potongan", cell: (o) => <span className="fi-small">kolom {o.positions.join(", ")}<span className="fi-sub">{o.percents.map(persen).join(", ") || KOSONG} · {o.lines} baris</span></span> },
         { key: "nilai", header: "Nilai", align: "end", cell: (o) => <span className="fi-tnum fi-why">{rupiah(o.amount)}</span> },
     ];
@@ -106,9 +107,9 @@ export default function RekapPromo() {
     return (
         <div className="fi-page">
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Promo &amp; Klaim</span></li><li><span aria-current="page">Rekap Promo</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Promo &amp; Klaim</span></li><li><span aria-current="page">Rekap Promo</span></li></ol></nav>
                 <h1>Rekap Promo {tgl(from)} – {tgl(to)}</h1>
-                <p>Diskon yang benar-benar keluar dari Accurate pada periode ini, dibaca dari faktur yang dikirim lewat sinkronisasi (bukan dari hitungan kita), lalu dipilah siapa menanggungnya. Aturan promo diimpor dan diubah di Aturan Promo.</p>
+                <p>Diskon yang benar-benar keluar di faktur Accurate, dipilah menurut siapa yang menanggung. Aturannya diubah di Aturan Promo.</p>
             </header>
 
             <div className="fi-panel" style={{ padding: 0, overflow: "clip" }}>
@@ -125,7 +126,7 @@ export default function RekapPromo() {
 
             {data.status === "memuat" && !r ? (
                 <>
-                    <MessageStrip tone="info" title="Memindai faktur periode ini…">Rekap sebulan bisa puluhan detik.</MessageStrip>
+                    <MessageStrip tone="info" title="Membaca faktur periode ini…">Rekap sebulan bisa puluhan detik.</MessageStrip>
                     <div className="fi-kcards">{[0, 1, 2, 3].map((i) => <div key={i} className="fi-kc"><Skeleton rows={2} label="Menghitung rekap" /></div>)}</div>
                 </>
             ) : data.status === "galat" && !r ? (
@@ -135,53 +136,53 @@ export default function RekapPromo() {
                     {data.status === "galat" && <MessageStrip tone="neg" title="Gagal menghitung ulang.">{pesanGalat("Rekap promo gagal dimuat.", data.error)} Angka di bawah hasil sebelumnya. <Button variant="tertiary" onClick={muat}>Coba lagi</Button></MessageStrip>}
                     {data.status === "memuat" && <MessageStrip tone="info" title="Menghitung ulang rekap…" />}
                     {r.invoices === 0 ? (
-                        <div className="fi-panel"><EmptyState title="Belum ada faktur berincian pada periode ini" message={data.data.invoicesInRange ? `${data.data.invoicesInRange} faktur ada di periode ini, tetapi belum satu pun membawa rincian baris (hanya faktur yang dikirim lewat sinkronisasi yang membawanya).` : "Ubah periode atau principal."} /></div>
+                        <div className="fi-panel"><EmptyState title="Belum ada faktur dengan rincian barang pada periode ini" message={data.data.invoicesInRange ? `${data.data.invoicesInRange} faktur ada di periode ini, tetapi rincian barangnya belum masuk. Rincian masuk saat sinkronisasi.` : "Ubah periode atau principal."} /></div>
                     ) : (
                         <>
                             <div className="fi-kcards" aria-busy={data.status === "memuat" || undefined}>
-                                <div className="fi-kc"><span>Bruto faktur</span><b className="fi-tnum" style={{ fontSize: "1.25rem" }}>{rupiah(r.gross)}</b><small>{r.invoices} faktur · {r.lines} baris</small></div>
-                                <button type="button" className="fi-kc" data-tone="pos" aria-pressed={buka?.nilai === "principal"} onClick={() => setBuka(buka?.nilai === "principal" ? null : { jenis: "bucket", nilai: "principal" })}><span>{BEBAN.principal.label}</span><b className="fi-tnum" style={{ fontSize: "1.25rem" }}>{rupiah(r.principal)}</b><small>cocok aturan principal, bisa ditagihkan · lihat rincian</small></button>
-                                <button type="button" className="fi-kc" aria-pressed={buka?.nilai === "distributor"} onClick={() => setBuka(buka?.nilai === "distributor" ? null : { jenis: "bucket", nilai: "distributor" })}><span>{BEBAN.distributor.label}</span><b className="fi-tnum" style={{ fontSize: "1.25rem" }}>{rupiah(r.distributor)}</b><small>cocok aturan distributor, biaya sendiri · lihat rincian</small></button>
-                                {(r.sellin ?? 0) > 0 && <button type="button" className="fi-kc" aria-pressed={buka?.nilai === "sellin"} onClick={() => setBuka(buka?.nilai === "sellin" ? null : { jenis: "bucket", nilai: "sellin" })}><span>{BEBAN.sellin.label}</span><b className="fi-tnum" style={{ fontSize: "1.25rem" }}>{rupiah(r.sellin ?? 0)}</b><small>{BEBAN.sellin.hint} · lihat rincian</small></button>}
-                                <Link href={`/normalisasi-diskon${normQuery}`} className="fi-kc" data-tone={r.unowned ? "neg" : "pos"}><span>Tak bertuan</span><b className="fi-tnum" style={{ fontSize: "1.25rem" }}>{rupiah(r.unowned)}</b><small>{r.unowned ? "tidak sesuai promo yang berlaku · golongkan di Normalisasi Diskon" : "semua potongan punya aturan"}</small></Link>
+                                <div className="fi-kc"><span>Bruto faktur</span><b className="fi-tnum">{rupiah(r.gross)}</b><small>{r.invoices} faktur · {r.lines} baris</small></div>
+                                <button type="button" className="fi-kc" data-tone="pos" aria-pressed={buka?.nilai === "principal"} onClick={() => setBuka(buka?.nilai === "principal" ? null : { jenis: "bucket", nilai: "principal" })}><span>{BEBAN.principal.label}</span><b className="fi-tnum">{rupiah(r.principal)}</b><small>cocok aturan principal, bisa ditagihkan · lihat rincian</small></button>
+                                <button type="button" className="fi-kc" aria-pressed={buka?.nilai === "distributor"} onClick={() => setBuka(buka?.nilai === "distributor" ? null : { jenis: "bucket", nilai: "distributor" })}><span>{BEBAN.distributor.label}</span><b className="fi-tnum">{rupiah(r.distributor)}</b><small>cocok aturan distributor, biaya sendiri · lihat rincian</small></button>
+                                {(r.sellin ?? 0) > 0 && <button type="button" className="fi-kc" aria-pressed={buka?.nilai === "sellin"} onClick={() => setBuka(buka?.nilai === "sellin" ? null : { jenis: "bucket", nilai: "sellin" })}><span>{BEBAN.sellin.label}</span><b className="fi-tnum">{rupiah(r.sellin ?? 0)}</b><small>{BEBAN.sellin.hint} · lihat rincian</small></button>}
+                                <Link href={`/normalisasi-diskon${normQuery}`} className="fi-kc" data-tone={r.unowned ? "neg" : "pos"}><span>Belum dikenali</span><b className="fi-tnum">{rupiah(r.unowned)}</b><small>{r.unowned ? "tidak sesuai promo yang berlaku · golongkan di Normalisasi Diskon" : "semua potongan punya aturan"}</small></Link>
                             </div>
                             {r.kuotaGalat && <MessageStrip tone="warn" title="Kuota beli belum dicek.">{r.kuotaGalat}</MessageStrip>}
                             {r.kuotaCatatan && <MessageStrip tone="info" title="Kuota beli dicek sebagian.">{r.kuotaCatatan}</MessageStrip>}
                             {r.unowned === 0
                                 ? !r.kuotaGalat && <MessageStrip tone="pos" title="Periode ini bersih:">setiap potongan cocok dengan aturan promo yang berlaku.</MessageStrip>
                                 : <MessageStrip tone="neg" title={`${rupiah(r.unowned)} potongan belum bisa dipertanggungjawabkan.`}>
-                                    Tak bertuan berarti potongannya tidak sesuai promo yang berlaku, di posisi mana pun, termasuk posisi 1–3 yang belum punya aturan beban distributor.{" "}
+                                    Potongannya tidak sesuai promo yang berlaku, termasuk posisi 1–3 yang belum punya aturan beban distributor.{" "}
                                     <Button variant="tertiary" onClick={() => setBuka({ jenis: "bucket", nilai: "unowned" })}>Lihat rincian</Button>{" "}
                                     <Link className="fi-btn fi-btn--tertiary" href={`/normalisasi-diskon${normQuery}`}>Golongkan<ArrowRight className="fi-icon" aria-hidden /></Link>
                                 </MessageStrip>}
-                            {data.data.invoicesWithoutDetail > 0 && <MessageStrip tone="warn" title={`${data.data.invoicesWithoutDetail} dari ${data.data.invoicesInRange} faktur belum punya rincian baris`}>Hanya faktur yang dikirim lewat sinkronisasi yang membawa rincian baris. Angka di atas belum memuat faktur itu.</MessageStrip>}
+                            {data.data.invoicesWithoutDetail > 0 && <MessageStrip tone="warn" title={`${data.data.invoicesWithoutDetail} dari ${data.data.invoicesInRange} faktur belum punya rincian barang.`}>Rincian masuk saat sinkronisasi. Angka di atas belum memuat faktur itu.</MessageStrip>}
 
                             {buka && (
                                 <Section id="rincian" title={judulRincian} subtitle={`${rincian.length} baris · ${rupiah(totalRincian)}`}
                                     actions={<><Button icon={<Download className="fi-icon" aria-hidden />} disabled={!rincian.length} onClick={unduh}>Unduh CSV</Button><Button variant="tertiary" onClick={() => setBuka(null)}>Tutup</Button></>}>
                                     <ResponsiveTable<DetailRow & { _k: string }> title={judulRincian} columns={kolomRincian} rows={rincian.slice(0, 500).map((row, i) => ({ ...row, _k: `${row.invoiceNo}|${row.itemCode}|${row.positions}|${i}` }))} rowKey={(row) => row._k}
                                         empty={{ title: "Tidak ada baris" }}
-                                        mobileItem={(row) => <ListItem doc={row.invoiceNo} amount={rupiah(row.amount)} title={`${row.customerName} · ${row.itemName || "seluruh nota"}`} meta={row.reason || `${row.suratProgram} · ${row.promoGroup}`} />} />
+                                        mobileItem={(row) => <ListItem doc={row.invoiceNo} amount={rupiah(row.amount)} title={`${namaSaja(row.customerName)} · ${row.itemName || "seluruh nota"}`} meta={`${row.customerNo} · ${row.reason || `${row.suratProgram} · ${row.promoGroup}`}`} />} />
                                     {rincian.length > 500 && <div className="fi-sect-in"><p className="fi-small fi-subtle">Ditampilkan 500 baris teratas. Unduhan CSV memuat seluruh {rincian.length} baris.</p></div>}
                                 </Section>
                             )}
 
                             <Section title={`Per program (${data.data.rules} aturan terbit)`}>
                                 <ResponsiveTable<Program> title="Per program" columns={kolomProgram} rows={r.programs} rowKey={(p) => p.key}
-                                    empty={{ title: "Belum ada potongan yang cocok dengan aturan terbit", message: data.data.principal ? undefined : "Coba saring per principal. Aturan hanya termuat untuk sebagian principal." }}
+                                    empty={{ title: "Belum ada potongan yang cocok dengan aturan terbit", message: data.data.principal ? undefined : "Coba pilih satu principal. Aturan baru ada untuk sebagian principal." }}
                                     mobileItem={(p) => <ListItem doc={p.suratProgram} amount={rupiah(p.amount)} title={p.promoGroup} meta={`${p.invoices} faktur · ${p.lines} baris`} onClick={() => setBuka({ jenis: "program", nilai: p.key })} />} />
                             </Section>
 
                             <div className="grid gap-4 lg:grid-cols-2">
-                                <Section title="Tarif yang tidak terpakai" subtitle="terdaftar tapi tidak menjelaskan satu potongan pun; yang outletnya tetap belanja patut dicurigai">
+                                <Section title="Tarif yang tidak terpakai" subtitle="belum cocok dengan potongan mana pun, periksa yang outletnya tetap belanja">
                                     <ResponsiveTable<TarifMenganggur> title="Tarif yang tidak terpakai" columns={kolomTarif} rows={r.tarifMenganggur} rowKey={(t) => `${t.customerCode}-${t.tierNo}-${t.suratProgram}`}
                                         empty={{ title: "Semua tarif terpakai pada periode ini" }}
                                         mobileItem={(t) => <ListItem doc={t.customerCode} title={`${persen(t.benefitValue)} di kolom ${t.tierNo}`} badge={t.outletBertransaksi ? <StatusBadge tone="warn">Periksa</StatusBadge> : undefined} />} />
                                 </Section>
-                                <Section title="Outlet yang potongannya belum punya aturan" subtitle="potongan nyata tanpa tarif; di sinilah kode outlet yang terlewat muncul">
+                                <Section title="Outlet yang potongannya belum punya aturan" subtitle="ada potongan di faktur, tetapi aturannya belum ada">
                                     <ResponsiveTable<OutletTanpaAturan> title="Outlet tanpa aturan" columns={kolomTanpa} rows={r.outletTanpaAturan} rowKey={(o) => o.customerNo}
                                         empty={{ title: "Tidak ada potongan tanpa aturan pada periode ini" }}
-                                        mobileItem={(o) => <ListItem doc={o.customerNo} amount={rupiah(o.amount)} title={o.customerName} meta={`kolom ${o.positions.join(", ")} · ${o.lines} baris`} />} />
+                                        mobileItem={(o) => <ListItem nama={o.customerName} amount={rupiah(o.amount)} title={o.customerNo} meta={`Kolom ${o.positions.join(", ")} · ${o.lines} baris`} />} />
                                 </Section>
                             </div>
                         </>

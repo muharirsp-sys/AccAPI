@@ -42,21 +42,21 @@ export async function POST(req: NextRequest) {
     const isAdmin = gate.perms.has("insentif_sales.manage_hierarchy");
     const identity = isAdmin ? null : await getUserHierarchyIdentity(gate.session.user.id);
     if (!isAdmin && identity?.role !== "spv") {
-        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+        return NextResponse.json({ error: "Akun Anda tidak punya izin untuk ini." }, { status: 403 });
     }
 
     let body: { salesCode?: string; spvName?: string };
     try {
         body = await req.json();
     } catch {
-        return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+        return NextResponse.json({ error: "Data yang dikirim tidak terbaca. Muat ulang halaman, lalu coba lagi." }, { status: 400 });
     }
     const salesCode = body.salesCode?.trim();
-    if (!salesCode) return NextResponse.json({ error: "salesCode wajib diisi" }, { status: 400 });
+    if (!salesCode) return NextResponse.json({ error: "Kode sales wajib diisi." }, { status: 400 });
 
     // SPV self-service: hanya boleh assign ke diri sendiri, ignore spvName dari body kalau ada.
     const spvName = isAdmin ? body.spvName?.trim() : identity!.name;
-    if (!spvName) return NextResponse.json({ error: "spvName wajib diisi" }, { status: 400 });
+    if (!spvName) return NextResponse.json({ error: "Nama SPV wajib diisi." }, { status: 400 });
 
     if (!isAdmin) {
         const currentOwner = await getCurrentSpvOwner(salesCode);
@@ -111,7 +111,7 @@ export async function DELETE(req: NextRequest) {
     if (gate.response) return gate.response;
 
     const id = req.nextUrl.searchParams.get("id");
-    if (!id) return NextResponse.json({ error: "id wajib diisi" }, { status: 400 });
+    if (!id) return NextResponse.json({ error: "Baris yang dihapus tidak dikenali. Muat ulang halaman, lalu coba lagi." }, { status: 400 });
 
     await db.delete(spvSalesAssignment).where(eq(spvSalesAssignment.id, id));
     return NextResponse.json({ ok: true });

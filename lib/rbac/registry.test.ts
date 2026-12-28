@@ -34,7 +34,7 @@ for (const action of ["resolve_unknown", "override_duplicate", "repost_payment"]
 // AM-057: centang modul di UI grup TIDAK menyalakan kunci kapabilitas Finance (harus satu per satu);
 // mematikan modul mencabut semuanya, termasuk kapabilitas.
 // Kunci ditulis literal (re-review b955f836 #1): iterasi CAPABILITY_KEYS sendiri lulus walau satu kunci dibuang.
-assert.equal(CAPABILITY_KEYS.size, 9); // + order.robot_dome (3 Des 2026), + form_kontrol.lokasi_bebas (12 Des 2026)
+assert.equal(CAPABILITY_KEYS.size, 26); // + order.robot_dome (3 Des 2026), + form_kontrol.lokasi_bebas (12 Des 2026), + kasir.tutup_accounting (23 Des 2026), + claim_workflow.tax_review (24 Des 2026), + karyawan.pribadi dan karyawan.aduan (27 Des 2026), + enam kunci gaji (27 Des 2026), + tiga kunci urusan umum, + pemasok.sahkan, dokumen.sahkan, dokumen.rahasia, dan rapat.semua (28 Des 2026)
 const moduleOn = toggleModuleKeys(new Set(), "finance");
 assert.ok(moduleOn.has("finance.view") && moduleOn.has("finance.post_accurate"), "centang modul menyalakan kunci biasa");
 for (const k of ["finance.resolve_unknown", "finance.override_duplicate", "finance.repost_payment"]) {
@@ -55,6 +55,16 @@ assert.ok(moduleAllOn(orderOn, "order"), "status centang modul order harus aktif
 for (const role of ["manager", "staff", "viewer", "finance"] as const) {
     assert.ok(!rolePermissionPresets[role].order?.includes("resolve_unknown"), `preset ${role} memuat order.resolve_unknown`);
 }
+// Q352, Q438: data pribadi karyawan dan pengaduan dicentang satu per satu, tidak ikut centang modul maupun izin HRD lain.
+const hrdOn = toggleModuleKeys(new Set(), "karyawan");
+assert.ok(hrdOn.has("karyawan.kelola") && isValidPermissionKey("karyawan.pribadi") && isValidPermissionKey("karyawan.aduan") && !hrdOn.has("karyawan.pribadi") && !hrdOn.has("karyawan.aduan"));
+// Q383: semua izin gaji dicentang satu per satu; centang modulnya hanya bisa mencabut semuanya.
+const gajiOn = toggleModuleKeys(new Set(), "gaji");
+assert.ok(gajiOn.size === 0 && !moduleAllOn(gajiOn, "gaji") && moduleAllOn(new Set(["gaji.bayar"]), "gaji") && toggleModuleKeys(new Set(["gaji.bayar", "gaji.lihat"]), "gaji").size === 0);
+// Q473, Q476: menyetujui pembelian dan mengganti uang dicentang satu per satu, tidak ikut centang modul Urusan Umum.
+assert.deepEqual([...toggleModuleKeys(new Set(), "umum")], ["umum.kelola", "umum.atur"]);
+// Q482, Q741: mengesahkan rekening pemasok, mengesahkan dokumen, dan membuka dokumen rahasia dicentang satu per satu.
+assert.deepEqual([...toggleModuleKeys(new Set(), "pemasok"), ...toggleModuleKeys(new Set(), "dokumen")], ["pemasok.lihat", "pemasok.kelola", "dokumen.lihat", "dokumen.kelola"]);
 // Owner 3 Des 2026: order.robot_dome (robot Heinz menulis di Dome) = kunci kapabilitas; centang modul order tidak menyalakannya.
 assert.ok(isValidPermissionKey("order.robot_dome") && CAPABILITY_KEYS.has("order.robot_dome") && !orderOn.has("order.robot_dome"));
 for (const role of ["manager", "staff", "viewer", "finance"] as const) {
@@ -113,6 +123,7 @@ const kasirOn = toggleModuleKeys(new Set(), "kasir");
 assert.deepEqual([...kasirOn].sort(), ["kasir.catat", "kasir.tutup", "kasir.view"], "centang modul kasir tanpa kasir.buka");
 for (const role of ["manager", "staff", "viewer", "finance"] as const) assert.ok(!rolePermissionPresets[role].kasir, `preset ${role} memuat kasir`);
 assert.deepEqual(rolePermissionPresets.admin.kasir, ["view", "catat", "tutup", "buka"]);
+assert.ok(CAPABILITY_KEYS.has("kasir.tutup_accounting") && canAccessPathWithKeys("/tutup-hari", ["kasir.tutup_accounting"]) && canAccessPathWithKeys("/tutup-hari", ["pelunasan.kirim"]) && !canAccessPathWithKeys("/tutup-hari", ["dashboard.view"]));
 assert.deepEqual(getPagePermission("/kasir"), { prefix: "/kasir", module: "kasir", action: "view" });
 // Supervisor Review (owner 16 Okt 2026): supervisor_review.view = kunci biasa yang membuka /supervisor-review (bukan jatuh ke "/" =
 // dashboard.view); preset role lama non-admin tidak memuatnya (preset grup SPV/SM/Manager/Admin = docs/handover/RBAC_PRESET_SUPERVISOR_REVIEW.sql).
@@ -136,6 +147,11 @@ assert.ok(fkOn.has("form_kontrol.noo_setujui") && !fkOn.has("form_kontrol.noo_kt
 assert.equal(permissionKeyLabel("form_kontrol.noo_ktp"), "Form Kontrol · Lihat KTP NOO");
 // Owner 12 Des 2026: check-in/out di luar lokasi toko = kapabilitas grup Admin (centang modul Form Kontrol tidak menyalakannya).
 assert.ok(isValidPermissionKey("form_kontrol.lokasi_bebas") && CAPABILITY_KEYS.has("form_kontrol.lokasi_bebas"), "lokasi_bebas wajib kunci kapabilitas");
+// Owner 6 Nov 2026: memutus pajak klaim = kapabilitas; centang modul Claim Workflow maupun preset role lama (termasuk admin) tidak memberikannya.
+assert.ok(isValidPermissionKey("claim_workflow.tax_review") && CAPABILITY_KEYS.has("claim_workflow.tax_review"), "tax_review wajib kunci kapabilitas");
+const klaimOn = toggleModuleKeys(new Set(), "claim_workflow");
+assert.ok(klaimOn.has("claim_workflow.approve") && !klaimOn.has("claim_workflow.tax_review"), "centang modul menyalakan tax_review");
+assert.ok(!(rolePermissionPresets.admin.claim_workflow as readonly string[]).includes("tax_review"), "preset admin memuat tax_review");
 assert.ok(!fkOn.has("form_kontrol.lokasi_bebas"), "centang modul Form Kontrol tanpa lokasi_bebas");
 assert.equal(permissionKeyLabel("form_kontrol.lokasi_bebas"), "Form Kontrol · Check-in/out di Luar Lokasi Toko");
 assert.ok(canAccessPathWithKeys("/kasir/2026-10-05", ["kasir.view"]));

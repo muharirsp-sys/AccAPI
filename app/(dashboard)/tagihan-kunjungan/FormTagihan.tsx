@@ -3,21 +3,31 @@
  *   pagi itu), hasil tiap nota dari kunjungan (tertagih / tidak / tidak dikunjungi), sisa sekarang, tandai nota fisik kembali, buang/pulihkan,
  *   tambah nota lewat nomornya, lengkapi dari rute (nota baru hari ini; yang dibuang tetap dibuang), dan cetak form per salesman.
  * Caller: ./TagihanKunjungan.tsx (bagian "Form Tagihan").
+ * Owner 26 Des 2026: tiap Incaso memegang sales yang berbeda. `pilih` + `cari` menyaring per NOTA (toko khusus bisa dipegang Incaso lain daripada salesnya);
+ *   PDF dan "Tandai semua kembali" hanya untuk nota yang tampil.
  * Dependensi: GET/POST /api/form-kontrol/tagihan/form, components/fiori/{core,interactive}, lib/form-kontrol/constants (labelAlasanTagih),
  *   lib/promo-ui (rupiah), lib/tampil (KOSONG, sebabHttp, tanggalWita, waktuWita), lib/rekapan-nota/ui (tanggalPanjang).
  * Main Functions: FormTagihan (default).
- * Side Effects: HTTP baca/tulis form tagihan; window.print untuk satu form (CSS cetak menyembunyikan selain lembar form).
+ * Side Effects: HTTP baca/tulis form tagihan; PDF per Sales, dua arsip untuk daftar pendek.
+ * P0.3 (owner 21 Des 2026): nota rebutan (diklaim rute beberapa salesman tanpa salesman faktur di antaranya) tidak dibawa siapa pun sampai
+ *   Incaso memilih di "Nota rebutan menunggu keputusan" (= Pulihkan di form salesman yang dipilih).
+ * P0.3 butir 2 (owner 21 Des 2026, aturan (a)): nota tetap dipegang salesman sampai ditandai kembali — daftar "Nota belum kembali" (dari hari
+ *   sebelumnya) + tombol "Tandai semua kembali" per form.
+ * Owner 22 Des 2026: jam sisa tagihan terakhir dicocokkan dengan Accurate + jam form disusun tampil di layar dan PDF; peringatan bila tarikan pagi
+ *   belum berhasil.
  */
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Printer, RefreshCw } from "lucide-react";
-import { Button, ListItem, MessageStrip, ResponsiveTable, StatusBadge, type Column } from "@/components/fiori/core";
+import { Button, ListItem, MessageStrip, ResponsiveTable, StatusBadge, type Column, Nama } from "@/components/fiori/core";
 import { FormField, useLoad, type Load } from "@/components/fiori/interactive";
-import { labelAlasanTagih } from "@/lib/form-kontrol/constants";
+import { cocokPilihan, type PilihanIncaso } from "@/lib/form-kontrol/incaso";
+import { DIBUANG_REBUTAN, labelAlasanTagih, notaRebutanMenunggu } from "@/lib/form-kontrol/constants";
 import { rupiah } from "@/lib/promo-ui";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { KOSONG, sebabHttp, tanggalWita, waktuWita } from "@/lib/tampil";
+import { namaSaja } from "@/lib/nama";
 
 type Hasil = { hasil: "tertagih"; nominal: number } | { hasil: "tidak_tertagih"; alasan: string }
     | { hasil: "tidak_dibayar" | "tidak_dicatat" | "tidak_dikunjungi" };
@@ -25,9 +35,16 @@ type NotaForm = {
     formId: number; fakturId: number; nomor: string; custCode: string; custName: string | null; principle: string; tanggalFaktur: string | null;
     jatuhTempo: string | null; nilai: number; sisa: number; sumber: "otomatis" | "tambahan"; ditambahOleh: string | null;
     dibuangPada: string | null; dibuangOleh: string | null; kembaliPada: string | null; kembaliOleh: string | null; hasil: Hasil; sisaSekarang: number | null;
+    /** P0.4: diterima kunjungan, menunggu posting Incaso (0 = tidak ada). */
+    menunggu?: number;
 };
 type Form = { formId: number; salesCode: string; salesName: string; dibuatPada: string; dibuatOleh: string; nota: NotaForm[] };
-type Jawaban = { form: Form[]; bolehUbah: boolean; hariIni: string };
+/** Nota yang masih dipegang salesman dari form hari sebelumnya (GET `belumKembali`). */
+type BelumKembali = { formId: number; fakturId: number; nomor: string; custCode: string; custName: string | null; principle: string; sisa: number;
+    sisaSekarang: number; salesCode: string; salesName: string; tanggal: string };
+/** Sapuan sisa tagihan terakhir (lib/sync SapuanSisa); `berlaku` = masih cukup baru (server yang menilai). */
+type DataTagihan = { sapuan: { mulai: string; selesai: string } | null; berlaku: boolean };
+type Jawaban = { form: Form[]; bolehUbah: boolean; hariIni: string; belumKembali: BelumKembali[]; data: DataTagihan };
 
 function LabelHasil({ h, hariIni }: { h: Hasil; hariIni: boolean }) {
     switch (h.hasil) {
@@ -39,12 +56,13 @@ function LabelHasil({ h, hariIni }: { h: Hasil; hariIni: boolean }) {
     }
 }
 
-export default function FormTagihan({ tanggal }: { tanggal: string }) {
+export default function FormTagihan({ tanggal, pilih, cari, pembagianTerbaca }: { tanggal: string; pilih: PilihanIncaso; cari: (custCode: string | null, salesCode: string) => string | null; /** false = pembagian Incaso gagal dibaca: menandai sekaligus ditahan supaya nota Incaso lain tidak ikut. */ pembagianTerbaca: boolean }) {
     const loader = useCallback(async (): Promise<Load<Jawaban>> => {
         try {
             const r = await fetch(`/api/form-kontrol/tagihan/form?${new URLSearchParams({ tanggal })}`, { credentials: "include", cache: "no-store" });
             const d = await r.json().catch(() => null) as (Jawaban & { ok?: boolean; error?: string }) | null;
-            if (r.ok && d?.ok && Array.isArray(d.form)) return { status: "siap", data: { form: d.form, bolehUbah: d.bolehUbah === true, hariIni: d.hariIni } };
+            if (r.ok && d?.ok && Array.isArray(d.form)) return { status: "siap", data: { form: d.form, bolehUbah: d.bolehUbah === true, hariIni: d.hariIni,
+                belumKembali: Array.isArray(d.belumKembali) ? d.belumKembali : [], data: d.data ?? { sapuan: null, berlaku: false } } };
             return { status: "galat", error: d?.error ?? `Form tagihan gagal dimuat. ${sebabHttp(r.status)}` };
         } catch {
             return { status: "galat", error: `Form tagihan gagal dimuat. ${sebabHttp(0)}` };
@@ -55,13 +73,20 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
     const [galat, setGalat] = useState("");
     const [tambahKe, setTambahKe] = useState("");
     const [nomorBaru, setNomorBaru] = useState("");
-    const [cetak, setCetak] = useState<Form | null>(null);
-    // Cetak sesudah lembar form ter-render (satu form; CSS cetak menyembunyikan sisanya), lalu lembar dilepas.
-    useEffect(() => {
-        if (!cetak) return;
-        const t = setTimeout(() => { window.print(); setCetak(null); }, 50);
-        return () => clearTimeout(t);
-    }, [cetak]);
+    const [ditambah, setDitambah] = useState("");
+    async function unduh(f: Form) {
+        setSibuk("pdf-" + f.formId); setGalat("");
+        try {
+            const { formTagihanPdf } = await import("@/lib/form-kontrol/form-tagihan-pdf");
+            const bytes = await formTagihanPdf(f, tanggal, load.data?.data.sapuan, pilih || undefined);
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
+            a.download = `Tagihan-${tanggal}-${f.salesCode}-${f.formId}${pilih ? `-${pilih.replace(/[^A-Za-z0-9]+/g, "-")}` : ""}.pdf`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+        } catch { setGalat("PDF gagal disiapkan. Muat ulang form dan coba lagi."); }
+        finally { setSibuk(""); }
+    }
 
     async function kirim(kunci: string, isi: Record<string, unknown>) {
         setSibuk(kunci); setGalat("");
@@ -86,35 +111,89 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
     }
     const hariIni = tanggal === data.hariIni;
     const aktif = (f: Form) => f.nota.filter((n) => !n.dibuangPada);
-    const semua = data.form.flatMap(aktif);
+    const milik = (n: { custCode: string }, salesCode: string) => cocokPilihan(pilih, cari(n.custCode, salesCode));
+    // Form sales yang dipegang Incaso ini, ditambah form sales lain yang memuat nota toko khususnya. `lain` = nota di form itu yang dipegang Incaso lain.
+    const form = data.form.map((f) => { const nota = f.nota.filter((n) => milik(n, f.salesCode)); return { ...f, nota, lain: aktif(f).length - nota.filter((n) => !n.dibuangPada).length }; })
+        .filter((f) => f.nota.length > 0 || cocokPilihan(pilih, cari(null, f.salesCode)));
+    // Nota bisa ditambah ke form salesman mana pun; yang dipegang Incaso ini lebih dulu.
+    const tujuan = [...form, ...data.form.filter((f) => !form.some((x) => x.formId === f.formId))];
+    const belumKembali = data.belumKembali.filter((n) => milik(n, n.salesCode));
+    const semua = form.flatMap(aktif);
     const total = (xs: NotaForm[], f: (n: NotaForm) => number) => xs.reduce((a, n) => a + f(n), 0);
     const tertagih = (n: NotaForm) => (n.hasil.hasil === "tertagih" ? n.hasil.nominal : 0);
+    // Dihitung dari semua form dulu: nota yang sudah dibawa sales Incaso lain bukan rebutan lagi.
+    const semuaRebutan = notaRebutanMenunggu(data.form), menunggu = new Set(semuaRebutan.map((r) => r.fakturId));
+    const tokoNota = new Map(data.form.flatMap((f) => f.nota.map((n) => [n.fakturId, n.custCode] as const)));
+    const rebutan = semuaRebutan.filter((r) => r.pengklaim.some((p) => milik({ custCode: tokoNota.get(r.fakturId) ?? "" }, p.salesCode)));
+    const diLuar = ditambah ? data.form.flatMap((f) => f.nota.filter((n) => n.nomor.toUpperCase() === ditambah && !n.dibuangPada && !milik(n, f.salesCode)).map((n) => cari(n.custCode, f.salesCode)))[0] : undefined;
+    const labelBuang = (n: NotaForm) => n.dibuangOleh !== DIBUANG_REBUTAN ? `Dibuang ${n.dibuangOleh ?? ""} ${waktuWita(n.dibuangPada)}`
+        : menunggu.has(n.fakturId) ? "Nota rebutan, menunggu pilihan Incaso" : "Nota rebutan, dibawa salesman lain";
 
     return (
         <div className="grid gap-3">
-            <style>{`@media print { body * { visibility: hidden !important; } .fk-cetak, .fk-cetak * { visibility: visible !important; }
-                .fk-cetak { position: absolute; inset: 0 auto auto 0; width: 100%; padding: 12mm; font-size: 11pt; color: #000; background: #fff; }
-                .fk-cetak table { width: 100%; border-collapse: collapse; } .fk-cetak th, .fk-cetak td { border: 1px solid #000; padding: 4px 6px; text-align: left; }
-                .fk-cetak .angka { text-align: right; } } @media screen { .fk-cetak { display: none; } }`}</style>
+
             <p className="fi-small" role="status">
                 {data.form.length === 0 ? (hariIni ? "Belum ada salesman dengan rute JKS hari ini." : `Tidak ada Form Tagihan pada ${tanggalPanjang(tanggal)}.`)
-                    : <>{data.form.length} salesman · {semua.length} nota · sisa {rupiah(total(semua, (n) => Number(n.sisa)))} · tertagih {rupiah(total(semua, tertagih))}
+                    : form.length === 0 ? `Tidak ada nota yang dipegang ${pilih || "sales yang belum dibagi"} pada ${tanggalPanjang(tanggal)}.`
+                    : <>{form.length} salesman · {semua.length} nota · sisa {rupiah(total(semua, (n) => Number(n.sisa)))} · tertagih {rupiah(total(semua, tertagih))}
                         {" "}· {semua.filter((n) => n.kembaliPada).length} nota kembali</>}
+                {hariIni && data.data.berlaku && <><br /><span className="fi-subtle">Data terakhir dicocokkan dengan Accurate {waktuWita(data.data.sapuan?.mulai)} WITA. Sisa = saat form disusun;
+                    yang berubah sesudahnya diberi keterangan &quot;sekarang&quot;.</span></>}
             </p>
-            {!data.bolehUbah && data.form.length > 0 && <MessageStrip tone="info" title="Baca-saja.">Mengubah form hanya untuk Admin Incaso dan Admin Sales.</MessageStrip>}
+            {hariIni && !data.data.berlaku && <MessageStrip tone="warn" title="Sisa tagihan perlu dicocokkan lagi dengan Accurate.">
+                {data.data.sapuan ? `Terakhir dicocokkan ${waktuWita(data.data.sapuan.mulai)} WITA.` : "Belum pernah dicocokkan."} Angka di form bisa tertinggal dari pelunasan terakhir.
+            </MessageStrip>}
+            {!data.bolehUbah && data.form.length > 0 && <MessageStrip tone="info" title="Hanya bisa dilihat.">Mengubah form hanya untuk Admin Incaso dan Admin Sales.</MessageStrip>}
             {galat && <MessageStrip tone="neg" title="Gagal menyimpan." onClose={() => setGalat("")}>{galat}</MessageStrip>}
             {load.status === "galat" && <MessageStrip tone="neg" title="Gagal memuat ulang.">{load.error} Yang tampil adalah hasil sebelumnya.</MessageStrip>}
-            {data.form.map((f) => {
+            {diLuar !== undefined && <MessageStrip tone="info" title={`Nota ${ditambah} sudah ditambahkan.`} onClose={() => setDitambah("")}>Tidak tampil di sini karena {diLuar ? `dipegang ${diLuar}` : "belum dibagi ke Incaso"}.</MessageStrip>}
+            {belumKembali.length > 0 && (
+                <ResponsiveTable title="Nota belum kembali" count={belumKembali.length} rows={belumKembali} rowKey={(n) => `${n.formId}-${n.fakturId}`}
+                    actions={<span className="fi-small">Masih dipegang salesman dari form hari sebelumnya. Salesman lain tidak menerimanya sampai ditandai kembali.</span>}
+                    columns={[
+                        { key: "toko", header: "Toko", cell: (n) => <><b><Nama>{n.custName ?? n.custCode}</Nama></b><div className="fi-small fi-subtle"><span className="fi-mono">{n.nomor}</span> · {n.principle}</div></> },
+                        { key: "pegang", header: "Dipegang", cell: (n) => <>{n.salesName} ({n.salesCode})<div className="fi-small fi-subtle">sejak {tanggalWita(n.tanggal)}</div></> },
+                        { key: "sisa", header: "Sisa sekarang", align: "end", cell: (n) => <span className="fi-tnum">{rupiah(n.sisaSekarang)}</span> },
+                        ...(data.bolehUbah ? [{ key: "aksi", header: "Nota kembali", cell: (n: BelumKembali) => <Button busy={sibuk === `bk${n.formId}-${n.fakturId}`}
+                            onClick={() => void kirim(`bk${n.formId}-${n.fakturId}`, { formId: n.formId, fakturId: n.fakturId, aksi: "kembali" })}>Tandai kembali</Button> }] : []),
+                    ]}
+                    mobileItem={(n) => <ListItem title={n.custName ?? n.custCode} doc={n.nomor} amount={rupiah(n.sisaSekarang)}
+                        meta={<span className="grid gap-1.5"><span>Dipegang {n.salesName} sejak {tanggalWita(n.tanggal)}</span>
+                            {data.bolehUbah && <span><Button busy={sibuk === `bk${n.formId}-${n.fakturId}`}
+                                onClick={() => void kirim(`bk${n.formId}-${n.fakturId}`, { formId: n.formId, fakturId: n.fakturId, aksi: "kembali" })}>Tandai kembali</Button></span>}</span>} />}
+                    empty={{ title: "Semua nota sudah kembali", message: "" }} />
+            )}
+            {rebutan.length > 0 && (
+                <ResponsiveTable title="Nota rebutan menunggu keputusan" count={rebutan.length} rows={rebutan} rowKey={(r) => String(r.fakturId)}
+                    actions={<span className="fi-small">Toko ini ada di rute beberapa salesman dan salesman faktur tidak di antaranya: nota tidak dibawa siapa pun
+                        sampai Anda memilih{data.bolehUbah ? "" : " (Admin Incaso)"}.</span>}
+                    columns={[
+                        { key: "toko", header: "Toko", cell: (r) => <><b><Nama>{r.custName ?? KOSONG}</Nama></b><div className="fi-small fi-subtle fi-mono">{r.nomor}</div></> },
+                        { key: "sisa", header: "Sisa", align: "end", cell: (r) => <span className="fi-tnum">{rupiah(r.sisa)}</span> },
+                        { key: "pilih", header: "Dibawa oleh", cell: (r) => <span className="flex flex-wrap gap-2">{r.pengklaim.map((p) => data.bolehUbah
+                            ? <Button key={p.formId} variant="tertiary" busy={sibuk === `r${p.formId}-${r.fakturId}`}
+                                onClick={() => void kirim(`r${p.formId}-${r.fakturId}`, { formId: p.formId, fakturId: r.fakturId, aksi: "pulihkan" })}>{p.salesName} ({p.salesCode})</Button>
+                            : <span key={p.formId}>{p.salesName} ({p.salesCode})</span>)}</span> },
+                    ]}
+                    mobileItem={(r) => <ListItem title={r.custName ?? r.nomor} doc={r.nomor} amount={rupiah(r.sisa)}
+                        meta={<span className="flex flex-wrap gap-2">{r.pengklaim.map((p) => data.bolehUbah
+                            ? <Button key={p.formId} variant="secondary" busy={sibuk === `r${p.formId}-${r.fakturId}`}
+                                onClick={() => void kirim(`r${p.formId}-${r.fakturId}`, { formId: p.formId, fakturId: r.fakturId, aksi: "pulihkan" })}>Bawa oleh {p.salesName}</Button>
+                            : <span key={p.formId}><Nama>{p.salesName}</Nama></span>)}</span>} />}
+                    empty={{ title: "Tidak ada nota rebutan", message: "" }} />
+            )}
+            {form.map((f) => {
                 const a = aktif(f);
                 const kolom: Column<NotaForm>[] = [
-                    { key: "toko", header: "Toko", cell: (n) => <><b>{n.custName ?? n.custCode}</b><div className="fi-small fi-subtle"><span className="fi-mono">{n.custCode}</span> · {n.principle}</div></> },
+                    { key: "toko", header: "Toko", cell: (n) => <><b><Nama tanpaKode>{n.custName ?? n.custCode}</Nama></b><div className="fi-small fi-subtle"><span className="fi-mono">{n.custCode}</span> · {n.principle}</div></> },
                     { key: "nota", header: "Nota", cell: (n) => <><span className="fi-mono">{n.nomor}</span>
                         <div className="fi-small fi-subtle">{n.tanggalFaktur ? tanggalWita(n.tanggalFaktur) : KOSONG}{n.jatuhTempo ? ` · jatuh tempo ${tanggalWita(n.jatuhTempo)}` : ""}
-                            {n.sumber === "tambahan" ? ` · ditambah ${n.ditambahOleh ?? ""}` : ""}</div></> },
+                            {n.ditambahOleh === "Area rute" ? " · Dekat rute, di luar JKS" : n.sumber === "tambahan" ? ` · ditambah ${n.ditambahOleh ?? ""}` : ""}</div></> },
                     { key: "sisa", header: "Sisa", align: "end", cell: (n) => <span className="fi-tnum">{rupiah(Number(n.sisa))}
                         {n.sisaSekarang === 0 ? <div><StatusBadge tone="info">Lunas di Accurate</StatusBadge></div>
-                            : n.sisaSekarang !== null && Math.abs(n.sisaSekarang - Number(n.sisa)) > 0.5 ? <div className="fi-small fi-subtle">sekarang {rupiah(n.sisaSekarang)}</div> : null}</span> },
-                    { key: "hasil", header: "Hasil", cell: (n) => n.dibuangPada ? <StatusBadge tone="neu" wrap>Dibuang {n.dibuangOleh ?? ""} {waktuWita(n.dibuangPada)}</StatusBadge>
+                            : n.sisaSekarang !== null && Math.abs(n.sisaSekarang - Number(n.sisa)) > 0.5 ? <div className="fi-small fi-subtle">sekarang {rupiah(n.sisaSekarang)}</div> : null}
+                        {n.menunggu ? <div className="fi-small">diterima {rupiah(n.menunggu)}, menunggu posting</div> : null}</span> },
+                    { key: "hasil", header: "Hasil", cell: (n) => n.dibuangPada ? <StatusBadge tone={menunggu.has(n.fakturId) ? "warn" : "neu"} wrap>{labelBuang(n)}</StatusBadge>
                         : <LabelHasil h={n.hasil} hariIni={hariIni} /> },
                     { key: "kembali", header: "Nota kembali", secondary: true, cell: (n) => n.dibuangPada ? KOSONG : n.kembaliPada
                         ? <span className="fi-small">Kembali {waktuWita(n.kembaliPada)} · {n.kembaliOleh}{data.bolehUbah && <> <Button variant="tertiary" busy={sibuk === `k${f.formId}-${n.fakturId}`}
@@ -127,29 +206,32 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
                             {n.dibuangPada ? "Pulihkan" : "Buang"}</Button>) }] : []),
                 ];
                 return (
-                    <ResponsiveTable<NotaForm> key={f.formId} title={`${f.salesName} (${f.salesCode})`} count={a.length} columns={kolom} rows={f.nota}
+                    <ResponsiveTable<NotaForm> key={f.formId} title={`${namaSaja(f.salesName)} (${f.salesCode})`} count={a.length} columns={kolom} rows={f.nota}
                         rowKey={(n) => String(n.fakturId)}
                         actions={<div className="flex flex-wrap items-end gap-2">
-                            <span className="fi-small fi-tnum">Sisa {rupiah(total(a, (n) => Number(n.sisa)))} · tertagih {rupiah(total(a, tertagih))}</span>
+                            <span className="fi-small fi-tnum">Sisa {rupiah(total(a, (n) => Number(n.sisa)))} · tertagih {rupiah(total(a, tertagih))} · disusun {waktuWita(f.dibuatPada)}{f.lain > 0 ? ` · ${f.lain} nota lain di luar pilihan ini` : ""}</span>
+                            {data.bolehUbah && pembagianTerbaca && a.some((n) => !n.kembaliPada) && <Button variant="tertiary" busy={sibuk === `ks${f.formId}`}
+                                onClick={() => void kirim(`ks${f.formId}`, { formId: f.formId, aksi: "kembali_semua", fakturIds: a.filter((n) => !n.kembaliPada).map((n) => n.fakturId) })}>Tandai semua kembali</Button>}
                             {data.bolehUbah && hariIni && <Button variant="tertiary" busy={sibuk === `l${f.formId}`}
                                 onClick={() => void kirim(`l${f.formId}`, { formId: f.formId, aksi: "lengkapi" })}>Lengkapi dari rute</Button>}
-                            <Button icon={<Printer className="fi-icon" aria-hidden />} disabled={a.length === 0} onClick={() => setCetak(f)}>Cetak</Button>
+                            <Button icon={<Printer className="fi-icon" aria-hidden />} disabled={a.length === 0} busy={sibuk === "pdf-" + f.formId} onClick={() => void unduh(f)}>Unduh PDF A4</Button>
                         </div>}
                         mobileItem={(n) => <ListItem title={n.custName ?? n.custCode} doc={n.nomor} amount={rupiah(Number(n.sisa))}
-                            badge={n.dibuangPada ? <StatusBadge tone="neu">Dibuang</StatusBadge> : <LabelHasil h={n.hasil} hariIni={hariIni} />}
+                            badge={n.dibuangPada ? <StatusBadge tone={menunggu.has(n.fakturId) ? "warn" : "neu"} wrap>{n.dibuangOleh === DIBUANG_REBUTAN ? labelBuang(n) : "Dibuang"}</StatusBadge> : <LabelHasil h={n.hasil} hariIni={hariIni} />}
                             meta={<>{n.principle}{n.kembaliPada ? ` · nota kembali ${waktuWita(n.kembaliPada)}` : ""}{n.sisaSekarang === 0 ? " · lunas di Accurate" : ""}</>} />}
-                        empty={{ title: "Tidak ada nota belum lunas", message: "Toko rute salesman ini tidak punya nota belum lunas saat form disusun." }} />
+                        empty={f.lain > 0 ? { title: "Tidak ada nota di pilihan ini", message: `${f.lain} nota di form salesman ini dipegang Incaso lain. Pilih Semua Incaso untuk melihatnya.` }
+                            : { title: "Tidak ada nota belum lunas", message: "Toko rute salesman ini tidak punya nota belum lunas saat form disusun." }} />
                 );
             })}
-            {data.bolehUbah && hariIni && data.form.length > 0 && (
+            {data.bolehUbah && hariIni && tujuan.length > 0 && (
                 <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => {
                     e.preventDefault();
-                    const formId = Number(tambahKe || data.form[0].formId);
-                    if (nomorBaru.trim()) void kirim("tambah", { formId, aksi: "tambah", nomor: nomorBaru.trim() }).then((ok) => ok && setNomorBaru(""));
+                    const formId = tujuan.some((f) => String(f.formId) === tambahKe) ? Number(tambahKe) : tujuan[0].formId, nomor = nomorBaru.trim();
+                    if (nomor) void kirim("tambah", { formId, aksi: "tambah", nomor }).then((ok) => { if (ok) { setNomorBaru(""); setDitambah(nomor.toUpperCase()); } });
                 }}>
                     <FormField label="Tambah nota ke form">
-                        {(a) => <select {...a} className="fi-input" value={tambahKe || String(data.form[0].formId)} onChange={(e) => setTambahKe(e.target.value)}>
-                            {data.form.map((f) => <option key={f.formId} value={f.formId}>{f.salesName} ({f.salesCode})</option>)}
+                        {(a) => <select {...a} className="fi-input" value={tujuan.some((f) => String(f.formId) === tambahKe) ? tambahKe : String(tujuan[0].formId)} onChange={(e) => setTambahKe(e.target.value)}>
+                            {tujuan.map((f) => <option key={f.formId} value={f.formId}>{f.salesName} ({f.salesCode})</option>)}
                         </select>}
                     </FormField>
                     <FormField label="Nomor nota">
@@ -158,25 +240,6 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
                     <Button type="submit" busy={sibuk === "tambah"} disabled={!nomorBaru.trim()} disabledReason="Isi nomor nota">Tambah</Button>
                     <Button variant="tertiary" icon={<RefreshCw className="fi-icon" aria-hidden />} onClick={muatUlang}>Muat ulang</Button>
                 </form>
-            )}
-            {cetak && (
-                <div className="fk-cetak" aria-hidden>
-                    <h1 style={{ fontSize: "14pt", margin: "0 0 4px" }}>FORM TAGIHAN</h1>
-                    <p style={{ margin: "0 0 8px" }}>Salesman: {cetak.salesName} ({cetak.salesCode}) · Tanggal: {tanggalPanjang(tanggal)}</p>
-                    <table>
-                        <thead><tr><th>No</th><th>Toko</th><th>Nota</th><th>Jatuh tempo</th><th className="angka">Sisa</th><th>Tertagih</th><th>Paraf toko</th></tr></thead>
-                        <tbody>
-                            {aktif(cetak).map((n, i) => (
-                                <tr key={n.fakturId}><td>{i + 1}</td><td>{n.custName ?? n.custCode} ({n.custCode})</td><td>{n.nomor}</td>
-                                    <td>{n.jatuhTempo ? tanggalWita(n.jatuhTempo) : ""}</td><td className="angka">{rupiah(Number(n.sisa))}</td><td /><td /></tr>
-                            ))}
-                            <tr><td colSpan={4}><b>Total</b></td><td className="angka"><b>{rupiah(total(aktif(cetak), (n) => Number(n.sisa)))}</b></td><td /><td /></tr>
-                        </tbody>
-                    </table>
-                    <p style={{ marginTop: "16mm", display: "flex", justifyContent: "space-between" }}>
-                        <span>Diserahkan Incaso: ____________________</span><span>Diterima salesman: ____________________</span>
-                    </p>
-                </div>
             )}
         </div>
     );

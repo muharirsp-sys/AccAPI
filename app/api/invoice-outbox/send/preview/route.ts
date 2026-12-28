@@ -9,7 +9,7 @@
  * Side Effects: BACA SAJA. Tidak menyapu, tidak mengklaim, tidak memanggil Accurate.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { invoiceOutbox } from "@/db/schema";
 import { resolveRequestPermissionsH } from "@/lib/rbac/resolve";
@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
     const cocok = Boolean(targetDb) && sesiDb === targetDb && Boolean(sesi?.sessionHost && sesi.sessionId && sesi.accessToken);
 
     const lihat = await pratinjauKirim(db, { limit: MAKS_PER_TEKAN, orderIds: orderIds.length ? orderIds : undefined, invoiceDate });
-    const [antre] = await db.select({ total: sql<number>`count(*)::int` }).from(invoiceOutbox).where(eq(invoiceOutbox.state, "queued"));
+    const [antre] = await db.select({ total: sql<number>`count(*)::int` }).from(invoiceOutbox).where(and(eq(invoiceOutbox.state, "queued"), eq(invoiceOutbox.tahanKredit, false)));
 
     return NextResponse.json({
         ok: !lihat.error && cocok && lihat.orders.length > 0,
@@ -54,7 +54,7 @@ export async function GET(request: NextRequest) {
                 pesan: !targetDb
                     ? "ACCURATE_INVOICE_DB_ID belum di-set. Kirim akan ditolak."
                     : !sesiDb
-                        ? "Sesi Accurate Anda tidak lengkap. Masuk Accurate dan buka database dulu di /sesi-accurate."
+                        ? "Sesi Accurate Anda tidak lengkap. Masuk Accurate dan buka database dulu di halaman Sesi Accurate."
                         : `Sesi Accurate Anda terbuka pada database ${sesiDb}, bukan ${targetDb}. Kirim akan ditolak.`,
             }),
         },

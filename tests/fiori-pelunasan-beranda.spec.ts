@@ -45,7 +45,7 @@ test("Admin Incaso: tile dari ringkasan, kartu database aktif + per database + b
     const tugas = page.getByRole("region", { name: /Perlu tindakan/ });
     const ragu = tugas.getByRole("link", { name: /Pelunasan tidak pasti/ });
     await expect(ragu).toContainText("3");
-    await expect(ragu).toContainText("2 tidak pasti · 1 mengirim macet");
+    await expect(ragu).toContainText("2 tidak pasti · 1 kiriman macet");
     await expect(tugas.getByRole("link", { name: /Gagal, boleh diulang/ })).toContainText("4");
     await expect(tugas.getByRole("link", { name: /Unggah pelunasan/ })).toHaveAttribute("href", "/pelunasan");
     const cek = tugas.getByRole("group", { name: "Cek incaso" });

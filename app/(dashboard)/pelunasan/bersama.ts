@@ -146,12 +146,12 @@ export async function muatRingkasan(database?: string): Promise<Load<Ringkasan>>
     const l = await baca(url, (j) => j, "Daftar pelunasan gagal dimuat.");
     if (l.status !== "siap" || !l.data) return { status: "galat", error: l.error };
     if (!Array.isArray(l.data.rows)) return { status: "galat", error: "Daftar pelunasan gagal dimuat. Jawaban server tidak memuat daftar baris." };
-    if (database && l.data.rowsDatabaseId !== database) return { status: "galat", error: "Daftar pelunasan gagal dimuat. Server tidak menyaring ke database yang diminta." };
+    if (database && l.data.rowsDatabaseId !== database) return { status: "galat", error: "Daftar pelunasan gagal dimuat. Isinya bukan dari database yang diminta." };
     return { status: "siap", data: { rows: l.data.rows as BarisRingkasan[], rowsTruncated: l.data.rowsTruncated === true } };
 }
 
 /** Label database baris: database aktif sesi memakai alias; selebihnya id; NULL = lock sebelum S6e-2. */
-export const labelDatabase = (id: string | null, sesi: Sesi | undefined) => id === null ? "tidak tercatat (kiriman sebelum pembaruan)"
+export const labelDatabase = (id: string | null, sesi: Sesi | undefined) => id === null ? "tidak tercatat (kiriman lama)"
     : sesi?.databaseId === id ? `${namaDatabase(sesi)} · database aktif` : `database id ${id}`;
 
 /** Unduh Excel atas permintaan pengguna (tidak pernah otomatis). Nama berkas memakai waktu WITA. `lain` = sheet tambahan (yang kosong dilewati). */
@@ -168,10 +168,10 @@ export async function unduhExcel(rows: Record<string, unknown>[], sheet: string,
 export const tanggalTampil = (ymd: string) => ymd.split("-").reverse().join("/");
 
 export const ALASAN = {
-    kirim: "Akun Anda belum berhak mengirim pelunasan ke Accurate; minta admin menambahkan izin Kirim pelunasan ke grup Anda.",
+    kirim: "Akun Anda belum punya izin mengirim pelunasan ke Accurate; minta admin menambahkan izin Kirim pelunasan ke grup Anda.",
     izinkan: "Hanya Finance yang dapat mengizinkan baris ganda atau mirip, dengan alasan yang tercatat per baris.",
     selesaikan: "Hanya Finance yang dapat menyelesaikan baris tidak pasti.",
     /** Server menolak 403 walau tombol aktif (izin dicabut sesudah halaman dibuka): jangan suruh menekan tombol yang sama. */
-    selesaikanDitolak: "Server menolak: akun Anda tidak (lagi) berhak menyelesaikan baris tidak pasti; minta admin menambahkan izinnya, lalu muat ulang halaman.",
-    konsol: "Akun Anda belum bisa membuka Konsol AOL (khusus Admin/IT); minta admin/IT bila jenis dokumen ini perlu dikirim.",
+    selesaikanDitolak: "Ditolak: akun Anda belum punya izin menyelesaikan baris tidak pasti; minta admin menambahkan izinnya, lalu muat ulang halaman.",
+    konsol: "Akun Anda belum bisa membuka Formulir Accurate (khusus Admin/IT); minta admin/IT bila jenis dokumen ini perlu dikirim.",
 };

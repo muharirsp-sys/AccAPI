@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
     const url = new URL(req.url);
     const tanggal = url.searchParams.get("tanggal");
     if (!tanggal || !/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) {
-        return NextResponse.json({ error: "Parameter 'tanggal' (YYYY-MM-DD) wajib." }, { status: 400 });
+        return NextResponse.json({ error: "Pilih tanggal dulu." }, { status: 400 });
     }
     const tipe = url.searchParams.get("tipe") === "kanvas" ? "kanvas" : "reguler";
 

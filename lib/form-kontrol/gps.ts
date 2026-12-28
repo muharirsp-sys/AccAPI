@@ -23,7 +23,7 @@ export function periksaGps(b: { lat?: unknown; lng?: unknown; accuracy?: unknown
         return { galat: { status: 400, kode: "GPS_WAJIB", error: `Lokasi GPS wajib saat ${tahap}. Nyalakan GPS/Lokasi ponsel dan izinkan lokasi untuk situs ini, lalu tekan Coba lagi.` } };
     }
     if (lat < -90 || lat > 90 || lng < -180 || lng > 180 || accuracy < 0) {
-        return { galat: { status: 400, kode: "GPS_TIDAK_SAH", error: `Koordinat GPS ${tahap} tidak sah. Tekan Coba lagi untuk membaca lokasi ulang.` } };
+        return { galat: { status: 400, kode: "GPS_TIDAK_SAH", error: `Lokasi ${tahap} salah terbaca. Tekan Coba lagi untuk membaca lokasi ulang.` } };
     }
     return { titik: { lat, lng, accuracy } };
 }

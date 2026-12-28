@@ -8,8 +8,6 @@ from shared import (
     APP_DEBUG,
     Any,
     BASE_DIR,
-    BackgroundTasks,
-    CORRECTIONS_PATH,
     Dict,
     File,
     FileResponse,
@@ -23,15 +21,12 @@ from shared import (
     Request,
     Tuple,
     UploadFile,
-    _CORRECTION_IGNORE_KEYS,
+    _BANDED,
     _apply_native_kelompok,
     _ensure_dir,
     _parse_master_barang_xlsx,
     _parse_master_customer_xlsx,
-    accel_or_file_response,
     append_error_log,
-    apply_stable_corrections,
-    asyncio,
     build_summary_rows,
     canonical_signature,
     enable_pdf_determinism,
@@ -39,22 +34,20 @@ from shared import (
     finalize_xlsx,
     get_current_user,
     golden_check_and_freeze,
+    gramasi_cocok,
+    gramasi_di,
     is_admin_user,
     json,
-    load_stable_corrections,
     openpyxl,
     os,
-    parse_cache_get,
-    parse_cache_key,
-    parse_cache_put,
-    parse_number_id,
+    pecah_gabungan,
     re,
     read_upload_file_limited,
-    regroup_rows_by_tier,
     s,
     user_has_permission,
     uuid,
     validate_csrf_request,
+    wita_now,
     write_summary_excel,
 )
 
@@ -97,7 +90,7 @@ def kino_extraction(raw, master):
     rows, abaikan = result["rows"], []
     if result.get("khusus_jawa"):
         abaikan, rows = rows, []
-        result["warnings"].append("Program KHUSUS JAWA; cabang di luar Jawa, jadi barisnya tidak dibuat.")
+        result["warnings"].append("Program ini khusus Jawa. Cabang kita di luar Jawa, jadi barisnya tidak dibuat.")
     rows = match_groups(rows, master.get("items", []), result["warnings"])
     for nomor, row in enumerate(rows, 1):
         row["no"] = str(nomor)
@@ -209,16 +202,16 @@ def baris_berkas(data, raw):
     try:
         rows = json.loads(data)
     except ValueError:
-        raise ValueError("Berkas baris bukan JSON yang valid") from None
+        raise ValueError("Berkas baris (JSON) tidak bisa dibaca") from None
     if not isinstance(rows, list) or not 1 <= len(rows) <= 2000 or any(not isinstance(row, dict) for row in rows):
-        raise ValueError("Berkas baris harus berisi daftar 1-2000 objek baris")
+        raise ValueError("Berkas baris (JSON) harus berisi 1 sampai 2.000 baris")
     with fitz.open(stream=raw, filetype="pdf") as doc:
         halaman = doc.page_count
     bersih = [{key: str(row.get(key) if row.get(key) is not None else "")[:4000]
                for key in BARIS_DRAFT if key not in ("id", "no")} for row in rows]
     for row in bersih:
         row["source_page"] = row["source_page"] or "1"
-    return {"rows": bersih, "warnings": ["Baris dari berkas, surat tidak dibaca; bandingkan tiap baris dengan PDF sumber."],
+    return {"rows": bersih, "warnings": ["Baris ini diambil dari berkas, bukan dibaca dari surat. Bandingkan tiap baris dengan PDF sumber."],
             "page_count": halaman, "model": "berkas", "pipeline_version": 1, "cached": False,
             "on_faktur": True, "mechanism": "", "source_hash": hashlib.sha256(raw).hexdigest()}
 
@@ -243,36 +236,36 @@ async def summary_manual_auto_generate(
     if not user_has_permission(user, "summary", "edit"):
         return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden"})
     if not user_has_permission(user, "summary", "generate"):  # S7-1c: lama ∧ baru (PK-2; tinjauan A #1)
-        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission summary.generate"})
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Akun Anda belum diberi izin ini (summary.generate). Hubungi Admin."})
     csrf_token = request.headers.get("X-CSRF-Token", "")
     if not validate_csrf_request(request, csrf_token):
-        return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Permintaan ditolak. Muat ulang halaman, lalu coba lagi."})
     if file is None:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "File belum dipilih"})
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Pilih berkasnya dulu."})
 
     try:
         raw = await read_upload_file_limited(
             file,
             max_bytes=MAX_PDF_UPLOAD_BYTES,
             allowed_exts=(".pdf", ".xlsx", ".xls"),
-            label="File Summary",
+            label="Berkas Summary",
         )
         if file.filename and file.filename.lower().endswith((".xlsx", ".xls")):
-            return JSONResponse(status_code=400, content={"ok": False, "error": "Excel belum didukung, upload PDF dulu."})
+            return JSONResponse(status_code=400, content={"ok": False, "error": "Berkas Excel belum bisa dibaca di sini. Unggah PDF suratnya."})
 
         text = extract_pdf_text(raw)
         if len(s(text)) < 50:
-            return JSONResponse(status_code=400, content={"ok": False, "error": "OCR/PDF text kosong. Pastikan OCR tersedia di server."})
+            return JSONResponse(status_code=400, content={"ok": False, "error": "Tidak ada teks yang terbaca dari PDF ini. Periksa berkasnya, atau hubungi Admin untuk memeriksa OCR di server."})
 
         engine_l = s(engine).lower()
         rows: List[Dict[str, str]] = []
         if engine_l in ("manual", "rule", "template"):
             rows = build_summary_rows(text, list_mode, s(template).upper())
         else:
-            return JSONResponse(status_code=410, content={"ok": False, "error": "Gunakan editor Summary dengan OCR Mistral 4.1."})
+            return JSONResponse(status_code=410, content={"ok": False, "error": "Cara ini tidak dipakai lagi. Unggah suratnya lewat editor Summary."})
 
         if not rows:
-            return JSONResponse(status_code=400, content={"ok": False, "error": "Template belum dikenali / hasil kosong."})
+            return JSONResponse(status_code=400, content={"ok": False, "error": "Bentuk surat ini belum dikenali, jadi tidak ada baris yang terbaca."})
 
         file_id = str(uuid.uuid4())
         base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -286,7 +279,7 @@ async def summary_manual_auto_generate(
         return JSONResponse(status_code=400, content={"ok": False, "error": str(e)})
     except Exception as e:
         append_error_log("summary_manual_auto_generate", e, {"user": user})
-        payload = {"ok": False, "error": "Gagal memproses summary otomatis."}
+        payload = {"ok": False, "error": "Summary gagal dibuat dari berkas ini."}
         if APP_DEBUG and is_admin_user(user):
             payload["detail"] = str(e)
         return JSONResponse(status_code=500, content=payload)
@@ -296,10 +289,10 @@ def summary_download(request: Request, file_id: str):
     from routers.summary_library import require_user
     user = require_user(request)
     if not user_has_permission(user, "summary", "export"):  # S7-1c: lama ∧ baru (PK-2)
-        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission summary.export"})
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Akun Anda belum diberi izin ini (summary.export). Hubungi Admin."})
     output = MANUAL_OUTPUTS.get(file_id)
     if not owned(output, user):
-        return JSONResponse(status_code=404, content={"ok": False, "error": "File tidak ditemukan"})
+        return JSONResponse(status_code=404, content={"ok": False, "error": "Berkas tidak ditemukan"})
     return FileResponse(output["dataset"], filename="summary.xlsx", headers={"Cache-Control": "private, no-store"})
 
 
@@ -324,10 +317,10 @@ async def summary_manual_master_upload(
     if not user_has_permission(user, "summary", "edit"):
         return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden"})
     if not user_has_permission(user, "summary", "upload"):  # S7-1c: lama ∧ baru (PK-2)
-        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission summary.upload"})
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Akun Anda belum diberi izin ini (summary.upload). Hubungi Admin."})
     csrf_token = request.headers.get("X-CSRF-Token", "")
     if not validate_csrf_request(request, csrf_token):
-        return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Permintaan ditolak. Muat ulang halaman, lalu coba lagi."})
     try:
         file_bytes = await read_upload_file_limited(
             master,
@@ -376,11 +369,16 @@ def summary_manual_master_options(request: Request, token: str, group: str):
         return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden"})
     try:
         if not owned(MANUAL_MASTER_CACHE.get(token), user):
-            return {"ok": False, "error": "Token master tidak ditemukan / expired"}
+            return {"ok": False, "error": "Master barang perlu dimuat lagi. Pilih principal, lalu muat ulang masternya."}
 
+        from shared import kemasan_of
         cache = MANUAL_MASTER_CACHE[token]
-        vlist = cache["variant_map"].get(group, [])
-        glist = cache["gramasi_map"].get(group, [])
+        rapat = lambda x: " ".join(str(x or "").split()).upper()
+        # Baris bisa memuat beberapa kelompok sekaligus ("A & B"): pilihannya digabung.
+        kel = {rapat(k): k for k in [*cache["variant_map"], *cache["gramasi_map"]]}
+        bagian = pecah_gabungan(group, kel) or []
+        vlist = list(dict.fromkeys(v for b in bagian for v in cache["variant_map"].get(kel[b], [])))
+        glist = list(dict.fromkeys(g for b in bagian for g in cache["gramasi_map"].get(kel[b], [])))
 
         variants = [{"value": "ALL VARIANT", "text": "ALL VARIANT", "disabled": False}] +                    [{"value": v, "text": v, "disabled": False} for v in vlist]
         gramasies = [{"value": "ALL GRAMASI", "text": "ALL GRAMASI", "disabled": False}] +                     [{"value": g, "text": g, "disabled": False} for g in glist]
@@ -389,9 +387,8 @@ def summary_manual_master_options(request: Request, token: str, group: str):
         # kolomnya di master, tetapi ia SATU-SATUNYA pembeda dua SKU yang kelompok, varian,
         # dan gramasinya sama persis — dan surat menyebutnya ("ELLIPS HAIR VITAMIN JAR").
         # Hanya kemasan yang benar-benar ada di kelompok ini yang ditawarkan.
-        from shared import kemasan_of, norm
         ada = sorted({kemasan_of(it.get("nama_barang")) for it in (cache.get("items") or [])
-                      if norm(it.get("kelompok")) == norm(group)} - {""})
+                      if rapat(it.get("kelompok")) in bagian} - {""})
         kemasans = [{"value": "ALL KEMASAN", "text": "ALL KEMASAN", "disabled": False}] + \
                    [{"value": k, "text": k, "disabled": False} for k in ada]
 
@@ -427,12 +424,12 @@ async def summary_syarat_claim_set(request: Request):
     if not user_has_permission(user, "summary", "edit"):
         return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden"})
     if not validate_csrf_request(request, request.headers.get("X-CSRF-Token", "")):
-        return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Permintaan ditolak. Muat ulang halaman, lalu coba lagi."})
     try:
         body = await request.json()
         syarat = body.get("syarat") or {}
         if not isinstance(syarat, dict):
-            return JSONResponse(status_code=422, content={"ok": False, "error": "Isi syarat klaim tidak valid."})
+            return JSONResponse(status_code=422, content={"ok": False, "error": "Isi syarat klaim tidak terbaca. Muat ulang halaman, lalu coba lagi."})
         return {"ok": True, "syarat": syarat_claim.simpan(body.get("principle", ""), syarat)}
     except ValueError as e:
         return JSONResponse(status_code=422, content={"ok": False, "error": str(e)})
@@ -452,16 +449,17 @@ def label_rupiah(row, angka):
     "/PCS", sedangkan mesin memotong SEKALI: Fonterra F149SP "Beli 6 renceng diskon Rp 3.000"
     tercetak "3.000/PCS" padahal faktur mendapat Rp 3.000 sekali. Lembar yang diteken dan
     aturan yang terbit harus menyatakan hal yang sama -- jadi label membaca penanda yang sama
-    (`per_unit`, "kelipatan") yang dibaca mesin.
+    (`satuan_potongan`, "kelipatan") yang dibaca mesin.
     """
-    from summary_rules import per_unit, threshold_of
+    from summary_rules import satuan_potongan, threshold_of
     ketentuan = str(row.get("ketentuan", "") or "")
     jenis, minimum, satuan = threshold_of(ketentuan)
     if jenis == "value":
         return f"{angka}/NOTA"
     satuan = satuan or "PCS"
-    if per_unit(row, satuan):
-        return f"{angka}/{satuan}"
+    per = satuan_potongan(row, satuan)
+    if per:
+        return f"{angka}/{per}"
     if "kelipatan" in ketentuan.lower():
         return f"{angka}/{satuan}" if minimum in ("", "1") else f"{angka}/{minimum} {satuan}"
     return f"{angka}/NOTA"
@@ -502,18 +500,18 @@ def summary_manual_generate(request: Request, token: str = Form(...), rows_json:
     if not user_has_permission(user, "summary", "edit"):
         return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden"})
     if not user_has_permission(user, "summary", "generate"):  # S7-1c: lama ∧ baru (PK-2)
-        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission summary.generate"})
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Akun Anda belum diberi izin ini (summary.generate). Hubungi Admin."})
     csrf_token = request.headers.get("X-CSRF-Token", "")
     if not validate_csrf_request(request, csrf_token):
-        return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Permintaan ditolak. Muat ulang halaman, lalu coba lagi."})
     try:
         if not owned(MANUAL_MASTER_CACHE.get(token), user):
-            return {"ok": False, "error": "Token master tidak ditemukan / expired"}
+            return {"ok": False, "error": "Master barang perlu dimuat lagi. Pilih principal, lalu muat ulang masternya."}
         rows = json.loads(rows_json)
         if not isinstance(rows, list) or not 1 <= len(rows) <= 500 or len(rows_json) > 2 * 1024 * 1024:
-            return JSONResponse(status_code=422, content={"ok": False, "error": "Isi 1–500 baris Summary, maksimal 2 MB."})
+            return JSONResponse(status_code=422, content={"ok": False, "error": "Summary harus berisi 1 sampai 500 baris dan paling besar 2 MB."})
         if any(not isinstance(row, dict) for row in rows):
-            return JSONResponse(status_code=422, content={"ok": False, "error": "Baris Summary tidak valid."})
+            return JSONResponse(status_code=422, content={"ok": False, "error": "Ada baris Summary yang tidak terbaca. Muat ulang halaman, lalu coba lagi."})
         # FASE 5: identitas input DIUKUR DI SINI (rows msh murni, sblm diproses/dimutasi
         # di bawah -- _matched_items_cache dll ditempel belakangan). Order-sensitive: run
         # dokumen yg sama menghasilkan urutan baris yg sama (ekstraksi kini deterministik).
@@ -721,10 +719,8 @@ def summary_manual_generate(request: Request, token: str = Form(...), rows_json:
         from reportlab.lib.styles import getSampleStyleSheet
         from reportlab.lib.enums import TA_CENTER, TA_RIGHT
         from reportlab.lib.units import inch
-        from datetime import datetime
-        
-        # Get current date formatted for Indonesia
-        now = datetime.now()
+
+        now = wita_now()  # tanggal tercetak = tanggal kerja WITA, bukan jam UTC kontainer
         months = ["JANUARI", "FEBRUARI", "MARET", "APRIL", "MEI", "JUNI", "JULI", "AGUSTUS", "SEPTEMBER", "OKTOBER", "NOVEMBER", "DESEMBER"]
         print_date = f"{now.month}/{now.day}/{now.year}"
         dibuat_date = f"{now.day:02d} {months[now.month - 1]} {now.year}"
@@ -923,8 +919,8 @@ def summary_manual_generate(request: Request, token: str = Form(...), rows_json:
                 if not g_all and glist:
                     _kept = []
                     for it in matched_items:
-                        it_gram = norm(it.get("gramasi"))
-                        if any(it_gram and (norm(g) == it_gram or it_gram in norm(g) or norm(g) in it_gram) for g in glist):
+                        it_gram = it.get("gramasi")
+                        if any(gramasi_di(it_gram, g) or gramasi_di(g, it_gram) for g in glist):
                             _kept.append(it)
                         else:
                             flagged_mismatches.append({
@@ -949,7 +945,8 @@ def summary_manual_generate(request: Request, token: str = Form(...), rows_json:
                 # Kelompok yang tidak ada di master diperlakukan sama. "Tidak tahu" bukan
                 # "semuanya" — baris begitu memang harus ditandai untuk ditinjau orang, dan
                 # itulah yang terjadi sekarang.
-                pool = [it for it in items if norm(it.get("kelompok")) == norm(fb_kelompok)] if fb_kelompok else []
+                pool = [it for it in items if norm(it.get("kelompok")) == norm(fb_kelompok)
+                        and not _BANDED.search(norm(it.get("nama_barang")))] if fb_kelompok else []
                 for it in pool:
                     it_variant = norm(it.get("variant")); it_nama = norm(it.get("nama_barang"))
                     variant_match = v_all
@@ -960,13 +957,12 @@ def summary_manual_generate(request: Request, token: str = Form(...), rows_json:
                             if v == it_nama or v == it_variant or (len(v) > 5 and v in it_nama):
                                 variant_match = True; break
                     if not variant_match: continue
-                    it_gramasi = norm(it.get("gramasi"))
                     gramasi_match = g_all
                     if not gramasi_match:
                         for g in [norm(x) for x in glist]:
                             if "- gramasi -" in g.lower() or "all gramasi" in g.lower() or "bisa meleset" in g.lower():
                                 gramasi_match = True; break
-                            if g == it_gramasi or (len(g) > 2 and g in it_nama):
+                            if gramasi_cocok(g, it):
                                 gramasi_match = True; break
                     if not gramasi_match: continue
                     matched_items.append(it)
@@ -1029,7 +1025,7 @@ def summary_manual_generate(request: Request, token: str = Form(...), rows_json:
         # ponytail: guard V4 -- 1 kode fisik tidak boleh nyantol di >1 baris-surat (tier beda) dlm SURAT &
         # channel yg sama (terbukti live: "Pmd Wtr Bas" muncul di baris 4+1 DAN 7+1 sekaligus).
         # Akurasi finansial wajib -> JANGAN menebak salah satu benar, buang dari SEMUA sisi (Excel
-        # & PDF) dan wajib direview manusia lewat tombol Laporkan Salah.
+        # & PDF) dan wajib dibetulkan manusia pada baris suratnya.
         #
         # POTONGAN SETINGKAT NOTA TIDAK IKUT DIUJI, dan itu bukan pelonggaran.
         #
@@ -1366,13 +1362,6 @@ def summary_manual_generate(request: Request, token: str = Form(...), rows_json:
         ]
         ws2.append(headers2)
 
-        # FASE 4b: override koreksi manusia (stable key kode_barang+channel+no_surat) --
-        # menang atas HASIL APA PUN (parser posisional, variant_resolver, atau LLM lama).
-        # Key TIDAK PERNAH pakai posisi/index baris -> aman walau urutan OCR run berikutnya beda.
-        for _er in excel_rows:
-            _er["no_surat"] = pdf_meta.get(_er.get("pdf_key"), {}).get("surat_program", "")
-        excel_rows, _correction_log = apply_stable_corrections(excel_rows, load_stable_corrections())
-
         # excel_rows sudah dihitung SEKALI di atas (dipakai jg utk PDF) -- di sini cuma tulis ke sheet.
         excel_tier_counter: Dict[Tuple[str, str, str, str], int] = {}
         for er in excel_rows:
@@ -1469,7 +1458,7 @@ def summary_manual_generate(request: Request, token: str = Form(...), rows_json:
                 "flagged_conflicts": flagged_conflicts, "determinism": _determinism}
     except Exception as e:
         append_error_log("summary_manual_generate", e, {"user": user, "token": token})
-        payload = {"ok": False, "error": "Gagal membuat output summary manual."}
+        payload = {"ok": False, "error": "Form Summary gagal dibuat."}
         # Sebabnya diperlihatkan kepada ADMIN, tidak lagi menunggu APP_DEBUG. Di produksi
         # APP_DEBUG mati, jadi selama ini satu-satunya orang yang berwenang membetulkannya
         # justru satu-satunya orang yang tidak diberi tahu apa yang rusak — dan galatnya sudah
@@ -1486,14 +1475,14 @@ def summary_manual_download(request: Request, file_id: str, kind: str, dummy: st
     from routers.summary_library import require_user
     user = require_user(request)
     if not user_has_permission(user, "summary", "export"):  # S7-1c: lama ∧ baru (PK-2)
-        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission summary.export"})
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Akun Anda belum diberi izin ini (summary.export). Hubungi Admin."})
     if not owned(MANUAL_OUTPUTS.get(file_id), user):
-        return JSONResponse({"ok": False, "error": "File tidak ditemukan"}, status_code=404)
+        return JSONResponse({"ok": False, "error": "Berkas tidak ditemukan"}, status_code=404)
     if kind not in ["form","dataset"]:
-        return JSONResponse({"ok": False, "error": "Kind harus form/dataset"}, status_code=400)
+        return JSONResponse({"ok": False, "error": "Jenis berkas ini tidak ada. Pilih Form atau dataset."}, status_code=400)
     path = MANUAL_OUTPUTS[file_id].get(kind)
     if not path or not os.path.exists(path):
-        return JSONResponse({"ok": False, "error": "File tidak ditemukan di server"}, status_code=404)
+        return JSONResponse({"ok": False, "error": "Berkas ini sudah tidak ada di server. Buat ulang Summary-nya."}, status_code=404)
         
     filename = os.path.basename(path)
     
@@ -1512,7 +1501,7 @@ def summary_manual_download(request: Request, file_id: str, kind: str, dummy: st
 
 @router.post("/summary/manual/parse_pdf_regex")
 async def summary_manual_parse_pdf_regex(request: Request):
-    return JSONResponse(status_code=410, content={"ok": False, "error": "Parser regex lama dinonaktifkan karena membuat nilai contoh. Gunakan OCR Mistral atau input manual."})
+    return JSONResponse(status_code=410, content={"ok": False, "error": "Cara baca lama tidak dipakai lagi. Baca suratnya dengan OCR, atau ketik barisnya sendiri."})
 
 
 @router.post("/summary/manual/parse_pdf_ai")
@@ -1522,7 +1511,7 @@ async def summary_manual_parse_pdf_ai(request: Request, token: str = Form(...), 
     user = require_user(request, True)
     master = MANUAL_MASTER_CACHE.get(token)
     if not owned(master, user):
-        return JSONResponse(status_code=404, content={"ok": False, "error": "Master tidak tersedia. Muat master kembali."})
+        return JSONResponse(status_code=404, content={"ok": False, "error": "Master barang perlu dimuat lagi. Pilih principal, lalu muat ulang masternya."})
     try:
         from summary_mistral import foto_ke_pdf
         raw = foto_ke_pdf(await read_upload_file_limited(pdf, max_bytes=MAX_PDF_UPLOAD_BYTES,
@@ -1553,21 +1542,35 @@ async def summary_manual_parse_pdf_ai(request: Request, token: str = Form(...), 
         # sekali: barisnya langsung diserahkan ke `_apply_native_kelompok`, yang memilih matcher
         # dari penanda barisnya. Kino dan principal lain tetap di jalur lama, tidak berubah.
         jalur_det = surat_struktur.jalur(principle_name)
+        catatan = []  # yang harus dilihat peninjau; ditaruh di depan catatan pembaca surat
         if baris is not None:
             pass  # baris disusun manusia: tidak dirapikan/dicocokkan ulang; kodenya diturunkan saat Simpan draf
         elif jalur_det:
             if surat_struktur.nomor_terbawa(result["rows"]):
-                result["warnings"] = [*(result.get("warnings") or []),
-                                      "Nomor surat diisi dari halaman sebelumnya pada baris yang halamannya "
-                                      "tidak mencetak nomor; periksa sebelum publikasi."]
+                catatan.append("Sebagian halaman tidak mencetak nomor surat, jadi nomornya disalin dari halaman sebelumnya. "
+                               "Periksa kolom Surat di tiap baris sebelum menerbitkan.")
+            nomor = {re.sub(r"\W", "", n).upper(): n for n in (str(r.get("surat_program") or "").strip() for r in result["rows"])
+                     if len(n) > 4 and re.search(r"\d", n) and re.search(r"[A-Za-z]", n)}
+            if len(nomor) > 1:
+                catatan.append(f"Berkas ini memuat {len(nomor)} nomor surat: {', '.join(nomor.values())}. Periksa nomor surat "
+                               "tiap baris. Bila ada yang tertukar, unggah suratnya satu per satu.")
             if jalur_det in ("FONTERRA", "NATUR", "ADNA", "FORISA"):
                 # Penanda distempel DI SINI, bukan oleh model: baris satu principal tidak boleh
                 # bisa nyasar ke matcher principal lain hanya karena modelnya salah menulis.
                 for baris_gen in result["rows"]:
                     baris_gen["_gen_key"] = jalur_det
-            result["rows"] = _apply_native_kelompok(result["rows"], (master or {}).get("items") or [])
+            dibuang, sebab = [], {}
+            result["rows"] = _apply_native_kelompok(result["rows"], (master or {}).get("items") or [], dibuang)
+            for d in dibuang:
+                sebab.setdefault(d["alasan"], []).append(f"{d['produk'] or 'tanpa nama barang'} ({d['benefit']})")
+            catatan += [f"{len(isi)} baris surat tidak dimasukkan karena {alasan}: {'; '.join(isi)}"[:4000] for alasan, isi in sebab.items()]
         else:
-            result["rows"] = rapikan_baris(result["rows"], (master or {}).get("items") or [], principle_name)
+            result["rows"] = rapikan_baris(result["rows"], (master or {}).get("items") or [], principle_name, catatan)
+        result["warnings"] = [*catatan, *(result.get("warnings") or [])]
+        # Baris diberi id di sini supaya simpan PERTAMA pun bisa membandingkan pilihan baris dengan
+        # hasil baca surat (`summary_library.lepas_kode_lama`).
+        for baris_baru in result["rows"]:
+            baris_baru["id"] = baris_baru.get("id") or str(uuid.uuid4())
 
         # SATU SUMMARY YANG MENUMPUK, per principal + per bulan (keputusan pengguna 2026-09-16).
         #
@@ -1580,7 +1583,8 @@ async def summary_manual_parse_pdf_ai(request: Request, token: str = Form(...), 
         # yang sudah terbit tidak boleh berubah di belakang punggung yang menandatanganinya.
         # Surat yang datang setelah publikasi memulai Summary berikutnya.
         from summary_store import append_rows, find_open_draft
-        judul = judul_summary(principle_name, result["rows"] or result.get("abaikan") or [result.get("periode") or {}])
+        judul = judul_summary(principle_name, result["rows"] or result.get("abaikan") or [result.get("periode") or {}],
+                              wita_now().date().isoformat())
         berjalan = find_open_draft(user, judul)
         if berjalan is not None:
             sebelum = len(berjalan["content"].get("rows") or [])
@@ -1602,72 +1606,6 @@ async def summary_manual_parse_pdf_ai(request: Request, token: str = Form(...), 
         return {"ok": True, "rows": result["rows"], "draft": draft}
     except ValueError as error:
         return JSONResponse(status_code=422, content={"ok": False, "error": str(error)})
-    except Exception:
-        return JSONResponse(status_code=500, content={"ok": False, "error": "Pemrosesan Summary gagal. Draft parsial tidak diterbitkan."})
-
-@router.post("/summary/manual/report_correction")
-async def summary_manual_report_correction(request: Request):
-    user = get_current_user(request)
-    if not user:
-        return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized"})
-    if not user_has_permission(user, "summary", "edit"):
-        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden"})
-    csrf_token = request.headers.get("X-CSRF-Token", "")
-    if not validate_csrf_request(request, csrf_token):
-        return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
-    try:
-        body = await request.json()
-        before = body.get("before") if isinstance(body.get("before"), dict) else {}
-        after = body.get("after") if isinstance(body.get("after"), dict) else {}
-        if not before and not after:
-            return {"ok": False, "error": "Data before/after kosong."}
-        from datetime import datetime
-        entry = {
-            "ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "user": user,
-            "principle_name": s(body.get("principle_name", "")),
-            "before": {k: v for k, v in before.items() if k not in _CORRECTION_IGNORE_KEYS},
-            "after": {k: v for k, v in after.items() if k not in _CORRECTION_IGNORE_KEYS},
-            "note": s(body.get("note", "")),
-        }
-        _ensure_dir(os.path.join(BASE_DIR, "data"))
-        with open(CORRECTIONS_PATH, "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-        return {"ok": True}
     except Exception as e:
-        append_error_log("summary_manual_report_correction", e, {"user": user})
-        return {"ok": False, "error": "Gagal menyimpan koreksi."}
-
-@router.post("/summary/manual/email")
-async def summary_manual_email(
-    request: Request,
-    background_tasks: BackgroundTasks,
-    email: str = Form(...),
-    file_id: str = Form(...)
-):
-    user = get_current_user(request)
-    if not user:
-        return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized"})
-    
-    if not user_has_permission(user, "summary", "edit") or not owned(MANUAL_OUTPUTS.get(file_id), user):
-        return JSONResponse(status_code=404, content={"ok": False, "error": "Generated files not found."})
-    if not user_has_permission(user, "summary", "email"):  # S7-1c: lama ∧ baru (PK-2)
-        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission summary.email"})
-
-    csrf_token = request.headers.get("X-CSRF-Token", "")
-    if not validate_csrf_request(request, csrf_token):
-        return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
-
-    from shared import EMAIL_USER, EMAIL_PASSWORD, send_email_background
-    if not EMAIL_USER or not EMAIL_PASSWORD:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "Fitur email belum dikonfigurasi di server (EMAIL_USER / EMAIL_PASSWORD kosong)."})
-
-    email = email.strip()
-    if not email or "@" not in email:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "Format email tidak valid."})
-        
-    try:
-        background_tasks.add_task(send_email_background, user, email, file_id)
-        return JSONResponse({"ok": True})
-    except Exception as e:
-         return JSONResponse(status_code=500, content={"ok": False, "error": "Gagal memulai tugas pengiriman email."})
+        append_error_log("summary_manual_parse_pdf_ai", e, {"user": user, "principle": principle_name})
+        return JSONResponse(status_code=500, content={"ok": False, "error": "Surat gagal dibaca. Drafnya tidak berubah. Coba lagi, atau ketik barisnya sendiri."})

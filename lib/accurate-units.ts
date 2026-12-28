@@ -27,7 +27,7 @@ export async function accurateUnits(): Promise<{ units?: Map<string, number>; er
         if (name && Number.isFinite(Number(row.id))) units.set(name, Number(row.id));
     }
     if (units.size === 0) {
-        return { error: "Master satuan Accurate kosong; jalankan sync master satuan dulu" };
+        return { error: "Master satuan Accurate masih kosong; jalankan sinkron master satuan dulu" };
     }
     return { units };
 }

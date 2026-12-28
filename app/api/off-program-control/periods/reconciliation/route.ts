@@ -14,7 +14,7 @@ import { generateReconciliationPdf } from "@/lib/off-program-control/reconciliat
 export async function GET(request: Request) {
     const actor = await requireOffSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     const gate = await requirePermissionH("off_program_control.view");
     if (gate.response) return gate.response;
@@ -26,7 +26,7 @@ export async function GET(request: Request) {
 
     if (!principleCode || !bulan || !tahun) {
         return NextResponse.json(
-            { ok: false, error: "Parameter principleCode, bulan, dan tahun wajib diisi." },
+            { ok: false, error: "Principal, bulan, dan tahun wajib diisi." },
             { status: 400 },
         );
     }
@@ -48,7 +48,7 @@ export async function GET(request: Request) {
             },
         });
     } catch (error) {
-        const message = error instanceof Error ? error.message : "Gagal generate PDF rekonsiliasi.";
+        const message = error instanceof Error ? error.message : "PDF rekonsiliasi gagal dibuat.";
         return NextResponse.json({ ok: false, error: message }, { status: 500 });
     }
 }

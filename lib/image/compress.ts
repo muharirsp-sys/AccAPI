@@ -1,8 +1,8 @@
 /*
  * Tujuan: Kompresi foto bukti di sisi browser tanpa merusak keterbacaan — resize bertahap, tangga kualitas, EXIF orientation, dan hash integritas.
- * Caller: components/form-kontrol/camera-capture.tsx (jalur kamera dan jalur pilih-file). Wajib dipakai modul Delivery/Incaso saat dibangun.
+ * Caller: app/(dashboard)/pengiriman/Bukti.tsx, app/(dashboard)/form-kontrol/visit/[custCode]/FotoBukti.tsx (foto kamera maupun Pilih Foto).
  * Dependensi: lib/image/compress-plan.ts (keputusan murni), API browser createImageBitmap/OffscreenCanvas/crypto.subtle.
- * Main Functions: compressEvidencePhoto, CompressResult, CompressMeta.
+ * Main Functions: compressEvidencePhoto, kecilkanFoto, CompressResult, CompressMeta.
  * Side Effects: Membuat canvas sementara di memori dan menutup ImageBitmap. Tidak menulis DB/file/jaringan.
  *
  * PRINSIP: floor keras, ceiling lunak. Foto di bawah ambang keterbacaan DITOLAK
@@ -75,14 +75,14 @@ function makeCanvas(width: number, height: number): Canvas2D {
     if (typeof OffscreenCanvas !== "undefined") {
         const canvas = new OffscreenCanvas(width, height);
         const ctx = canvas.getContext("2d");
-        if (!ctx) throw new Error("Canvas 2D tidak tersedia.");
+        if (!ctx) throw new Error("Browser ini tidak bisa mengolah foto. Pakai Chrome atau Edge terbaru.");
         return { canvas, ctx };
     }
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("Canvas 2D tidak tersedia.");
+    if (!ctx) throw new Error("Browser ini tidak bisa mengolah foto. Pakai Chrome atau Edge terbaru.");
     return { canvas, ctx };
 }
 
@@ -95,7 +95,7 @@ async function encode(
     }
     return new Promise<Blob>((resolve, reject) => {
         canvas.toBlob(
-            (b) => (b ? resolve(b) : reject(new Error("Encode JPEG gagal."))),
+            (b) => (b ? resolve(b) : reject(new Error("Foto gagal diproses. Ambil ulang fotonya."))),
             "image/jpeg",
             quality,
         );
@@ -135,9 +135,9 @@ export async function compressEvidencePhoto(
         return {
             ok: false,
             reason:
-                `Resolusi foto terlalu rendah (${srcWidth}x${srcHeight}). ` +
-                `Minimal sisi panjang ${MIN_ACCEPTABLE_LONG_EDGE} px agar tulisan terbaca. ` +
-                `Foto ulang dengan kamera lebih dekat, atau pilih file foto beresolusi lebih tinggi.`,
+                `Foto terlalu kecil (${srcWidth}x${srcHeight}). ` +
+                `Sisi panjangnya minimal ${MIN_ACCEPTABLE_LONG_EDGE} px agar tulisannya terbaca. ` +
+                `Ambil ulang dari jarak lebih dekat, atau pilih foto yang lebih besar.`,
             srcWidth,
             srcHeight,
         };
@@ -156,7 +156,7 @@ export async function compressEvidencePhoto(
         source = workCanvas.canvas;
     }
     bitmap.close();
-    if (!workCanvas) throw new Error("Rencana resize kosong.");
+    if (!workCanvas) throw new Error("Foto gagal diproses. Ambil ulang fotonya.");
 
     // Tangga kualitas: berhenti pada yang pertama muat di ceiling.
     const ladder = qualityLadder(profile);
@@ -168,7 +168,7 @@ export async function compressEvidencePhoto(
         bestQuality = q;
         if (candidate.size <= spec.targetBytes) break;
     }
-    if (!best) throw new Error("Encode gagal menghasilkan blob.");
+    if (!best) throw new Error("Foto gagal diproses. Ambil ulang fotonya.");
 
     const hitCeiling = best.size > spec.targetBytes;
 
@@ -206,4 +206,9 @@ export async function compressEvidencePhoto(
             sha256: await sha256Hex(output),
         },
     };
+}
+
+/** Foto kondisi untuk dikirim dari ponsel, dikecilkan supaya hemat kuota dan muat batas unggah; terlalu kecil atau gagal dibaca = foto aslinya. */
+export async function kecilkanFoto(b: Blob): Promise<Blob> {
+    try { const r = await compressEvidencePhoto(b, "kondisi"); return r.ok ? r.blob : b; } catch { return b; }
 }

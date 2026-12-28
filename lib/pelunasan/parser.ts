@@ -124,17 +124,17 @@ export async function parsePelunasan(rows: Bebas[], opsi: OpsiPelunasan): Promis
     const lapor: Lapor = opsi.lapor ?? (() => {});
     const cleanedData = rows.map((r) => ({ ...r }));
 
-    lapor("loading", "Membedah Format Pelunasan Internal...", { id: "parse" });
+    lapor("loading", "Membaca Format Pelunasan…", { id: "parse" });
 
     const { returQueries, invoiceNos } = kumpulkanKueri(cleanedData);
 
     const returMap = new Map<string, Bebas>();
     if (returQueries.size > 0 && isKeySaved) {
-        lapor("loading", `Mencari ${returQueries.size} referensi Retur Penjualan...`, { id: "parse" });
+        lapor("loading", `Mencari ${returQueries.size} nomor Retur Penjualan di Accurate…`, { id: "parse" });
         try {
             await cariRetur(returQueries, returMap, accurateFetch);
         } catch {
-            lapor("error", "Gagal menarik data Retur Penjualan", { id: "parse" });
+            lapor("error", "Retur Penjualan gagal dibaca dari Accurate", { id: "parse" });
         }
         // Celah 4D (27 Nov 2026): akun Accurate tanpa hak "Lihat Retur Penjualan" → pencarian SRB galat, ditelan jadi NOT_FOUND, lalu masuk
         // retur manual berlabel "belum ditemukan" walau returnya ada. Bukti putar ulang 26/11: 9 penolakan sales-return/list.do.
@@ -146,16 +146,16 @@ export async function parsePelunasan(rows: Bebas[], opsi: OpsiPelunasan): Promis
         }
         const tanpaHak = [...returMap.values()].filter((r) => r.number === "NOT_FOUND" && /tidak memiliki hak/i.test(String(r.DEBUG_RAW ?? ""))).length;
         if (tanpaHak > 0) {
-            lapor("warning", `${tanpaHak} referensi retur tidak bisa dicari: akun Accurate di sesi ini tidak punya hak Lihat Retur Penjualan. `
-                + "Baris yang masih memerlukan retur itu masuk retur manual walau returnya mungkin ada di Accurate; masuk Accurate dengan akun yang "
-                + "berhak lalu ulangi pratinjau.");
+            lapor("warning", `${tanpaHak} referensi retur tidak bisa dicari: akun Accurate yang sedang dipakai belum punya izin Lihat Retur Penjualan. `
+                + "Baris yang masih memerlukan retur itu masuk retur manual walau returnya mungkin ada di Accurate; masuk Accurate dengan akun yang punya "
+                + "izin itu, lalu ulangi pratinjau.");
         }
     }
 
     let invoiceBranchMap = new Map<string, Bebas>();
     let invoiceLookupDebugMap = new Map<string, Bebas>();
     if (invoiceNos.size > 0 && isKeySaved) {
-        lapor("loading", `Menarik data Cabang dari ${invoiceNos.size} tagihan Invoice...`, { id: "parse" });
+        lapor("loading", `Membaca cabang ${invoiceNos.size} faktur…`, { id: "parse" });
         ({ invoiceBranchMap, invoiceLookupDebugMap } = await cariFaktur(invoiceNos, accurateFetch));
     }
 
@@ -167,7 +167,7 @@ export async function parsePelunasan(rows: Bebas[], opsi: OpsiPelunasan): Promis
     });
     const perluCek = dilewati.filter((d) => d.reason === "PERLU_CEK" && d.invoiceNo);
     if (perluCek.length > 0 && isKeySaved) {
-        lapor("loading", `Mencari pelunasan di Accurate untuk ${perluCek.length} baris perlu cek...`, { id: "parse" });
+        lapor("loading", `Mencari pelunasan di Accurate untuk ${perluCek.length} baris perlu cek…`, { id: "parse" });
         await buktiPerluCek(perluCek, accurateFetch);
     }
 
@@ -194,6 +194,6 @@ export async function parsePelunasan(rows: Bebas[], opsi: OpsiPelunasan): Promis
             + `selisih ${rp(total)} tetap menjadi sisa piutang fakturnya (bukan retur manual). Contoh: ${contoh}${returIkutAccurate.length > 5 ? ", …" : ""}.`);
     }
 
-    lapor("success", `Format Pelunasan dikonversi menjadi ${payload.length} Sales Receipt.`, { id: "parse" });
+    lapor("success", `Format Pelunasan siap menjadi ${payload.length} pelunasan.`, { id: "parse" });
     return { payload, manualRows, counts: { read: cleanedData.length, skipped: dilewati, tanggalBeda, returIkutAccurate }, sisaAwal };
 }

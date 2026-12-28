@@ -1,7 +1,7 @@
 /* Uji murni nota belum lunas + tagihan kunjungan + penjaga tanggal salesman (owner 16 Nov 2026). */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cocokNotaToko, cocokSetoran, hasilNotaForm, notaDariBaris, periksaTagihan, ringkasNota, tagihanTokoTutup, tanggalIso, type KunjunganTagih } from "./nota";
+import { cocokNotaToko, cocokSetoran, dataNotaBerlaku, hasilNotaForm, notaDariBaris, periksaTagihan, ringkasNota, sapuanBerlaku, tagihanTokoTutup, tanggalIso, type KunjunganTagih } from "./nota";
 import { galatTanggalSalesman } from "./constants";
 
 test("tanggalIso: dd/MM/yyyy Accurate dan ISO; selain itu null", () => {
@@ -9,6 +9,23 @@ test("tanggalIso: dd/MM/yyyy Accurate dan ISO; selain itu null", () => {
     assert.equal(tanggalIso("2026-10-02T00:00:00"), "2026-10-02");
     assert.equal(tanggalIso(""), null);
     assert.equal(tanggalIso("2 Okt 2026"), null);
+});
+
+test("sapuanBerlaku: sapuan 05.00 berlaku sampai 19.00; kosong, rusak, basi, atau masa depan = tidak", () => {
+    const pagi = "2026-12-22T21:00:00.000Z"; // 23 Des 05.00 WITA
+    const di = (jam: string) => sapuanBerlaku(pagi, Date.parse(`2026-12-23T${jam}:00+08:00`));
+    assert.deepEqual(["05:00", "07:30", "19:00", "19:01", "04:59"].map(di), [true, true, true, false, false]);
+    for (const x of [null, undefined, "", "bukan jam"]) assert.equal(sapuanBerlaku(x), false);
+});
+
+test("dataNotaBerlaku: Accurate diam lebih dari 3 jam = data kita tidak dipakai lagi walau sapuannya masih berlaku", () => {
+    const pagi = "2026-12-22T21:00:00.000Z", pada = (jam: string) => Date.parse(`2026-12-23T${jam}:00+08:00`);
+    assert.equal(dataNotaBerlaku(pagi, null, pada("08:00")), true, "3 jam pertama sesudah sapuan");
+    assert.equal(dataNotaBerlaku(pagi, null, pada("08:01")), false);
+    assert.equal(dataNotaBerlaku(pagi, pada("11:30"), pada("14:30")), true);
+    assert.equal(dataNotaBerlaku(pagi, pada("11:30"), pada("14:31")), false, "webhook berhenti 11.30");
+    assert.equal(dataNotaBerlaku(pagi, pada("19:00"), pada("19:01")), false, "webhook hidup tidak memperpanjang sapuan basi");
+    assert.equal(dataNotaBerlaku(null, pada("08:00"), pada("08:01")), false);
 });
 
 test("notaDariBaris: keluar/tertagih/sisa, umur, lewat tempo, lunas & rusak dibuang, urut tertua", () => {
@@ -35,7 +52,7 @@ test("periksaTagihan: undefined = tidak diubah, null = kosong, tertagih per nota
     const FOTO = "/api/uploads/form-kontrol/0b5f3c1e-9a7d-4c2b-8e1f-123456789abc.jpg";
     const sah = { status: "tertagih", cara: "tunai", fotoUrl: FOTO, catatan: "  lunas dua ",
         nota: [{ fakturId: 11, nomor: "INV/1", nominal: "150000.456" }, { fakturId: "12", nomor: " INV/2 ", nominal: 50_000 }] };
-    assert.deepEqual(periksaTagihan(sah), { tagihan: { status: "tertagih", nominal: 200_000.46, cara: "tunai", fotoUrl: FOTO, giroNomor: null,
+    assert.deepEqual(periksaTagihan(sah), { tagihan: { status: "tertagih", nominal: 200_000.46, pembayaran: null, cara: "tunai", fotoUrl: FOTO, giroNomor: null,
         giroJatuhTempo: null, catatan: "lunas dua", nota: [{ fakturId: 11, nomor: "INV/1", nominal: 150_000.46 }, { fakturId: 12, nomor: "INV/2", nominal: 50_000 }] } });
     assert.ok("error" in periksaTagihan({ status: "tertagih", nominal: 150_000 }), "bentuk lama tanpa nota ditolak (layar lama)");
     assert.ok("error" in periksaTagihan({ ...sah, nota: [] }));
@@ -71,7 +88,7 @@ test("cocokNotaToko: nota harus milik toko dan ≤ sisa (+0,50); yang sudah ters
     const lama = [{ fakturId: 99, nomor: "INV/9", nominal: 5 }];
     assert.equal(cocokNotaToko(lama, toko, lama), null, "simpan ulang sesudah Incaso melunasi");
     assert.ok(cocokNotaToko([{ fakturId: 99, nomor: "INV/9", nominal: 6 }], toko, lama), "nominal diubah = diperiksa lagi");
-    assert.match(cocokNotaToko([{ fakturId: 11, nomor: "INV/1", nominal: 60_000 }], toko, [], new Map([[11, 50_000]])) ?? "", /kunjungan lain hari ini/,
+    assert.match(cocokNotaToko([{ fakturId: 11, nomor: "INV/1", nominal: 60_000 }], toko, [], new Map([[11, 50_000]])) ?? "", /sudah diterima 50\.000 di kunjungan lain dan belum diposting Incaso; yang masih bisa ditagih 50\.000/,
         "dua kunjungan sehari pada nota sama tidak boleh melebihi sisa");
     assert.equal(cocokNotaToko([{ fakturId: 11, nomor: "INV/1", nominal: 50_000 }], toko, [], new Map([[11, 50_000]])), null);
 });

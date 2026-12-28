@@ -202,6 +202,6 @@ test("retur gagal dibaca (28 Nov 2026): galat Step4 tidak melompati Step4b; gala
     const b = await parsePelunasan(rows, { trxDate: "2026-11-27", isKeySaved: true, peta: PETA0, accurateFetch: buat(() => true) as never,
         lapor: (j, p) => { if (j === "warning") pesan.push(p); } });
     assert.equal(b.manualRows?.length, 1);
-    assert.match(String(b.manualRows?.[0]["Aksi Manual"]), /^Retur GAGAL DIBACA dari Accurate/);
-    assert.ok(pesan.some((p) => /1 di antaranya GAGAL DIBACA dari Accurate.*ulangi pratinjau/.test(p)), pesan.join(" | "));
+    assert.match(String(b.manualRows?.[0]["Aksi Manual"]), /^Retur gagal dibaca dari Accurate/);
+    assert.ok(pesan.some((p) => /1 di antaranya gagal dibaca dari Accurate.*ulangi pratinjau/.test(p)), pesan.join(" | "));
 });

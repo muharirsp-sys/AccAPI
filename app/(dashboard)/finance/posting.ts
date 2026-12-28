@@ -6,23 +6,24 @@
  * Caller: app/(dashboard)/finance/Finance.tsx.
  * Dependensi: lib/apiBase (FastAPI), lib/finance-post-status (certainlyNotSent, conflictNotSent, purchasePaymentConflict), lib/finance-ui,
  *   lib/tampil (sebabHttp, KOSONG: hanya untuk kalimat yang tampil, tidak untuk catatan yang ditulis ke server).
- * Main Functions: recordKey, bacaSesi, muatFinance, muatMaster, simpanTujuan, simpanPembagianPotongan, bacaRencana, postingPurchasePayment, selesaikanTidakPasti, ubahStatusTransfer.
+ * Main Functions: recordKey, bacaSesi, muatFinance, muatMaster, simpanTujuan, simpanPembagianPotongan, tandaiCbdDitransfer, bacaRencana, postingPurchasePayment, buatJurnalLebihBayar, selesaikanTidakPasti, ubahStatusTransfer.
  *   Tahap 3 (owner 10 Des 2026): yang dikirim = rencana pelunasan dari SISA TAGIHAN Accurate yang dibaca langsung (lib/finance-ui
  *   rencanaPelunasan: faktur lunas penuh + potongan berakun + selisih pembulatan); harus sama dengan rencana yang dilihat di dialog.
+ *   CBD (owner 16 Des 2026): fakturnya = LPB yang dihubungkan; uang transfernya dibagi bagiCbd, lalu lewat rencana & penjaga yang sama.
  * Side Effects: FastAPI /payments/finance/{data,mapping,proof,update,rinci-potongan} (payments.json); Next /api/finance/purchase-payment
- *   (klaim attempt lalu purchase-payment/bulk-save.do ke Accurate), /attempts, /resolve; /api/auth/accurate-session;
- *   /api/proxy GET vendor/list.do & purchase-payment/list.do (baca-saja).
+ *   (klaim attempt lalu purchase-payment/bulk-save.do ke Accurate), /attempts, /resolve; /api/finance/jurnal-lebih-bayar (Jurnal Umum
+ *   kelebihan transfer sesudah terposting); /api/auth/accurate-session; /api/proxy GET vendor, glaccount & purchase-payment list.do (baca-saja).
  */
 import type { Load } from "@/components/fiori/interactive";
 import { resolveApiBase } from "@/lib/apiBase";
 import { certainlyNotSent, conflictNotSent, purchasePaymentConflict } from "@/lib/finance-post-status";
-import { alasanFaktur, bedaPengajuan, potongKelompok, rencanaPelunasan, rpPersis, saringCatatan, type AttemptFinance, type FakturAccurate, type Rencana } from "@/lib/finance-ui";
+import { alasanBertandaCbd, alasanCbd, alasanFaktur, alasanTransfer, bagiCbd, bedaPengajuan, potongKelompok, rencanaPelunasan, rpPersis, saringCatatan, tandaCbd, tanggalCbd, type AttemptFinance, type FakturAccurate, type Rencana } from "@/lib/finance-ui";
 import { KOSONG, sebabHttp } from "@/lib/tampil";
 
 export type FinanceMapping = { principle?: string; vendorNo?: string; vendorName?: string; bankNo?: string; bankName?: string };
 export type ProofMeta = { proof_id?: string; original_filename?: string; stored_filename?: string; sha256?: string; url?: string };
 /** invoiceNo = Faktur Pembelian Accurate (LPB); paymentAmount = uang transfer untuk faktur ini; potongan + rinciannya per jenis dari pengajuan. */
-export type DetailInvoice = { record_id: string; invoiceNo: string; paymentAmount: number; invoicePrincipal?: string; potongan?: number; potonganRinci?: Record<string, number>; catatan?: string };
+export type DetailInvoice = { record_id: string; invoiceNo: string; paymentAmount: number; invoicePrincipal?: string; potongan?: number; potonganRinci?: Record<string, number>; catatan?: string; /** Tanda "CBD …" faktur ini di Accurate (sinkron terakhir). */ cbd?: string };
 export type Resolusi = { from?: string; to?: string; source?: string; by?: string; at?: string; note?: string } | null;
 
 export type FinanceRecord = {
@@ -36,6 +37,8 @@ export type FinanceRecord = {
     invoice_concat: string;
     detail_invoices: DetailInvoice[];
     total_nilai: number;
+    /** Hanya rute Bank Panin: nominal yang tercetak di SPPD (rupiah bulat per baris surat) = uang yang keluar dari bank. */
+    nilai_transfer?: number;
     keterangan: string;
     jenis_pembayaran?: string;
     payment_method: string;
@@ -56,7 +59,17 @@ export type FinanceRecord = {
     mapping?: FinanceMapping;
     /** Pemasok Faktur Pembelian Accurate (sinkron Pembayaran); "" = belum tersinkron / campur. */
     vendor_accurate?: string;
+    /** CBD: invoice performa yang ditransfer, jumlah LPB terhubung (> 0 = detail_invoices berisi LPB itu, nilainya tagihan LPB), dan
+     *  potongan per jenis untuk seluruh pengajuan. */
+    performa?: Array<{ nomor: string; nilai: number }>;
+    lpb_terhubung?: number;
+    potongan_rinci?: Record<string, number>;
 };
+
+/** CBD yang belum terposting di tanggal bayar mana pun, dan LPB bertanda CBD di Accurate yang belum dihubungkan. */
+export type CbdTerbuka = { submission_id: string; draft_label: string; principle: string; date: string; total: number; lpb: number };
+/** `diajukan` = terlanjur diajukan biasa: postingnya ditolak, dikembalikan ke Pembayaran dulu baru bisa dihubungkan. */
+export type LpbCbdLepas = { no_lpb: string; principle: string; nilai: number; cbd: string; diajukan?: boolean };
 
 export type SesiAccurate = { tersambung: boolean; alias: string; id: string };
 
@@ -65,6 +78,8 @@ export type DataFinance = {
     total: number;
     /** Tanggal bayar data ini (dipakai saat menulis status, bukan isian tanggal yang mungkin sudah berganti). */
     date: string;
+    cbdTerbuka: CbdTerbuka[];
+    lpbLepas: LpbCbdLepas[];
     attempts: Map<string, AttemptFinance | null>;
     attemptsGalat?: string;
     sesi: SesiAccurate | null;
@@ -100,7 +115,7 @@ function toAccurateDate(ymd: string) {
 /** Galat FastAPI menurut KODE status (sebagian pesan warisan berbahasa Inggris: "Forbidden", "CSRF token invalid"). */
 function galatFastapi(status: number, error: unknown, umum: string): string {
     if (status === 401) return "Sesi berakhir. Masuk ulang lalu ulangi.";
-    if (status === 403) return "Akun Anda belum berwenang untuk aksi ini, atau token keamanan kedaluwarsa (muat ulang halaman).";
+    if (status === 403) return "Akun Anda belum punya izin untuk ini, atau halaman sudah terlalu lama terbuka. Muat ulang halaman lalu ulangi.";
     const teks = saringCatatan(typeof error === "string" ? error : "");
     return teks || `${umum} (HTTP ${status}).`;
 }
@@ -124,7 +139,7 @@ async function getBackendCsrfToken(forceRefresh = false): Promise<string> {
         throw new Error(`${SERVER_DIAM} Tidak ada yang diubah.`);
     }
     const data = await bacaTeks(res);
-    if (!res.ok || !data?.csrf_token) throw new Error("Token keamanan server Pembayaran tidak tersedia; muat ulang halaman lalu ulangi.");
+    if (!res.ok || !data?.csrf_token) throw new Error("Sambungan ke server Pembayaran belum siap; muat ulang halaman lalu ulangi.");
     cachedCsrfToken = String(data.csrf_token);
     return cachedCsrfToken;
 }
@@ -158,7 +173,7 @@ async function postFastapi(path: string, body: unknown, umum: string): Promise<R
 
 // ── Baca ────────────────────────────────────────────────────────────────────────────────────────────────
 
-async function bacaFinance(date: string): Promise<Load<{ rows: FinanceRecord[]; total: number; date: string }>> {
+async function bacaFinance(date: string): Promise<Load<Pick<DataFinance, "rows" | "total" | "date" | "cbdTerbuka" | "lpbLepas">>> {
     let res: Response;
     try {
         res = await fetch(`${API_BASE}/payments/finance/data?date=${encodeURIComponent(date)}`, { credentials: "include", cache: "no-store" });
@@ -173,7 +188,10 @@ async function bacaFinance(date: string): Promise<Load<{ rows: FinanceRecord[]; 
     }
     return {
         status: "siap",
-        data: { rows: (data.data as FinanceRecord[] | undefined) ?? [], total: Number(data.total_all || 0), date: String(data.date || date) },
+        data: {
+            rows: (data.data as FinanceRecord[] | undefined) ?? [], total: Number(data.total_all || 0), date: String(data.date || date),
+            cbdTerbuka: (data.cbd_terbuka as CbdTerbuka[] | undefined) ?? [], lpbLepas: (data.lpb_cbd_lepas as LpbCbdLepas[] | undefined) ?? [],
+        },
     };
 }
 
@@ -208,11 +226,11 @@ async function bacaAttempts(rows: FinanceRecord[]): Promise<{ map: Map<string, A
             const d = await bacaTeks(res);
             const isi = d?.data as Array<{ attempt: AttemptFinance | null }> | undefined;
             if (!res.ok || d?.ok !== true || !Array.isArray(isi) || isi.length !== bagian.length) {
-                return { map, galat: saringCatatan(typeof d?.error === "string" ? d.error : "") || `Status posting dari server tidak terbaca. ${sebabHttp(res.status)}` };
+                return { map, galat: saringCatatan(typeof d?.error === "string" ? d.error : "") || `Status posting tidak terbaca. ${sebabHttp(res.status)}` };
             }
             bagian.forEach((r, j) => map.set(recordKey(r), isi[j]?.attempt ?? null));
         } catch {
-            return { map, galat: "Status posting dari server tidak terbaca (koneksi putus)." };
+            return { map, galat: "Status posting tidak terbaca (koneksi putus)." };
         }
     }
     return { map };
@@ -230,10 +248,11 @@ export async function muatFinance(date: string): Promise<Load<DataFinance>> {
 }
 
 export type OpsiMaster = { no: string; nama: string };
-export type MasterAccurate = { pemasok: OpsiMaster[]; rekening: OpsiMaster[]; terpotong: boolean };
+/** `rekeningTerbatas` = sambungan Accurate belum punya izin daftar akun (token lama): hanya rekening yang pernah dipakai membayar. */
+export type MasterAccurate = { pemasok: OpsiMaster[]; rekening: OpsiMaster[]; terpotong: boolean; rekeningTerbatas: boolean };
 
 /** list.do lewat /api/proxy method GET (baca-saja; pola api-wrapper). Maks. 10 halaman; Accurate memberi 100 baris per halaman. */
-async function daftarAccurate(endpointPath: string, fields: string, pick: (x: Record<string, unknown>) => OpsiMaster | null, sort?: string) {
+async function daftarAccurate(endpointPath: string, fields: string, pick: (x: Record<string, unknown>) => OpsiMaster | null, saring: Record<string, string> = {}) {
     const semua: OpsiMaster[] = [];
     let page = 1;
     let pageCount = 1;
@@ -241,7 +260,7 @@ async function daftarAccurate(endpointPath: string, fields: string, pick: (x: Re
         const res = await fetch("/api/proxy", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ endpointPath, method: "GET", payload: { fields, "sp.pageSize": 100, "sp.page": page, ...(sort ? { "sp.sort": sort } : {}) } }),
+            body: JSON.stringify({ endpointPath, method: "GET", payload: { fields, "sp.pageSize": 100, "sp.page": page, ...saring } }),
         });
         const d = (await bacaTeks(res)) as { s?: boolean; d?: unknown; sp?: { pageCount?: number }; error?: string } | null;
         if (!res.ok || !d?.s || !Array.isArray(d.d)) throw new Error(saringCatatan(typeof d?.error === "string" ? d.error : "") || `HTTP ${res.status}`);
@@ -254,26 +273,37 @@ async function daftarAccurate(endpointPath: string, fields: string, pick: (x: Re
 
 /**
  * Master pemasok dan rekening bank dari database Accurate sesi ini (it02 #13). Tidak menulis apa pun.
- * Rekening = yang dipakai pelunasan pembelian terakhir (≤ 1.000), bukan glaccount/list.do: izin OAuth aplikasi (ACCURATE_SCOPE) tanpa
- * glaccount_view, jadi Accurate menjawab insufficient_scope dan semua posting terkunci (kejadian 15 Des 2026).
- * ponytail: rekening yang belum pernah dipakai membayar tidak muncul sampai satu pelunasannya dibuat manual di Accurate; bila
- * mengganggu, tambah glaccount_view ke ACCURATE_SCOPE (izin owner + masuk ulang Accurate).
+ * Rekening = akun Kas & Bank aktif (glaccount/list.do, izin glaccount_view; owner 17 Des 2026). Token dari sebelum izin itu diminta
+ * menjawab insufficient_scope: sementara dipakai rekening pelunasan pembelian terakhir (≤ 1.000) supaya posting tidak terkunci, dan
+ * layar meminta masuk ulang Accurate.
  */
 export async function muatMaster(): Promise<Load<MasterAccurate>> {
+    const rekeningAkun = async () => {
+        try {
+            const r = await daftarAccurate("/api/glaccount/list.do", "id,no,name,suspended", (x) => {
+                const no = String(x.no ?? "").trim();
+                return no && x.suspended !== true ? { no, nama: String(x.name ?? "") } : null;
+            }, { "filter.accountType.op": "EQUAL", "filter.accountType.val[0]": "CASH_BANK", "filter.leafOnly": "true" });
+            return { semua: r.semua, terbatas: false };
+        } catch (e) {
+            if (!/insufficient_scope/i.test(e instanceof Error ? e.message : "")) throw e;
+        }
+        const r = await daftarAccurate("/api/purchase-payment/list.do", "id,bank", (x) => {
+            const b = (x.bank ?? {}) as Record<string, unknown>;
+            const no = String(b.no ?? "").trim();
+            return no && b.suspended !== true ? { no, nama: String(b.name ?? "") } : null;
+        }, { "sp.sort": "transDate|desc" });
+        return { semua: [...new Map(r.semua.map((o) => [o.no, o])).values()], terbatas: true };
+    };
     try {
         const [pemasok, rekening] = await Promise.all([
             daftarAccurate("/api/vendor/list.do", "id,vendorNo,name,suspended", (x) => {
                 const no = String(x.vendorNo ?? x.no ?? "").trim();
                 return no && x.suspended !== true ? { no, nama: String(x.name ?? "") } : null;
             }),
-            daftarAccurate("/api/purchase-payment/list.do", "id,bank", (x) => {
-                const b = (x.bank ?? {}) as Record<string, unknown>;
-                const no = String(b.no ?? "").trim();
-                return no && b.suspended !== true ? { no, nama: String(b.name ?? "") } : null;
-            }, "transDate|desc"),
+            rekeningAkun(),
         ]);
-        const unik = [...new Map(rekening.semua.map((o) => [o.no, o])).values()];
-        return { status: "siap", data: { pemasok: pemasok.semua, rekening: unik, terpotong: pemasok.terpotong } };
+        return { status: "siap", data: { pemasok: pemasok.semua, rekening: rekening.semua, terpotong: pemasok.terpotong, rekeningTerbatas: rekening.terbatas } };
     } catch (e) {
         const pesan = e instanceof Error ? e.message : "";
         return { status: "galat", error: `Daftar pemasok/rekening Accurate gagal dimuat${pesan && !/^HTTP/.test(pesan) ? `: ${pesan}` : "."}` };
@@ -294,10 +324,11 @@ export async function simpanTujuan(record: FinanceRecord, mapping: FinanceMappin
     }, "Tujuan gagal disimpan");
 }
 
-/** Owner 16 Des 2026: ubah pembagian potongan klaim/pembelian satu pengajuan (total tetap). Server menolak 409 bila posted/unknown. */
+/** Owner 16 Des 2026: ubah pembagian potongan klaim/pembelian satu pengajuan (LPB: total tetap; CBD: totalnya boleh diisi di sini).
+ *  Server menolak 409 bila posted/unknown. */
 export async function simpanPembagianPotongan(record: FinanceRecord, rinci: { klaim: number; pembelian: number }) {
     await postFastapi("/payments/finance/rinci-potongan", {
-        submission_id: record.submission_id, draft_id: record.draft_id, principle: record.principle, potongan_rinci: rinci,
+        submission_id: record.submission_id, draft_id: record.draft_id, principle: record.principle, tipe_pengajuan: record.tipe_pengajuan, potongan_rinci: rinci,
     }, "Pembagian potongan gagal disimpan");
 }
 
@@ -328,6 +359,12 @@ async function uploadProof(file: File | null, existing?: ProofMeta) {
     return res.proof as ProofMeta;
 }
 
+/** Owner 16 Des 2026: CBD ditransfer sebelum LPB-nya datang — catat tanggal + bukti sekarang; postingnya menyusul. Tanpa tulis ke Accurate. */
+export async function tandaiCbdDitransfer(record: FinanceRecord, date: string, transferDate: string, proofFile: File | null) {
+    const proof = await uploadProof(proofFile, record.transfer_proof);
+    await updateFinanceStatus(record, date, { status_pembayaran: "Sudah Transfer", transfer_date: transferDate, proof_id: proof.proof_id });
+}
+
 type PurchasePaymentPayload = {
     bankNo: string; vendorNo: string; branchId: number; chequeAmount: number; transDate: string; chequeDate: string; paymentMethod: string; description: string;
     detailInvoice: Extract<Rencana, { ok: true }>["detailInvoice"];
@@ -338,7 +375,7 @@ async function bacaFakturAccurate(nomor: string[]): Promise<FakturAccurate[]> {
     const out: FakturAccurate[] = [];
     for (let i = 0; i < nomor.length; i += 50) {
         const bagian = nomor.slice(i, i + 50);
-        const payload: Record<string, unknown> = { fields: "id,number,primeOwing,vendor,branch", "sp.pageSize": 100, "filter.number.op": "EQUAL" };
+        const payload: Record<string, unknown> = { fields: "id,number,primeOwing,vendor,branch,transDate,description", "sp.pageSize": 100, "filter.number.op": "EQUAL" };
         bagian.forEach((n, k) => { payload[`filter.number.val[${k}]`] = n; });
         let res: Response;
         try {
@@ -353,26 +390,40 @@ async function bacaFakturAccurate(nomor: string[]): Promise<FakturAccurate[]> {
             const vendorNo = String((x.vendor as { vendorNo?: unknown } | undefined)?.vendorNo ?? "");
             if (!Number.isFinite(sisa)) throw new Error(`Sisa tagihan ${String(x.number)} di Accurate tidak terbaca. Tidak ada yang dikirim.`);
             const cabang = x.branch as { id?: unknown; name?: unknown } | undefined;
-            out.push({ number: String(x.number ?? ""), sisa, vendorNo, branchId: Number(cabang?.id) || 0, branchName: String(cabang?.name ?? "") });
+            out.push({ number: String(x.number ?? ""), sisa, vendorNo, branchId: Number(cabang?.id) || 0, branchName: String(cabang?.name ?? ""),
+                tanggal: String(x.transDate ?? "").split("/").reverse().join("-"), cbd: tandaCbd(x.description) });
         }
     }
     return out;
 }
 
 /**
- * Rencana pelunasan satu pengajuan dari Accurate SEKARANG (dipakai dialog untuk ditampilkan, dan diulang tepat sebelum kirim). Hanya
- * LPB: CBD/NON_LPB tidak punya Faktur Pembelian untuk dilunasi (dicatat manual di Accurate).
+ * Rencana pelunasan satu pengajuan dari Accurate SEKARANG (dipakai dialog untuk ditampilkan, dan diulang tepat sebelum kirim). CBD
+ * hanya lewat LPB terhubungnya (`lpbTerakhir` = tanggal LPB terakhir, bagian dari jejak); NON_LPB tidak punya Faktur Pembelian.
  */
-export async function bacaRencana(record: FinanceRecord): Promise<Rencana> {
-    if (record.tipe_pengajuan !== "LPB") return { ok: false, alasan: `${record.tipe_pengajuan} tidak punya Faktur Pembelian di Accurate; pelunasannya dicatat manual di Accurate.` };
-    const salah = alasanFaktur(record.detail_invoices);
+export async function bacaRencana(record: FinanceRecord): Promise<Rencana & { lpbTerakhir?: string }> {
+    const salah = alasanCbd(record.tipe_pengajuan, record.lpb_terhubung) ?? alasanFaktur(record.detail_invoices) ?? alasanTransfer(record);
     if (salah) return { ok: false, alasan: salah };
+    if (record.tipe_pengajuan === "CBD") {
+        const lpb = record.detail_invoices.map((d) => d.invoiceNo.trim());
+        const accurate = await bacaFakturAccurate([...new Set(lpb)]);
+        const bagi = bagiCbd({ dibayar: Number(record.total_nilai || 0), potonganRinci: record.potongan_rinci ?? {}, totalPotongan: Number(record.total_potongan || 0), catatan: record.keterangan }, lpb, accurate);
+        const rencana = bagi.ok ? rencanaPelunasan(bagi.faktur, accurate, record.nilai_transfer) : bagi;
+        if (!rencana.ok) return rencana;
+        const tanggal = accurate.map((f) => f.tanggal ?? "");
+        if (tanggal.some((x) => !/^\d{4}-\d{2}-\d{2}$/.test(x))) return { ok: false, alasan: "Tanggal LPB di Accurate tidak terbaca; tanggal pelunasan CBD belum bisa ditentukan." };
+        const lpbTerakhir = tanggal.sort().at(-1)!;
+        return { ...rencana, lpbTerakhir, jejak: `${rencana.jejak}|${lpbTerakhir}` };
+    }
     const faktur = record.detail_invoices.map((d) => ({ invoiceNo: d.invoiceNo, paymentAmount: Number(d.paymentAmount || 0), potongan: Number(d.potongan || 0), potonganRinci: d.potonganRinci, catatan: d.catatan }));
-    return rencanaPelunasan(faktur, await bacaFakturAccurate([...new Set(faktur.map((f) => f.invoiceNo.trim()))]));
+    const accurate = await bacaFakturAccurate([...new Set(faktur.map((f) => f.invoiceNo.trim()))]);
+    const bertanda = accurate.map((f) => alasanBertandaCbd(f.number, f.cbd)).find(Boolean); // bisa ditandai sesudah diajukan
+    return bertanda ? { ok: false, alasan: bertanda } : rencanaPelunasan(faktur, accurate, record.nilai_transfer);
 }
 
-function buildPurchasePaymentPayload(record: FinanceRecord, mapping: FinanceMapping, proof: ProofMeta, transferDate: string, rencana: Extract<Rencana, { ok: true }>): PurchasePaymentPayload[] {
-    const accDate = toAccurateDate(transferDate);
+function buildPurchasePaymentPayload(record: FinanceRecord, mapping: FinanceMapping, proof: ProofMeta, transferDate: string, rencana: Extract<Rencana, { ok: true }> & { lpbTerakhir?: string }): PurchasePaymentPayload[] {
+    const cbd = record.tipe_pengajuan === "CBD";
+    const accDate = toAccurateDate(cbd ? tanggalCbd(transferDate, rencana.lpbTerakhir) : transferDate);
     const principal = [...new Set(record.detail_invoices.map((d) => (d.invoicePrincipal || d.invoiceNo).trim()).filter(Boolean))];
     const potongan = rencana.baris.reduce((t, b) => t + b.potongan, 0);
     const lebih = rencana.lebihBayar;
@@ -386,7 +437,8 @@ function buildPurchasePaymentPayload(record: FinanceRecord, mapping: FinanceMapp
         paymentMethod: "BANK_TRANSFER",
         // Pola keterangan Finance di Accurate: "PT X (INV a, b) / POT. CLAIM (Rp ..)", lalu jejak pengajuan & bukti.
         description: [
-            `${record.principle} (INV ${principal.join(", ")})`.slice(0, lebih ? 80 : 120), // total ≤ 295 huruf = yang terbukti diterima Accurate
+            `${record.principle} (INV ${principal.join(", ")})`.slice(0, (lebih ? 80 : 120) - (cbd ? 21 : 0)), // total ≤ 295 huruf = yang terbukti diterima Accurate
+            ...(cbd ? [`CBD TGL ${toAccurateDate(transferDate)}`] : []), // kebiasaan Finance: tanggal uangnya keluar
             ...(lebih ? [`LEBIH BAYAR ${rpPersis(lebih)} (JURNAL)`] : []),
             ...(potongan > 0 ? [`POT. (Rp ${Math.round(potongan).toLocaleString("id-ID")})`] : []),
             `SPPD: ${record.sppd_no || "-"}`,
@@ -399,8 +451,11 @@ function buildPurchasePaymentPayload(record: FinanceRecord, mapping: FinanceMapp
     }];
 }
 
+/** `belum` = Purchase Payment-nya aman terposting, hanya jurnalnya yang belum ada; bisa diulang (server mencari nomornya dulu). */
+export type HasilJurnal = { jenis: "dibuat"; nomor: string; nilai: number } | { jenis: "belum"; pesan: string };
+
 export type HasilPosting =
-    | { jenis: "terposting"; nomor: string; catatan?: string; lebihBayar?: number }
+    | { jenis: "terposting"; nomor: string; catatan?: string; jurnal?: HasilJurnal }
     /** Record ini sedang diposting sesi/tab lain (attempt `sending` segar): TIDAK ada tulis ledger dari tab ini. */
     | { jenis: "sedang"; pesan: string }
     /** Mungkin sudah tersimpan di Accurate: baris dikunci sampai Finance menyelesaikan. `nomor` = nomor PP yang SUDAH dijawab Accurate
@@ -501,13 +556,13 @@ export async function postingPurchasePayment(p: {
         const res = await fetch("/api/finance/purchase-payment", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ clientRef: key, expectedDatabaseId: p.expectedDatabaseId, payload }),
+            body: JSON.stringify({ clientRef: key, expectedDatabaseId: p.expectedDatabaseId, payload, lebihBayar: rencana.lebihBayar }),
         });
         const out = (await bacaTeks(res)) as CommandOut;
         if (conflictNotSent(res.status, out)) {
             // 409 SEBELUM klaim dengan kode terdaftar (database sesi berganti, tinjauan A-1) = pasti belum terkirim; 409 lain = tidak pasti.
             notSent = true;
-            throw new Error(out?.error || "Server posting menolak sebelum mengirim ke Accurate.");
+            throw new Error(out?.error || "Posting ditolak sebelum dikirim ke Accurate.");
         }
         const conflict = res.status === 409 ? purchasePaymentConflict(out) : null;
         if (conflict === "in_flight") {
@@ -530,7 +585,7 @@ export async function postingPurchasePayment(p: {
             notSent = certainlyNotSent(res.status, out);
             // "(HTTP nnn)" tetap di catatan: python_backend/shared.py AMBIGUOUS_POST_ERROR membaca "HTTP 50x" pada catatan "failed"
             // (5xx claimed:false) sebagai TIDAK PASTI. Layar menyaringnya lewat saringCatatan (audit desain 001 No 30).
-            throw new Error(out?.error || `Server posting tidak berhasil (HTTP ${res.status}).`);
+            throw new Error(out?.error || `Posting tidak berhasil (HTTP ${res.status}).`);
         } else {
             accurateRes = out.response;
             if (out.state !== "posted") {
@@ -551,7 +606,7 @@ export async function postingPurchasePayment(p: {
             accurate_payload_digest: `${proof.sha256 || ""}:${JSON.stringify(payload).length}`,
             ...(posted.note ? { resolution_note: posted.note } : {}),
         });
-        return { jenis: "terposting", nomor: posted.number, catatan: posted.note, lebihBayar: rencana.lebihBayar };
+        return { jenis: "terposting", nomor: posted.number, catatan: posted.note, ...(rencana.lebihBayar ? { jurnal: await buatJurnalLebihBayar(record, p.expectedDatabaseId) } : {}) };
     } catch (err: unknown) {
         const adaPesan = err instanceof Error && Boolean(err.message);
         // Cadangan catatan TIDAK diubah: python_backend/shared.py AMBIGUOUS_POST_ERROR mencocokkan kalimat persis ini (catatan
@@ -573,12 +628,12 @@ export async function postingPurchasePayment(p: {
  * "Catat hasil posting": percobaan server untuk himpunan faktur pengajuan INI sudah terposting (mis. peramban ditutup sebelum mencatat).
  * Dibaca ulang dari /attempts lalu dicatat ke FastAPI; tidak ada kiriman ke Accurate apa pun keadaannya (tinjauan tahap 3).
  */
-async function catatHasilTerposting(p: { record: FinanceRecord; transferDate: string; proofFile: File | null; date: string }): Promise<HasilPosting> {
+async function catatHasilTerposting(p: { record: FinanceRecord; transferDate: string; proofFile: File | null; date: string; expectedDatabaseId: string }): Promise<HasilPosting> {
     const { record } = p;
     const { map, galat } = await bacaAttempts([record]);
     const a = map.get(recordKey(record));
     if (galat || !a || a.state !== "posted" || !a.accurateNumber || a.clientRef !== recordKey(record)) {
-        throw new Error(`Server belum mencatat posting terposting untuk pengajuan ini${galat ? ` (${galat})` : ""}; muat ulang lalu periksa statusnya. Tidak ada yang dikirim.`);
+        throw new Error(`Belum ada posting yang tercatat berhasil untuk pengajuan ini${galat ? ` (${galat})` : ""}; muat ulang lalu periksa statusnya. Tidak ada yang dikirim.`);
     }
     const proof = await uploadProof(p.proofFile, record.transfer_proof);
     const catatan = `Percobaan server ${a.attemptId} sudah terposting: ${a.accurateNumber}`;
@@ -591,14 +646,34 @@ async function catatHasilTerposting(p: { record: FinanceRecord; transferDate: st
         if (e instanceof TidakPasti) return { jenis: "tidak_pasti", pesan: e.message, nomor: a.accurateNumber };
         throw e;
     }
-    return { jenis: "terposting", nomor: a.accurateNumber, catatan };
+    return { jenis: "terposting", nomor: a.accurateNumber, catatan, ...(a.lebihBayar && a.jurnal?.status !== "posted" ? { jurnal: await buatJurnalLebihBayar(record, p.expectedDatabaseId) } : {}) };
+}
+
+/**
+ * Jurnal Umum untuk kelebihan transfer pengajuan yang SUDAH terposting. Nilai, tanggal, rekening, pemasok, dan cabangnya ditentukan
+ * server; di sini hanya menyebut faktur mana. Tidak pernah melempar: Purchase Payment-nya sudah tersimpan apa pun hasil jurnalnya.
+ */
+export async function buatJurnalLebihBayar(record: FinanceRecord, expectedDatabaseId: string): Promise<HasilJurnal> {
+    const ulangi = "Periksa Jurnal Umum di pengajuan ini setelah 2 menit; tombolnya aman ditekan lagi.";
+    try {
+        const res = await fetch("/api/finance/jurnal-lebih-bayar", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ invoiceNos: record.detail_invoices.map((d) => d.invoiceNo), expectedDatabaseId }),
+        });
+        const out = (await bacaTeks(res)) as { state?: string; number?: string; lebihBayar?: number; message?: string; error?: string } | null;
+        if (res.ok && out?.state === "posted") return { jenis: "dibuat", nomor: String(out.number ?? ""), nilai: Number(out.lebihBayar || 0) };
+        if (res.ok && out?.state === "unknown") return { jenis: "belum", pesan: `${saringCatatan(out.message) || "Jawaban Accurate belum pasti."} ${ulangi}` };
+        return { jenis: "belum", pesan: saringCatatan(out?.error || out?.message) || `Jurnal belum dibuat. ${sebabHttp(res.status)}` };
+    } catch {
+        return { jenis: "belum", pesan: `Server tidak memberi jawaban. ${ulangi}` };
+    }
 }
 
 const PESAN_RESOLVE: Record<string, string> = {
     wrong_database: "Percobaan ini dikirim ke database Accurate lain. Buka database itu, periksa di sana, lalu selesaikan.",
     in_flight: "Percobaan baru saja dikirim; Accurate mungkin masih memproses. Tunggu 2 menit lalu periksa lagi.",
     changed: "Percobaan berubah saat diselesaikan. Muat ulang lalu periksa lagi.",
-    already_posted: "Server sudah mencatat percobaan ini TERPOSTING. Pilih “Ada di Accurate” dengan nomor Purchase Payment-nya.",
+    already_posted: "Percobaan ini sudah tercatat terposting. Pilih “Ada di Accurate” lalu isi nomor Pembayaran Pembelian-nya.",
 };
 
 /**
@@ -610,7 +685,7 @@ export async function selesaikanTidakPasti(p: { record: FinanceRecord; date: str
     const { record } = p;
     let number = p.ada ? p.nomor.trim() : "";
     // Tinjauan A-5: "Ada" tanpa nomor dulu terkirim sebagai "absent" — membuka posting ulang untuk pembayaran yang ADA.
-    if (p.ada && !number) throw new Error("Isi nomor Purchase Payment yang Anda lihat di Accurate.");
+    if (p.ada && !number) throw new Error("Isi nomor Pembayaran Pembelian yang Anda lihat di Accurate.");
     let r: Response;
     try {
         r = await fetch("/api/finance/purchase-payment/resolve", {
@@ -634,14 +709,14 @@ export async function selesaikanTidakPasti(p: { record: FinanceRecord; date: str
         // Server sudah mencatat TERPOSTING: catatan Finance hanya boleh memakai nomor yang sama dengan attempt server (tinjauan A-5).
         const { map, galat } = await bacaAttempts([record]);
         const nomorServer = map.get(recordKey(record))?.accurateNumber ?? "";
-        if (galat) throw new Error(`Server sudah mencatat percobaan ini TERPOSTING, tetapi nomornya tidak terbaca (${galat}). Muat ulang lalu periksa lagi.`);
+        if (galat) throw new Error(`Percobaan ini sudah tercatat terposting, tetapi nomornya tidak terbaca (${galat}). Muat ulang lalu periksa lagi.`);
         if (nomorServer.trim().toUpperCase() !== number.toUpperCase()) {
-            throw new Error(`Server mencatat percobaan ini TERPOSTING sebagai ${nomorServer || "(tanpa nomor)"}, berbeda dengan nomor yang Anda isi (${number}). Periksa lagi di Accurate.`);
+            throw new Error(`Percobaan ini sudah tercatat terposting sebagai ${nomorServer || "(tanpa nomor)"}, berbeda dengan nomor yang Anda isi (${number}). Periksa lagi di Accurate.`);
         }
         number = nomorServer.trim(); // ejaan server yang dicatat
     } else if (!serverOk) {
         const pesan = r.status === 401 ? "Sesi berakhir. Masuk ulang lalu ulangi."
-            : r.status === 403 ? "Hanya Finance yang berwenang menyelesaikan posting tidak pasti."
+            : r.status === 403 ? "Hanya Finance yang boleh menyelesaikan posting tidak pasti."
             : (out.code && PESAN_RESOLVE[out.code]) || saringCatatan(out.error) || `Penyelesaian ditolak server. ${sebabHttp(r.status)}`;
         throw new Error(pesan);
     }
@@ -660,7 +735,7 @@ export async function selesaikanTidakPasti(p: { record: FinanceRecord; date: str
         if (e instanceof TidakPasti) throw e;
         // Tinjauan B-4: attempt server sudah selesai, catatan Finance ditolak (mis. 400 tanggal transfer/bukti belum ada di rekaman lama).
         // Mengulang dari dialog yang sama akan ditolak lagi — penanggung jawab memeriksa status setelah dimuat ulang.
-        throw new SeparuhJalan(`Penyelesaian tercatat di server posting, tetapi catatan Finance gagal disimpan: ${e instanceof Error ? e.message : ""}`);
+        throw new SeparuhJalan(`Penyelesaian sudah tercatat, tetapi catatan Finance gagal disimpan: ${e instanceof Error ? e.message : ""}`);
     }
     return number;
 }

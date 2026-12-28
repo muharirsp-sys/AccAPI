@@ -97,6 +97,8 @@ export async function jalankanEnigma({ tanggal, kirim, sumber }: { tanggal: stri
         const tahan = kirim && sumber === "cron" && akhirBulan(tanggal);
         if (kirim && sumber === "cron" && (tahan ? status.ditahan : status.unggah && status.unggah.waktu >= `${tanggal}T12:30:00.000Z`)) {
             hasil.status = "dilewati";
+            // Tidak diunggah ulang, tetapi tetap disebut supaya layar Pekerjaan Otomatis tidak menganggap laporannya sudah diterima.
+            if (status.unggah && status.unggah.status !== "success") hasil.galat.push(`Unggahan ${tanggal} belum diterima portal (${status.unggah.status}).`);
             return hasil;
         }
         const cfg = kirim ? await konfigurasi() : null;
@@ -161,7 +163,7 @@ async function catat(hasil: HasilEnigma, adminEmail: string) {
             hasil.baris && `Baris: ${hasil.baris.sales} (dari ${hasil.baris.faktur} faktur dan ${hasil.baris.retur} retur cabang MIX FOOD)`,
             hasil.portal && `Portal: ${hasil.portal}`,
             ...[...kelompok].map(([p, n]) => `Validasi: ${p}, ${n.length} baris (${n.slice(0, 30).join(", ")}${n.length > 30 ? ", …" : ""})`),
-            ...hasil.galat.map((g) => `Galat: ${g}`), ...hasil.peringatan.map((p) => `Peringatan: ${p}`),
+            ...hasil.galat.map((g) => `Gagal: ${g}`), ...hasil.peringatan.map((p) => `Peringatan: ${p}`),
             hasil.status === "validation_error" && `Perbaiki data/peta lalu unggah ulang dari ${WEB} (bagian "Laporan Enigma").`,
             // Berkas sudah diterima → arahkan cek Riwayat Upload (penanda "diproses" menghentikan ulangan cron malam itu). Janji ulang
             // cron hanya untuk putaran cron; putaran manual (tanggal lampau / sesudah 22.30) tidak diulang siapa pun.

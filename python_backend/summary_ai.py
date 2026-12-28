@@ -71,7 +71,7 @@ class Terpotong(ValueError):
 def nama():
     n = (os.getenv("SUMMARY_AI_PROVIDER") or "ariaseta").strip().lower()
     if n not in PENYEDIA:
-        raise ValueError(f"SUMMARY_AI_PROVIDER '{n[:20]}' tidak dikenal; pilih ariaseta atau mistral")
+        raise ValueError(f"Pengaturan server SUMMARY_AI_PROVIDER '{n[:20]}' belum dikenali. Isi dengan ariaseta atau mistral")
     return n
 
 
@@ -88,7 +88,7 @@ def kunci():
     env = model("env")
     nilai = os.getenv(env, "").strip()
     if not nilai or any(c.isspace() for c in nilai):
-        raise ValueError(f"{env} belum dikonfigurasi di server (penyedia AI Summary: {nama()})")
+        raise ValueError(f"{env} belum diisi di server, jadi surat belum bisa dibaca. Hubungi Admin")
     return nilai
 
 
@@ -110,15 +110,15 @@ async def post(http, path, payload, coba=4):
                 r = await http.post(model("api") + path, headers={"Authorization": f"Bearer {k}"}, json=payload)
         except httpx.TransportError as e:  # koneksi diputus / SSL EOF pada jawaban panjang
             if i == coba - 1:
-                raise ValueError(f"{label} tidak terjangkau ({type(e).__name__}); coba lagi") from None
+                raise ValueError(f"{label} tidak bisa dihubungi ({type(e).__name__}). Coba lagi") from None
         else:
             if r.status_code == 200:
                 return r.json()
             if r.status_code == 402:  # router: model di luar paket memakai saldo kredit
                 raise ValueError(f"{label} menolak {payload.get('model')}: saldo kredit tidak cukup (HTTP 402). Isi saldo kredit "
-                                 f"{label}, atau kosongkan SUMMARY_PEMERIKSA_MODEL (pemeriksa deepseek-v4-flash, ditanggung paket)")
+                                 f"{label}, atau kosongkan SUMMARY_PEMERIKSA_MODEL supaya pemeriksaan memakai deepseek-v4-flash yang sudah termasuk paket")
             if r.status_code not in (429, 500, 502, 503, 504) or i == coba - 1:
-                raise ValueError(f"{label} menolak permintaan (HTTP {r.status_code}); periksa kuota/konfigurasi")
+                raise ValueError(f"{label} menolak permintaan (HTTP {r.status_code}). Hubungi Admin untuk memeriksa kuota dan pengaturannya")
         await asyncio.sleep(10 * (i + 1))
 
 
@@ -191,7 +191,7 @@ async def _ocr_halaman(http, raw, i, kotak=None):
         teks, alasan = await chat(http, model("ocr"), isi, effort=effort)
         if teks.strip():
             return teks
-    raise ValueError(f"OCR halaman {i + 1} tidak menghasilkan teks ({alasan}); coba lagi")
+    raise ValueError(f"Halaman {i + 1} tidak terbaca ({alasan}). Coba lagi")
 
 
 def tata_letak(pg):

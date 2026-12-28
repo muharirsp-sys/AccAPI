@@ -13,6 +13,7 @@ import { muatPetaOrang } from "@/lib/kasir/hari";
 import { orangDariSalesmanId } from "@/lib/kasir/rekonsiliasi";
 import type { UserScope } from "@/lib/form-kontrol/scope";
 import { tawaranBulan } from "@/lib/form-kontrol/item-super-db";
+import { insidenPeriode } from "@/lib/pemulihan/db";
 import { hitungKontrol, type BarisKontrol } from "./kontrol";
 
 const TANPA_CABANG = "(tanpa cabang)";
@@ -30,7 +31,7 @@ export async function muatKontrol(scope: UserScope, opsi: { tanggal: string; cab
     const dari = `${tanggal.slice(0, 8)}01`;
     const global = scope.allowedSalesCodes === null;
     if (!global && scope.allowedSalesCodes!.length === 0) {
-        return { tanggal, dari, salesman: [], pesan: { kode: "HIERARKI_BELUM_TERTAUT", teks: "Akun belum tertaut ke hierarki. Hubungi Admin." } };
+        return { tanggal, dari, salesman: [], pesan: { kode: "HIERARKI_BELUM_TERTAUT", teks: "Akun Anda belum terhubung ke struktur tim. Hubungi Admin." } };
     }
     const [profil, pegawai] = await Promise.all([
         db.select({ salesCode: salesProfile.salesCode, nama: salesProfile.salesName, principle: salesProfile.principle, branch: salesProfile.branch,
@@ -47,7 +48,7 @@ export async function muatKontrol(scope: UserScope, opsi: { tanggal: string; cab
 
     const [y, m, d] = tanggal.split("-");
     const hariFaktur = Array.from({ length: Number(d) }, (_, i) => `${String(i + 1).padStart(2, "0")}/${m}/${y}`);
-    const [jks, ao, fakturDb, tawaran, { peta }, koordinat, ajuan] = await Promise.all([
+    const [jks, ao, fakturDb, tawaran, { peta }, koordinat, ajuan, insiden] = await Promise.all([
         db.select({ salesCode: jksMaster.salesCode, custCode: jksMaster.custCode, custName: jksMaster.custName, kategori: jksMaster.kategori,
             kelasA: jksMaster.kelasA, statusJks: jksMaster.statusJks, targetToko: jksMaster.targetToko, lokasiDari: jksMaster.lokasiDari })
             .from(jksMaster).where(and(eq(jksMaster.isActive, true), inArray(jksMaster.salesCode, kode))),
@@ -64,6 +65,7 @@ export async function muatKontrol(scope: UserScope, opsi: { tanggal: string; cab
         db.select({ custCode: tokoKoordinat.custCode, lat: tokoKoordinat.lat, lng: tokoKoordinat.lng }).from(tokoKoordinat),
         db.select({ salesCode: pengajuanLokasi.salesCode, status: pengajuanLokasi.status }).from(pengajuanLokasi)
             .where(and(inArray(pengajuanLokasi.salesCode, kode), gte(pengajuanLokasi.tanggal, dari), lte(pengajuanLokasi.tanggal, tanggal))),
+        insidenPeriode(dari, tanggal),
     ]);
     const kodeProfil = new Map(profil.map((p) => [besar(p.salesCode), p.salesCode]));
     const faktur = fakturDb.map((f) => {
@@ -74,7 +76,7 @@ export async function muatKontrol(scope: UserScope, opsi: { tanggal: string; cab
     });
     return {
         tanggal, dari,
-        salesman: hitungKontrol({ tanggal, salesman, jks, faktur, tawaran, ajuan,
+        salesman: hitungKontrol({ tanggal, salesman, jks, faktur, tawaran, ajuan, insiden,
             koordinat: new Map(koordinat.map((k) => [k.custCode.trim().toUpperCase(), { lat: k.lat, lng: k.lng }])),
             ao: ao.map((a) => ({ ...a, checkin: a.checkinAt !== null })) }),
     };

@@ -85,12 +85,30 @@ from shared import (
     baca_status_faktur,
     buat_lpb_dari_accurate,
     lengkapi_dari_unggahan,
+    calon_lpb_cbd,
     calon_nomor_pembayaran,
+    kelompok_cbd,
+    lpb_cbd_lepas,
+    nilai_cbd,
     nomor_lpb_rekaman,
     terapkan_status_faktur,
 )
 
 router = APIRouter()
+
+
+def _kunci_unik(db: Dict[str, Any], record_ids: Any) -> List[str]:
+    """Kunci ledger dari daftar rekaman, tanpa kembar (rekaman yang dipilih dua kali dulu dihitung dua kali), urutan tetap."""
+    return list(dict.fromkeys(resolve_payment_record_key(db, s(x)) for x in record_ids or []))
+
+
+# Isi rekaman yang masuk ke surat, berkas invoice, dan nilai bayar pengajuan.
+_ISI_PENGAJUAN = ("principle", "invoice_no", "nomor_dokumen", "no_lpb")
+
+
+def _isi_pengajuan(rec: Dict[str, Any]) -> Tuple[Any, ...]:
+    return (parse_number_id(rec.get("nilai_invoice", rec.get("nilai_principle", 0))), normalize_pengajuan_type(rec.get("tipe_pengajuan", "LPB")),
+            *(s(rec.get(k, "")) for k in _ISI_PENGAJUAN))
 
 
 def _already_submitted(rec: Dict[str, Any]) -> bool:
@@ -108,7 +126,8 @@ def _sppd_transfer_items(rows: List[Tuple[str, str, float, str]]) -> Tuple[List[
     for principle, jenis, amount, va in rows:
         info, match_status = find_best_match(principle, bank_map, norm_keys)
         if not info or match_status == "ambiguous":
-            return [], f"Data rekening untuk principle '{principle}' tidak ditemukan. Status: {match_status}"
+            return [], (f"Lebih dari satu rekening di master cocok dengan {principle}; samakan namanya di Format SPPD › Data rekening."
+                        if match_status == "ambiguous" else f"Rekening {principle} tidak ditemukan di master rekening.")
         jenis_u = s(jenis).upper()
         if info.get("va_per_transaksi") and (jenis_u != "VA" or not s(va)):
             return [], (f"{principle} dibayar ke virtual account yang berbeda tiap transaksi: pilih jenis VA dan isi No. VA "
@@ -124,8 +143,9 @@ def _sppd_transfer_items(rows: List[Tuple[str, str, float, str]]) -> Tuple[List[
 
 def _sppd_rows_for_groups(groups: Dict[str, List[Dict[str, Any]]], jenis_of: Dict[str, str], bayar_group: Dict[str, float],
                           bayar_rec: Dict[str, float], va_of: Dict[str, str]) -> Tuple[List[Tuple[str, str, float, str]], str]:
-    """Baris SPPD: satu per kelompok principal||tipe, KECUALI jenis VA: satu per rekaman (tiap invoice punya VA dan nominal
-    sendiri). VA wajib per rekaman dan tidak boleh kembar di satu surat."""
+    """Baris SPPD: satu per kelompok principal||tipe, KECUALI jenis VA: satu per nomor VA. Invoice sekelompok ber-VA sama = satu
+    tagihan, jadi satu transfer sebesar jumlahnya (owner 19 Des 2026; Forisa MT: satu VA per pembayaran, bukan per invoice).
+    VA wajib per rekaman dan tidak boleh dipakai dua kelompok di satu surat."""
     rows: List[Tuple[str, str, float, str]] = []
     dipakai: Dict[str, str] = {}
     for gk, recs in groups.items():
@@ -137,16 +157,17 @@ def _sppd_rows_for_groups(groups: Dict[str, List[Dict[str, Any]]], jenis_of: Dic
         kosong = [s(r.get("no_lpb", "")) or s(r.get("record_id", "")) for r in recs if not va_of.get(s(r.get("record_id", "")))]
         if kosong:
             return [], f"No. VA wajib diisi untuk setiap invoice {principle} (jenis VA): {', '.join(kosong[:5])}."
+        per_va: Dict[str, float] = {}
         for r in recs:
             rid = s(r.get("record_id", ""))
             va = va_of[rid]
-            if va in dipakai:
-                return [], f"No. VA {va} dipakai dua invoice ({dipakai[va]} dan {s(r.get('no_lpb', '')) or rid}); periksa salinannya."
-            dipakai[va] = s(r.get("no_lpb", "")) or rid
+            if dipakai.setdefault(va, gk) != gk:
+                return [], f"No. VA {va} dipakai {dipakai[va].split('||')[0]} dan {principle}; periksa salinannya."
             jumlah = float(bayar_rec.get(rid, 0.0) or 0.0)
             if jumlah <= 0:
                 return [], f"Nilai invoice {s(r.get('no_lpb', '')) or rid} kosong; blok VA tanpa nominal tidak bisa dicetak."
-            rows.append((principle, "VA", jumlah, va))
+            per_va[va] = round(per_va.get(va, 0.0) + jumlah, 2)
+        rows.extend((principle, "VA", jumlah, va) for va, jumlah in per_va.items())
     return rows, ""
 
 @router.get("/payments/data")
@@ -295,7 +316,7 @@ async def payments_upload(request: Request, file: UploadFile = File(None)):
     if not validate_csrf_request(request, csrf_token):
         return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
     if file is None:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "File belum diupload."})
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Berkas belum diunggah."})
     dry_run = dry_run_flag(request)
     if dry_run is None:
         return JSONResponse(status_code=400, content={"ok": False, "error": DRY_RUN_INVALID})
@@ -310,7 +331,7 @@ async def payments_upload(request: Request, file: UploadFile = File(None)):
         preview_cols = {str(c).strip().upper(): c for c in preview_df.columns}
         if looks_like_payments_backup(preview_cols):
             # S6-0e butir 5: restore backup = endpoint sendiri (sppd.edit_settings + pratinjau), bukan efek samping unggah LPB.
-            return JSONResponse(status_code=400, content={"ok": False, "error": "Berkas ini backup PAYMENTS, bukan berkas LPB — gunakan Restore backup di Format SPPD."})
+            return JSONResponse(status_code=400, content={"ok": False, "error": "Berkas ini cadangan PAYMENTS, bukan berkas LPB. Pakai Pulihkan cadangan di Format SPPD."})
 
         rows, number_errors, date_errors = await asyncio.to_thread(parse_lpb_upload_collect, content)
         invalid_message = lpb_upload_error_message(number_errors, date_errors)
@@ -322,8 +343,8 @@ async def payments_upload(request: Request, file: UploadFile = File(None)):
             # S6-0e butir 4: pratinjau dan eksekusi memakai ringkasan yang SAMA; satu masalah = tidak ada yang ditulis.
             report = plan_lpb_upload(db, rows, number_errors + date_errors)
             error = (invalid_message
-                     or (f"No. LPB {report['duplicates'][0]} sudah ada di sistem, gagal upload" if report["duplicates"] else "")
-                     or (f"No. LPB {report['duplicates_in_file'][0]} ganda di berkas, gagal upload" if report["duplicates_in_file"] else ""))
+                     or (f"No. LPB {report['duplicates'][0]} sudah ada di sistem, jadi berkas ini tidak disimpan" if report["duplicates"] else "")
+                     or (f"No. LPB {report['duplicates_in_file'][0]} ganda di berkas, jadi berkas ini tidak disimpan" if report["duplicates_in_file"] else ""))
             if dry_run:
                 return JSONResponse({"ok": True, "dry_run": True, "can_apply": not error, **report, **({"error": error} if error else {})})
             if error:
@@ -370,7 +391,7 @@ async def payments_upload(request: Request, file: UploadFile = File(None)):
         return JSONResponse(status_code=400, content={"ok": False, "error": str(e)})
     except Exception as e:
         append_error_log("payments_upload", e, {"user": user})
-        return JSONResponse(status_code=500, content={"ok": False, "error": "Gagal memproses upload. Silakan coba lagi."})
+        return JSONResponse(status_code=500, content={"ok": False, "error": "Unggahan gagal diproses. Coba lagi."})
 
 
 @router.post("/payments/manual/add")
@@ -402,13 +423,13 @@ async def payments_manual_add(request: Request):
     nomor_dokumen = s(payload.get("nomor_dokumen", ""))
 
     if not principle:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "Principle wajib diisi."})
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Principal wajib diisi."})
     if nilai_invoice <= 0:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "Nilai Invoice wajib > 0."})
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Nilai invoice wajib lebih dari 0."})
     if tipe == "LPB" and not no_lpb:
         return JSONResponse(status_code=400, content={"ok": False, "error": "Tipe LPB wajib isi No. LPB."})
     if tipe == "NON_LPB" and (not jenis_dokumen or not nomor_dokumen):
-        return JSONResponse(status_code=400, content={"ok": False, "error": "NON_LPB wajib isi Jenis Dokumen dan Nomor Dokumen."})
+        return JSONResponse(status_code=400, content={"ok": False, "error": "NON_LPB wajib isi Jenis dokumen dan Nomor dokumen."})
 
     now = pd.Timestamp.now().strftime("%Y-%m-%d %H:%M:%S")
     async with _PAYMENTS_DB_LOCK:
@@ -499,11 +520,11 @@ async def payments_update(request: Request):
             if tipe == "LPB" and not no_lpb:
                 return JSONResponse(status_code=400, content={"ok": False, "error": "Tipe LPB wajib isi No. LPB."})
             if tipe == "NON_LPB" and (not jenis_dokumen or not nomor_dokumen):
-                return JSONResponse(status_code=400, content={"ok": False, "error": "NON_LPB wajib isi Jenis Dokumen dan Nomor Dokumen."})
+                return JSONResponse(status_code=400, content={"ok": False, "error": "NON_LPB wajib isi Jenis dokumen dan Nomor dokumen."})
             if no_lpb:
                 dup_key = find_lpb_duplicate_key(db, no_lpb, exclude_key=key)
                 if dup_key:
-                    return JSONResponse(status_code=400, content={"ok": False, "error": f"No. LPB {no_lpb} sudah dipakai record lain."})
+                    return JSONResponse(status_code=400, content={"ok": False, "error": f"No. LPB {no_lpb} sudah dipakai rekaman lain."})
 
             changed = False
             rec["record_id"] = key
@@ -532,14 +553,14 @@ async def payments_update(request: Request):
                 # Tahap 2: konfirmasi "sudah disetor" (kosong = belum disetor -> tidak bisa diajukan).
                 tgl_setor = s(item.get("tgl_setor", ""))
                 if tgl_setor and not _tanggal_sah(tgl_setor):
-                    return JSONResponse(status_code=400, content={"ok": False, "error": f"Tanggal setor {key} harus tanggal YYYY-MM-DD yang sah (2020 s.d. besok)."})
+                    return JSONResponse(status_code=400, content={"ok": False, "error": f"Tanggal setor {key} tidak sah; isi tanggal dari tahun 2020 sampai besok."})
                 rec["tgl_setor"] = tgl_setor
                 changed = True
             if "tgl_terima_barang" in item:
                 # Owner 14 Des 2026: kolom "Terima barang" di Rekaman; diisi admin (LPB dari Accurate tidak membawanya).
                 tgl_terima = s(item.get("tgl_terima_barang", ""))
                 if tgl_terima and not _tanggal_sah(tgl_terima):
-                    return JSONResponse(status_code=400, content={"ok": False, "error": f"Tanggal terima barang {key} harus tanggal YYYY-MM-DD yang sah (2020 s.d. besok)."})
+                    return JSONResponse(status_code=400, content={"ok": False, "error": f"Tanggal terima barang {key} tidak sah; isi tanggal dari tahun 2020 sampai besok."})
                 rec["tgl_terima_barang"] = tgl_terima
                 changed = True
             if "actual_date" in item:
@@ -741,7 +762,9 @@ def _waktu_wita() -> str:
 async def _cek_lunas_langsung(selected: List[Dict[str, Any]], aksi: str) -> Optional[JSONResponse]:
     """Owner 10 Des 2026: LPB yang sudah lunas di Accurate tidak bisa diajukan lagi. Diperiksa LANGSUNG ke Accurate (bukan hanya
     status sinkron terakhir) saat keranjang dibuat dan saat Ajukan. Tidak bisa dicek = tolak 503 (fail-closed). Lunas = statusnya
-    dicatat (rekaman langsung terkunci di layar) lalu tolak 409 LUNAS_DI_ACCURATE. CBD/NON_LPB tidak punya faktur pembelian."""
+    dicatat (rekaman langsung terkunci di layar) lalu tolak 409 LUNAS_DI_ACCURATE. CBD/NON_LPB tidak punya faktur pembelian.
+    Owner 16 Des 2026: LPB yang ditandai "CBD TGL …" di keterangan Accurate sudah dibayar di muka -> 409 LPB_BERTANDA_CBD; jalannya
+    dihubungkan ke CBD-nya (/payments/cbd/hubungkan), bukan diajukan bayar."""
     nomor = sorted({nomor_lpb_rekaman(s(r.get("record_id", "")), r) for r in selected
                     if normalize_pengajuan_type(r.get("tipe_pengajuan", "LPB")) == "LPB"})
     if not nomor:
@@ -765,7 +788,177 @@ async def _cek_lunas_langsung(selected: List[Dict[str, Any]], aksi: str) -> Opti
         contoh = ", ".join(lunas[:5]) + (f" dan {len(lunas) - 5} lainnya" if len(lunas) > 5 else "")
         return JSONResponse(status_code=409, content={"ok": False, "kode": "LUNAS_DI_ACCURATE", "lunas": lunas[:100],
                                                       "error": f"{aksi} ditolak: {len(lunas)} LPB sudah lunas di Accurate ({contoh}). LPB yang sudah lunas tidak bisa diajukan lagi."})
+    cbd = sorted(f"{s(f.get('number', ''))} ({s(f.get('cbd', ''))})" for f in data["faktur"] if isinstance(f, dict) and s(f.get("cbd", "")))
+    if cbd:
+        return JSONResponse(status_code=409, content={"ok": False, "kode": "LPB_BERTANDA_CBD", "error": (
+            f"{aksi} ditolak: {len(cbd)} LPB bertanda CBD di Accurate, jadi sudah dibayar di muka: {', '.join(cbd[:5])}"
+            f"{f' dan {len(cbd) - 5} lainnya' if len(cbd) > 5 else ''}. Hubungkan ke CBD-nya, jangan diajukan bayar lagi.")})
     return None
+
+
+def _boleh_hubungkan_cbd(user: str) -> bool:
+    """Owner 16 Des 2026: Finance DAN admin pengelola SPPD boleh menghubungkan CBD ke LPB."""
+    return user_has_permission(user, "finance", "update") or user_has_permission(user, "payments", "update")
+
+
+def _baris_lpb_cbd(key: str, r: Dict[str, Any]) -> Dict[str, Any]:
+    lunas = s(r.get("accurate_status", "")) == "lunas"
+    return {"record_id": key, "no_lpb": s(r.get("no_lpb", "")) or key, "principle": s(r.get("principle", "")), "invoice_no": s(r.get("invoice_no", "")),
+            "tanggal": s(r.get("tgl_win", "")), "nilai": float(r.get("accurate_total" if lunas else "accurate_sisa") or 0.0),
+            "cbd": s(r.get("accurate_cbd", "")), "lunas": lunas}
+
+
+@router.get("/payments/cbd/hubungan")
+async def payments_cbd_hubungan(request: Request, submission_id: str = "", principle: str = ""):
+    """Satu pengajuan CBD, LPB yang sudah terhubung, dan calon LPB-nya (baca saja). Nilai LPB = sinkron Accurate terakhir; posting
+    tetap membaca sisa tagihan langsung dari Accurate."""
+    user = get_current_user(request)
+    if not user:
+        return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized"})
+    if not (user_has_permission(user, "payments", "view") or user_has_permission(user, "finance", "view")):
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden"})
+    db = await asyncio.to_thread(load_payments_db)
+    grup = kelompok_cbd(db).get((s(submission_id), s(principle).upper()))
+    if not grup:
+        return JSONResponse(status_code=404, content={"ok": False, "error": "Pengajuan CBD tidak ditemukan atau sudah dikembalikan ke Pembayaran; muat ulang."})
+    satu = grup["cbd"][0][1]
+    dibayar, potongan = nilai_cbd(grup["cbd"])
+    return JSONResponse({
+        "ok": True,
+        "cbd": {"submission_id": s(satu.get("submission_id", "")), "draft_id": s(satu.get("draft_id", "")), "principle": s(satu.get("principle", "")),
+                "tanggal": s(satu.get("target_payment_date", "")), "transfer_date": s(satu.get("transfer_date", "")), "dibayar": dibayar, "potongan": potongan,
+                "performa": [s(r.get("invoice_no", "")) or s(r.get("no_lpb", "")) for _, r in grup["cbd"]],
+                "terkunci": _cbd_terkunci(grup["cbd"])},
+        "terhubung": [_baris_lpb_cbd(k, r) for k, r in grup["lpb"]],
+        "calon": [_baris_lpb_cbd(k, r) for k, r in calon_lpb_cbd(db, s(satu.get("principle", "")))],
+    })
+
+
+def _cbd_terkunci(cbd: List[Tuple[str, Dict[str, Any]]]) -> str:
+    """Alasan hubungan CBD tidak bisa diubah: Purchase Payment-nya sudah / mungkin sudah ada di Accurate."""
+    st = {effective_post_status(r) for _, r in cbd}
+    return ("CBD ini sudah terposting di Accurate." if "posted" in st
+            else "Posting CBD ini tidak pasti; Finance menyelesaikannya dulu." if "unknown" in st else "")
+
+
+@router.post("/payments/cbd/hubungkan")
+async def payments_cbd_hubungkan(request: Request):
+    """Tetapkan LPB milik satu pengajuan CBD: {submission_id, principle, record_ids: daftar LENGKAP yang diinginkan, sebelum: daftar
+    yang dilihat pengguna}. LPB terhubung terkunci (payment_lock_reason) dan dilunasi lewat posting CBD-nya; LPB yang dikeluarkan dari
+    daftar terbuka lagi. Satu LPB hanya untuk satu CBD (LPB terhubung bukan calon). Tidak menulis ke Accurate."""
+    user = get_current_user(request)
+    if not user:
+        return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized"})
+    if not _boleh_hubungkan_cbd(user):
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission finance.update atau payments.update"})
+    if not validate_csrf_request(request, request.headers.get("X-CSRF-Token", "")):
+        return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = None
+    payload = payload if isinstance(payload, dict) else {}
+    mau, lihat = payload.get("record_ids"), payload.get("sebelum")
+    if not isinstance(mau, list) or not isinstance(lihat, list) or len(mau) > 200:
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Daftar LPB tidak valid (paling banyak 200)."})
+    mau = list(dict.fromkeys(s(x) for x in mau if s(x)))
+    # ponytail: posting yang SEDANG dikirim hanya diketahui server Next, bukan ledger ini. Mengubah hubungan pada detik itu tidak
+    # menggandakan bayar: server posting membaca sisa tagihan Accurate sendiri sebelum tiap kiriman (periksaTerhadapSisa).
+    async with _PAYMENTS_DB_LOCK:
+        db = await asyncio.to_thread(load_payments_db)
+        grup = kelompok_cbd(db).get((s(payload.get("submission_id", "")), s(payload.get("principle", "")).upper()))
+        if not grup:
+            return JSONResponse(status_code=404, content={"ok": False, "error": "Pengajuan CBD tidak ditemukan atau sudah dikembalikan ke Pembayaran; muat ulang."})
+        kunci = _cbd_terkunci(grup["cbd"])
+        if kunci:
+            return JSONResponse(status_code=409, content={"ok": False, "error": f"{kunci} LPB-nya tidak bisa diubah."})
+        kini = {k: r for k, r in grup["lpb"]}
+        if set(kini) != {s(x) for x in lihat}:
+            return JSONResponse(status_code=409, content={"ok": False, "error": "LPB terhubung sudah diubah orang lain sejak dibuka; muat ulang lalu periksa lagi. Tidak ada yang diubah."})
+        satu = grup["cbd"][0][1]
+        calon = dict(calon_lpb_cbd(db, s(satu.get("principle", ""))))
+        bukan = [k for k in mau if k not in kini and k not in calon]
+        if bukan:
+            return JSONResponse(status_code=409, content={"ok": False, "error": (
+                f"LPB {', '.join(bukan[:5])} tidak bisa dihubungkan: sudah lunas, sudah diajukan, sudah terhubung ke CBD lain, atau bukan milik principal ini. Tidak ada yang diubah.")})
+        vendor = {s((kini.get(k) or calon[k]).get("accurate_vendor_no", "")) for k in mau}
+        if len(vendor) > 1:
+            return JSONResponse(status_code=400, content={"ok": False, "error": "LPB yang dipilih milik pemasok Accurate berbeda; satu CBD hanya untuk satu pemasok."})
+        waktu = _waktu_wita()
+        for k in mau:
+            if k not in kini:
+                calon[k].update(cbd_submission_id=s(satu.get("submission_id", "")), cbd_draft_id=s(satu.get("draft_id", "")),
+                                cbd_principle=s(satu.get("principle", "")), cbd_by=user, cbd_at=waktu)
+        for k, r in kini.items():
+            if k not in mau:
+                for f in ("cbd_submission_id", "cbd_draft_id", "cbd_principle", "cbd_by", "cbd_at"):
+                    r.pop(f, None)
+        await asyncio.to_thread(save_payments_db, db)
+    append_audit_log(user, "payments_cbd_hubungkan", "submission", {"submission_id": s(satu.get("submission_id", "")), "principle": s(satu.get("principle", "")),
+                                                                    "sebelum": sorted(kini), "sesudah": sorted(mau)})
+    return JSONResponse({"ok": True, "terhubung": len(mau), "ditambah": len([k for k in mau if k not in kini]), "dilepas": len([k for k in kini if k not in mau])})
+
+
+def _tanggal_uang_keluar(r: Dict[str, Any]) -> str:
+    """Tanggal transfernya, atau rencananya bila belum ditransfer. YYYY-MM-DD atau ""."""
+    return (_normalize_yyyy_mm_dd(s(r.get("transfer_date", ""))) if s(r.get("status_pembayaran", "")).lower() == "sudah transfer" else "") \
+        or _normalize_yyyy_mm_dd(s(r.get("target_payment_date", ""))) or _normalize_yyyy_mm_dd(s(r.get("submitted_at", "")).split(" ")[0])
+
+
+def _lpb_bayar_di_muka(db: Dict[str, Any]) -> Tuple[Dict[str, Tuple[float, bool, str]], set]:
+    """({LPB belum lunas: (yang tertutup, sudah ditransfer, tanggal)}, semua LPB yang terhubung ke CBD). Yang terhubung hanya tertutup senilai
+    uang dan potongan CBD-nya, dikurangi LPB sekelompok yang sudah lunas. Yang bertanda CBD tanpa CBD asal dianggap tertutup seluruhnya."""
+    nilai = lambda r: float(r.get("accurate_total") or 0.0) or max(parse_number_id(r.get("nilai_invoice", 0)), 0.0)  # noqa: E731
+    tutup, terhubung = {k: (nilai(r), True, wita_now().strftime("%Y-%m-%d")) for k, r in lpb_cbd_lepas(db)}, set()
+    for grup in kelompok_cbd(db).values():
+        sisa, cbd = max(sum(nilai_cbd(grup["cbd"])), 0.0), [r for _, r in grup["cbd"]]
+        ditransfer, tanggal = all(s(r.get("status_pembayaran", "")).lower() == "sudah transfer" for r in cbd), max(_tanggal_uang_keluar(r) for r in cbd)
+        for kunci, r in sorted(grup["lpb"], key=lambda x: s(x[1].get("accurate_status", "")) != "lunas"):
+            terhubung.add(kunci)
+            lunas = s(r.get("accurate_status", "")) == "lunas"
+            pakai = min(nilai(r) if lunas else float(r.get("accurate_sisa") or 0.0) or nilai(r), sisa)
+            sisa -= pakai
+            if not lunas and pakai > 0 and tanggal:
+                tutup[kunci] = (pakai, ditransfer, tanggal)
+    return tutup, terhubung
+
+
+@router.get("/payments/kas/pengajuan")
+def payments_kas_pengajuan(request: Request, sejak: str = ""):
+    """Pengajuan pembayaran sejak `sejak` (tanggal rencana transfer), ditambah semua yang belum ditransfer, untuk layar Kas dan Bank. Baca saja, hanya
+    layanan ke layanan (X-Cron-Secret, konstan-waktu). `muka` = LPB belum lunas yang dibayar lewat CBD; `nilai`-nya bagian yang tertutup, supaya
+    tidak dihitung dan tidak diusulkan dibayar lagi. CBD yang sudah ditransfer dikirim berapa pun umurnya: pembayarannya dibukukan belakangan
+    (bertanggal LPB-nya), jadi tanggal transfer di sini yang menunjukkan kapan uangnya keluar.
+    `dibukukan` = pembayarannya sudah ada di Accurate, walau nomornya belum terbaca."""
+    secret = s(os.getenv("CRON_SECRET", ""))
+    if not secret:
+        return JSONResponse(status_code=503, content={"ok": False, "error": "CRON_SECRET belum dikonfigurasi di server"})
+    if not hmac.compare_digest(s(request.headers.get("X-Cron-Secret", "")), secret):
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Secret penjadwal tidak cocok"})
+    sejak = _normalize_yyyy_mm_dd(s(sejak))
+    if not sejak:
+        return JSONResponse(status_code=400, content={"ok": False, "error": "sejak wajib YYYY-MM-DD"})
+    db, hasil = load_payments_db(), []
+    muka, terhubung = _lpb_bayar_di_muka(db)
+    for kunci, r in db.get("lpb", {}).items():
+        diajukan, status, lunas = s(r.get("submitted_at", "")), s(r.get("status_pembayaran", "")).lower(), s(r.get("accurate_status", "")) == "lunas"
+        if kunci in muka:
+            tutup, ditransfer, tanggal = muka[kunci]
+            hasil.append({"id": s(kunci), "nomor": s(r.get("no_lpb", "")) or s(kunci), "jenis": "LPB", "principal": s(r.get("principle", "")) or "-", "tanggal": tanggal,
+                          "nilai": tutup, "ditransfer": ditransfer, "sppd": "", "bayar_nomor": "", "dibukukan": False, "muka": True})
+        if kunci in muka or kunci in terhubung:
+            continue
+        if not diajukan or status not in ("belum transfer", "sudah transfer"):
+            continue
+        tanggal, jenis = _tanggal_uang_keluar(r), normalize_pengajuan_type(r.get("tipe_pengajuan", "LPB"))
+        if not tanggal or (status == "sudah transfer" and jenis != "CBD" and tanggal < sejak):
+            continue
+        nomor = (s(r.get("no_lpb", "")) or s(kunci)) if jenis == "LPB" else (s(r.get("invoice_no", "")) or s(r.get("nomor_dokumen", "")) or s(kunci))
+        nilai = parse_number_id(r.get("nilai_pembayaran", 0)) if "nilai_pembayaran" in r else parse_number_id(r.get("nilai_invoice", r.get("nilai_principle", 0)))
+        hasil.append({"id": s(kunci), "nomor": nomor, "jenis": jenis, "principal": s(r.get("principle", "")) or "-", "tanggal": tanggal, "nilai": max(nilai, 0.0),
+                      "ditransfer": status == "sudah transfer", "sppd": s(r.get("sppd_no", "")), "bayar_nomor": s(r.get("accurate_purchase_payment_number", "")),
+                      "dibukukan": effective_post_status(r) == "posted" or (jenis == "LPB" and lunas), "muka": False})
+    return JSONResponse({"ok": True, "pengajuan": hasil})
 
 
 _LPB_SINKRON = asyncio.Lock()
@@ -798,12 +991,12 @@ async def payments_lpb_status_accurate(request: Request):
 async def jalankan_sinkron_lpb(user: str) -> Tuple[int, Dict[str, Any]]:
     """Inti penyegaran (tombol, penjadwal VPS lewat X-Cron-Secret, penjadwal internal jadwal_sinkron_lpb): (status HTTP, isi jawaban)."""
     if _LPB_SINKRON.locked():
-        return 409, {"ok": False, "error": "Penyegaran status Accurate sedang berjalan; tunggu sampai selesai."}
+        return 409, {"ok": False, "error": "Status Accurate sedang dimuat ulang; tunggu sampai selesai."}
     async with _LPB_SINKRON:
         try:
             data = await asyncio.to_thread(baca_status_faktur, semua=True)
         except StatusAccurateTidakPasti as e:
-            return 424, {"ok": False, "error": f"Status Accurate belum bisa disegarkan. {e} Tidak ada yang diubah."}
+            return 424, {"ok": False, "error": f"Status Accurate belum bisa dimuat ulang. {e} Tidak ada yang diubah."}
         async with _PAYMENTS_DB_LOCK:
             calon = calon_nomor_pembayaran(await asyncio.to_thread(load_payments_db), data["faktur"])
         pembayaran: Dict[str, Any] = {}
@@ -812,8 +1005,8 @@ async def jalankan_sinkron_lpb(user: str) -> Tuple[int, Dict[str, Any]]:
             try:
                 pembayaran = (await asyncio.to_thread(baca_status_faktur, nomor=[], bayar_untuk=calon)).get("pembayaran", {})
             except StatusAccurateTidakPasti as e:
-                # Penutupan tetap jalan (status lunas sudah pasti); nomor pembayaran menyusul pada penyegaran berikut.
-                catatan = f"Nomor pembayaran Accurate belum terbaca ({e}); menyusul pada penyegaran berikut."
+                # Penutupan tetap jalan (status lunas sudah pasti); nomor pembayaran menyusul saat status dimuat ulang berikutnya.
+                catatan = f"Nomor pembayaran Accurate belum terbaca ({e}); menyusul saat status dimuat ulang berikutnya."
         waktu = _waktu_wita()
         async with _PAYMENTS_DB_LOCK:
             db = await asyncio.to_thread(load_payments_db)
@@ -949,8 +1142,7 @@ async def payments_cart_create(request: Request):
     async with _PAYMENTS_DB_LOCK:
       db = await asyncio.to_thread(load_payments_db)
       selected = []
-      for row_id in record_ids:
-          key = resolve_payment_record_key(db, s(row_id))
+      for key in _kunci_unik(db, record_ids):
           rec = db.get("lpb", {}).get(key)
           if rec:
               selected.append({**rec, "record_id": key})
@@ -972,29 +1164,29 @@ async def payments_cart_create(request: Request):
         nomor_dokumen = s(rec.get("nomor_dokumen", ""))
         nilai_invoice = parse_number_id(rec.get("nilai_invoice", rec.get("nilai_principle", 0)))
         if not principle:
-            return JSONResponse(status_code=400, content={"ok": False, "error": "Principle wajib diisi sebelum diajukan."})
+            return JSONResponse(status_code=400, content={"ok": False, "error": "Principal wajib diisi sebelum diajukan."})
         if tipe == "LPB" and not no_lpb:
-            return JSONResponse(status_code=400, content={"ok": False, "error": f"Tipe LPB wajib isi No. LPB (record {rec.get('record_id','')})."})
+            return JSONResponse(status_code=400, content={"ok": False, "error": f"Tipe LPB wajib isi No. LPB (rekaman {rec.get('record_id','')})."})
         if tipe == "LPB" and not s(rec.get("tgl_setor", "")):
             return JSONResponse(status_code=400, content={"ok": False, "error": f"LPB {no_lpb} belum dikonfirmasi disetor; isi Tanggal setor dulu."})
         if tipe == "LPB" and (not tgl_invoice or not jt_invoice):
             return JSONResponse(status_code=400, content={"ok": False, "error": f"Lengkapi tanggal invoice & jatuh tempo invoice untuk LPB {no_lpb or rec.get('record_id','')}."})
         if tipe == "LPB" and not invoice_no:
-            return JSONResponse(status_code=400, content={"ok": False, "error": f"Nomor Invoice kosong untuk LPB {no_lpb or rec.get('record_id','')}."})
+            return JSONResponse(status_code=400, content={"ok": False, "error": f"No. invoice kosong untuk LPB {no_lpb or rec.get('record_id','')}."})
         if tipe == "CBD" and (not invoice_no and not no_lpb):
-            return JSONResponse(status_code=400, content={"ok": False, "error": f"CBD wajib isi No. Invoice atau No. LPB manual untuk principle {principle}."})
+            return JSONResponse(status_code=400, content={"ok": False, "error": f"CBD wajib isi No. invoice atau No. LPB untuk principal {principle}."})
         if tipe == "NON_LPB" and (not jenis_dokumen or not nomor_dokumen):
-            return JSONResponse(status_code=400, content={"ok": False, "error": f"NON_LPB wajib isi Jenis Dokumen dan Nomor Dokumen untuk principle {principle}."})
+            return JSONResponse(status_code=400, content={"ok": False, "error": f"NON_LPB wajib isi Jenis dokumen dan Nomor dokumen untuk principal {principle}."})
         if float(nilai_invoice or 0) <= 0:
-            return JSONResponse(status_code=400, content={"ok": False, "error": f"Nilai Invoice kosong untuk principle {principle}."})
+            return JSONResponse(status_code=400, content={"ok": False, "error": f"Nilai invoice kosong untuk principal {principle}."})
         if tipe == "LPB" and has_submitted_duplicate_payment(db, s(rec.get("record_id", "")), rec):
-            return JSONResponse(status_code=400, content={"ok": False, "error": f"LPB untuk principle {principle} terindikasi sudah pernah diajukan (kemungkinan case CBD). Cek data finance terlebih dulu."})
+            return JSONResponse(status_code=400, content={"ok": False, "error": f"LPB untuk principal {principle} sepertinya sudah pernah diajukan (mungkin lewat CBD). Cek dulu di Finance."})
         if _already_submitted(rec):
-            return JSONResponse(status_code=400, content={"ok": False, "error": f"Record {no_lpb or rec.get('record_id','')} sudah pernah diajukan ke finance."})
+            return JSONResponse(status_code=400, content={"ok": False, "error": f"Rekaman {no_lpb or rec.get('record_id','')} sudah pernah diajukan ke Finance."})
         lock = payment_lock_reason(rec)
         if lock:
             # BL-49/BL-05 (S6-0e): "Ajukan Ulang" lama pada rekaman terposting tidak boleh menjadi pengajuan kedua.
-            return JSONResponse(status_code=409, content={"ok": False, "error": f"Record {no_lpb or rec.get('record_id','')} {lock}; tidak bisa diajukan ulang."})
+            return JSONResponse(status_code=409, content={"ok": False, "error": f"Rekaman {no_lpb or rec.get('record_id','')} {lock}; tidak bisa diajukan ulang."})
 
     order_keys: List[str] = []
     groups: Dict[str, List[Dict[str, Any]]] = {}
@@ -1069,14 +1261,13 @@ def payments_cart_data(request: Request):
         # detail diagnosis hanya di log server.
         print(f"[payments/cart-info] draft tidak ditemukan/ditolak: draft={draft_id!r} user={user!r} "
               f"ada={bool(draft)} jumlah_draft={len(drafts)}", flush=True)
-        return JSONResponse(status_code=404, content={"ok": False, "error": "Draft tidak ditemukan."})
+        return JSONResponse(status_code=404, content={"ok": False, "error": "Keranjang tidak ditemukan."})
     # Selisih WIN per kelompok (nilai WIN − nilai invoice, hanya rekaman yang punya WIN) dari rekaman TERKINI: pendamping keranjang
     # memperingatkan potongan 0 padahal WIN lebih kecil (retur/potongan principal). Baca saja.
     gap_by_group: Dict[str, float] = {}
     # Rekaman per kelompok (urutan draf): keranjang mengisi No. VA per invoice untuk jenis VA.
     rekaman_by_group: Dict[str, List[Dict[str, Any]]] = {}
-    for row_id in draft.get("record_ids", draft.get("lpb", [])) or []:
-        key = resolve_payment_record_key(db, s(row_id))
+    for key in _kunci_unik(db, draft.get("record_ids", draft.get("lpb", []))):
         rec = db.get("lpb", {}).get(key) or {}
         if not rec:
             continue
@@ -1091,7 +1282,9 @@ def payments_cart_data(request: Request):
         })
     items = []
     for it in draft.get("items", []):
-        total = float(it.get("total", 0) or 0.0)
+        # Nilai rekaman SEKARANG, sama dengan hitungan Ajukan; angka saat draf dibuat hanya cadangan bila rekamannya sudah tidak ada.
+        rekaman = rekaman_by_group.get(s(it.get("group_key", "")), [])
+        total = sum(x["nilai_invoice"] for x in rekaman) if rekaman else float(it.get("total", 0) or 0.0)
         potongan = parse_number_id(it.get("potongan", 0))
         if potongan < 0:
             potongan = 0.0
@@ -1116,7 +1309,7 @@ def payments_cart_data(request: Request):
             "jenis_pembayaran": it.get("jenis_pembayaran", ""),
             "keterangan": it.get("keterangan", ""),
             "gap_nilai": gap_by_group.get(s(it.get("group_key", "")), 0.0),
-            "rekaman": rekaman_by_group.get(s(it.get("group_key", "")), []),
+            "rekaman": rekaman,
         })
     method = s(draft.get("method", ""))
     method_label = "Bank Panin" if method == "BANK_PANIN" else ("Non Panin" if method == "NON_PANIN" else "")
@@ -1153,7 +1346,7 @@ async def payments_cart_submit(request: Request):
     if s(payload.get("target_payment_date", "")) and not target_payment_date:  # dulu diam-diam memakai tanggal draf
         return JSONResponse(status_code=400, content={"ok": False, "error": "Tanggal bayar tidak terbaca; pilih ulang tanggalnya."})
     if not draft_id:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "Draft tidak valid."})
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Nomor keranjang tidak valid."})
     if not isinstance(items, list):
         return JSONResponse(status_code=400, content={"ok": False, "error": "Format data tidak valid."})
 
@@ -1203,7 +1396,7 @@ async def payments_cart_submit(request: Request):
         db = await asyncio.to_thread(load_payments_db)
         draft = db.get("drafts", {}).get(draft_id)
         if not draft or not _can_access_draft(user, draft):
-            return JSONResponse(status_code=404, content={"ok": False, "error": "Draft tidak ditemukan."})
+            return JSONResponse(status_code=404, content={"ok": False, "error": "Keranjang tidak ditemukan."})
         method = s(draft.get("method", ""))
         if method not in ["NON_PANIN", "BANK_PANIN"]:
             return JSONResponse(status_code=400, content={"ok": False, "error": "Metode pembayaran tidak valid."})
@@ -1218,9 +1411,7 @@ async def payments_cart_submit(request: Request):
             return JSONResponse(status_code=400, content={"ok": False, "error": f"Tanggal bayar {pd.Timestamp(target_payment_date).strftime('%d/%m/%Y')} lebih dari 60 hari dari hari ini; periksa bulan dan tahunnya. Nomor SPPD belum terpakai."})
 
         selected = []
-        selected_ids = draft.get("record_ids", draft.get("lpb", []))
-        for row_id in selected_ids:
-            key = resolve_payment_record_key(db, s(row_id))
+        for key in _kunci_unik(db, draft.get("record_ids", draft.get("lpb", []))):
             rec = db.get("lpb", {}).get(key)
             if rec:
                 selected.append({**rec, "record_id": key})
@@ -1229,7 +1420,7 @@ async def payments_cart_submit(request: Request):
         # AM-013: draft tidak me-reserve record; draft lain bisa sudah mengajukan record yang sama.
         taken = [s(r.get("no_lpb", "")) or r["record_id"] for r in selected if _already_submitted(r)]
         if taken:
-            return JSONResponse(status_code=409, content={"ok": False, "error": f"Sudah diajukan lewat pengajuan lain: {', '.join(taken)}. Buat draft baru."})
+            return JSONResponse(status_code=409, content={"ok": False, "error": f"Sudah diajukan lewat pengajuan lain: {', '.join(taken)}. Buat keranjang baru."})
 
     # Owner 10 Des 2026: dicek LAGI langsung ke Accurate saat Ajukan (bisa saja dilunasi di Accurate sejak keranjang dibuat). Sebelum
     # nomor SPPD diambil dan sebelum berkas apa pun dibuat.
@@ -1258,12 +1449,12 @@ async def payments_cart_submit(request: Request):
         principle = s(recs[0].get("principle", ""))
         tipe = normalize_pengajuan_type(recs[0].get("tipe_pengajuan", "LPB"))
         if group_key not in item_input_map:
-            return JSONResponse(status_code=400, content={"ok": False, "error": f"Data cart untuk {principle} ({tipe}) tidak lengkap."})
+            return JSONResponse(status_code=400, content={"ok": False, "error": f"Data keranjang untuk {principle} ({tipe}) tidak lengkap."})
         total_invoice = sum(parse_number_id(r.get("nilai_invoice", r.get("nilai_principle", 0))) for r in recs)
         info = dict(item_input_map[group_key])
         potongan = float(info.get("potongan", 0.0) or 0.0)
         if potongan > total_invoice:
-            return JSONResponse(status_code=400, content={"ok": False, "error": f"Potongan melebihi Nilai Invoice untuk {principle} ({tipe})."})
+            return JSONResponse(status_code=400, content={"ok": False, "error": f"Potongan melebihi nilai invoice untuk {principle} ({tipe})."})
         info["group_key"] = group_key
         info["principle"] = principle
         info["tipe_pengajuan"] = tipe
@@ -1352,7 +1543,13 @@ async def payments_cart_submit(request: Request):
         # Lock dilepas di antara dua bagian: cek ulang sebelum mengubah apa pun (AM-013).
         taken = [k for k in (s(r.get("record_id", "")) for r in selected) if _already_submitted(db.get("lpb", {}).get(k, {}))]
         if taken:
-            return JSONResponse(status_code=409, content={"ok": False, "error": f"Sudah diajukan lewat pengajuan lain: {', '.join(taken)}. Buat draft baru."})
+            return JSONResponse(status_code=409, content={"ok": False, "error": f"Sudah diajukan lewat pengajuan lain: {', '.join(taken)}. Buat keranjang baru."})
+        # Nilai bayar, berkas invoice, dan surat di atas dihitung dari `selected` (dibaca sebelum Accurate dicek, di luar kunci).
+        berubah = [s(r.get("no_lpb", "")) or s(r.get("invoice_no", "")) or s(r.get("record_id", "")) for r in selected
+                   if _isi_pengajuan(r) != _isi_pengajuan(db.get("lpb", {}).get(s(r.get("record_id", "")), {}))]
+        if berubah:
+            return JSONResponse(status_code=409, content={"ok": False, "kode": "REKAMAN_BERUBAH", "error": (
+                f"Data {', '.join(berubah[:10])} berubah saat pengajuan diproses. Belum ada yang diajukan. Periksa nilai terbaru di keranjang, lalu ajukan lagi.")})
         # BL-49 (S6-0e): rekaman bisa terposting/ditransfer sejak draf dibuat — cek di lock yang sama dengan tulis.
         locked = [payment_lock_entry(k, db["lpb"][k], why) for k in (s(r.get("record_id", "")) for r in selected)
                   if k in db.get("lpb", {}) and (why := payment_lock_reason(db["lpb"][k]))]
@@ -1367,7 +1564,7 @@ async def payments_cart_submit(request: Request):
         for rid in sel_keys:
             lain = nomor_va_bentrok(db, va_of.get(rid, ""), sel_keys)
             if lain:
-                return JSONResponse(status_code=409, content={"ok": False, "error": f"No. VA {va_of[rid]} sudah dipakai rekaman {lain}; satu VA hanya untuk satu invoice."})
+                return JSONResponse(status_code=409, content={"ok": False, "error": f"No. VA {va_of[rid]} sudah dipakai rekaman {lain} di luar keranjang ini; satu VA dibayar satu kali. Ajukan bersama, atau periksa nomornya."})
         if method == "BANK_PANIN":
             # AM-012: nomor diambil dari ledger yang AKAN disimpan, di dalam lock yang sama.
             # Dulu diambil dari objek bagian lock pertama dan hanya bertahan karena load
@@ -1442,138 +1639,7 @@ async def payments_submit(request: Request):
         return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden"})
     if not user_has_permission(user, "payments", "submit"):  # S7-1c: lama ∧ baru (PK-2)
         return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission payments.submit"})
-    return JSONResponse(status_code=400, content={"ok": False, "error": "Gunakan keranjang dulu sebelum diajukan ke finance."})
-    csrf_token = request.headers.get("X-CSRF-Token", "")
-    if not validate_csrf_request(request, csrf_token):
-        return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
-    try:
-        payload = await request.json()
-    except Exception:
-        payload = {}
-    method = s(payload.get("method", ""))
-    no_lpbs = payload.get("no_lpbs", [])
-    if method not in ["NON_PANIN", "BANK_PANIN"]:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "Metode pembayaran tidak valid."})
-    if method == "BANK_PANIN" and not user_has_permission(user, "sppd", "generate"):  # S7-1c: SPPD dirender = payments.edit ∧ sppd.generate
-        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission sppd.generate"})
-    if not isinstance(no_lpbs, list) or not no_lpbs:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "LPB belum dipilih."})
-
-    # ponytail: to_thread menambah titik await, jadi read-modify-write ini
-    # WAJIB dikunci — pola sama dengan route mutation lain di file ini.
-    await _PAYMENTS_DB_LOCK.acquire()
-    try:
-        db = await asyncio.to_thread(load_payments_db)
-        selected = []
-        for no in no_lpbs:
-            key = normalize_lpb_no(s(no))
-            rec = db.get("lpb", {}).get(key)
-            if rec:
-                selected.append(rec)
-        if not selected:
-            return JSONResponse(status_code=400, content={"ok": False, "error": "Data LPB tidak ditemukan."})
-
-        for rec in selected:
-            tgl_invoice = s(rec.get("tgl_invoice", "")) or s(rec.get("tgl_inv", ""))
-            jt_invoice = s(rec.get("jt_invoice", "")) or s(rec.get("tgl_jtempo_pcp", ""))
-            invoice_no = s(rec.get("invoice_no", ""))
-            nilai_invoice = parse_number_id(rec.get("nilai_invoice", rec.get("nilai_principle", 0)))
-            if not tgl_invoice or not jt_invoice:
-                return JSONResponse(status_code=400, content={"ok": False, "error": f"Lengkapi tanggal invoice & jatuh tempo invoice untuk LPB {rec.get('no_lpb','')}"})
-            if not invoice_no:
-                return JSONResponse(status_code=400, content={"ok": False, "error": f"Nomor Invoice kosong untuk LPB {rec.get('no_lpb','')}"})
-            if float(nilai_invoice or 0) <= 0:
-                return JSONResponse(status_code=400, content={"ok": False, "error": f"Nilai Invoice kosong untuk LPB {rec.get('no_lpb','')}"})
-
-        submission_id = str(uuid.uuid4())[:8]
-        # Tanggal terbit SPPD (nomor + dokumen) = WITA (D-05/C10); jejak waktu ledger tetap jam server seperti sebelumnya.
-        submit_dt = wita_now()
-        now = pd.Timestamp.now().strftime("%Y-%m-%d %H:%M:%S")
-        groups: Dict[str, List[Dict[str, Any]]] = {}
-        for rec in selected:
-            key = s(rec.get("principle", ""))
-            groups.setdefault(key, []).append(rec)
-
-        files = []
-        for principle, recs in groups.items():
-            inv_list = [s(r.get("invoice_no", "")) for r in recs if s(r.get("invoice_no", ""))]
-            total = sum(parse_number_id(r.get("nilai_invoice", r.get("nilai_principle", 0))) for r in recs)
-            rows = [{
-                "No": 1,
-                "Principle": principle,
-                "Nilai Invoice (Total)": total,
-                "No. Invoice": ", ".join(inv_list),
-                "Potongan": 0.0,
-                "Nilai Pembayaran": total,
-                "Jenis Pembayaran": "NON PANIN" if method == "NON_PANIN" else "BANK PANIN",
-                "Keterangan": "",
-            }]
-            fname = f"invoice_{submission_id}_{slugify(principle)}.xlsx"
-            out_path = os.path.join(PAYMENTS_FILES_DIR, fname)
-            await asyncio.to_thread(write_invoice_excel, rows, out_path)
-            files.append({"label": f"Invoice {principle}", "url": f"/payments/files/{fname}"})
-
-        sppd_file = None
-        sppd_no = None
-        if method == "BANK_PANIN":
-            bank_map, norm_keys = load_bank_map_with_normalized_keys()
-            transfer_items = []
-            total_all = 0.0
-            for principle, recs in groups.items():
-                info, match_status = find_best_match(principle, bank_map, norm_keys)
-                if not info or match_status == "ambiguous":
-                    return JSONResponse(status_code=400, content={"ok": False, "error": f"Data rekening untuk principle '{principle}' tidak ditemukan. Status: {match_status}"})
-                amount = sum(parse_number_id(r.get("nilai_invoice", r.get("nilai_principle", 0))) for r in recs)
-                total_all += amount
-                transfer_items.append(
-                    {
-                        "principle": info["principle"],
-                        "bank": info["bank"],
-                        "rekening": info["rekening"],
-                        "penerima": info["penerima"],
-                        "amount": amount,
-                    }
-                )
-            _, sppd_no, sppd_settings = next_sppd_number(db, submit_dt)
-            sppd_name = f"sppd_{submission_id}.docx"
-            sppd_path = os.path.join(PAYMENTS_FILES_DIR, sppd_name)
-            render_sppd_docx(SPPD_TEMPLATE_PATH, sppd_path, submit_dt, sppd_no, transfer_items, sppd_settings)
-            files.append({"label": "SPPD Bank Panin", "url": f"/payments/files/{sppd_name}"})
-            sppd_file = sppd_name
-
-        for rec in selected:
-            key = normalize_lpb_no(rec.get("no_lpb", ""))
-            if key in db.get("lpb", {}):
-                db["lpb"][key]["payment_method"] = "Bank Panin" if method == "BANK_PANIN" else "Non Panin"
-                db["lpb"][key]["status_pembayaran"] = "Belum Transfer"
-                db["lpb"][key]["submitted_at"] = now
-                db["lpb"][key]["submitted_by"] = user
-                db["lpb"][key]["submission_id"] = submission_id
-                db["lpb"][key]["potongan"] = 0.0
-                db["lpb"][key]["nilai_pembayaran"] = parse_number_id(db["lpb"][key].get("nilai_invoice", db["lpb"][key].get("nilai_principle", 0)))
-                if sppd_no:
-                    db["lpb"][key]["sppd_no"] = sppd_no
-
-        db["submissions"][submission_id] = {
-            "id": submission_id,
-            "created_at": now,
-            "created_by": user,
-            "method": method,
-            "lpb": [normalize_lpb_no(r.get("no_lpb", "")) for r in selected],
-            "files": files,
-            "sppd_file": sppd_file,
-            "sppd_no": sppd_no,
-        }
-        await asyncio.to_thread(save_payments_db, db)
-    finally:
-        _PAYMENTS_DB_LOCK.release()
-    append_audit_log(
-        user,
-        "payments_submit",
-        "submission",
-        {"submission_id": submission_id, "method": method, "count": len(selected)},
-    )
-    return JSONResponse({"ok": True, "submission_id": submission_id, "files": files})
+    return JSONResponse(status_code=400, content={"ok": False, "error": "Masukkan ke keranjang dulu sebelum diajukan ke Finance."})
 
 @router.get("/payments/files/{file_name}")
 def payments_files(request: Request, file_name: str):

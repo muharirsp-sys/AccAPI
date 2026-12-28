@@ -18,7 +18,7 @@ const NAV = { timeout: 90_000 } as const;
 // PNG 1x1 transparan.
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
 
-const ANGKA: Angka = { registeredOutlet: 0, callPlan: 0, callRute: 0, callNonRute: 0, ec: 0, noo: 0, quantity: 0, itemPerEc: 0, nilaiOrder: 0, omzetPerEc: 0, jamDiToko: 0, jamPerjalanan: 0 };
+const ANGKA: Angka = { registeredOutlet: 0, callPlan: 0, callRute: 0, callNonRute: 0, ec: 0, ecFaktur: 0, orderMenunggu: 0, noo: 0, quantity: 0, itemPerEc: 0, nilaiOrder: 0, omzetPerEc: 0, jamDiToko: 0, jamPerjalanan: 0 };
 // `status` string: uji status di luar kontrak menyelundupkan "status_baru".
 const pen = (custCode: string, salesCode: string, status: string, lat: number, lng: number): PenandaToko =>
     ({ custCode, namaToko: `TOKO ${custCode}`, salesCode, lat, lng, status: status as PenandaToko["status"] });
@@ -229,7 +229,7 @@ test.describe("Peta (/supervisor-review)", () => {
 
 const ADMIN = { role: "admin", salesCode: null, salesName: null, allowedSalesCodes: null, principles: ["PRINCIPLE A"] };
 const RINGKASAN = {
-    tokoJks: 5, berKoordinat: 2,
+    tokoJks: 6072, berKoordinat: 6069,
     contohTanpaKoordinat: [{ custCode: "C-100001", namaToko: "PELANGGAN A" }, { custCode: "C-100002", namaToko: "PELANGGAN B" }, { custCode: "C-100003", namaToko: "PELANGGAN C" }],
 };
 const TOLAK = { disimpan: 1, ditolak: [{ baris: 3, kode: "C-100003", pesan: "Latitude di luar rentang -90 s.d. 90" }] };
@@ -260,14 +260,15 @@ test.describe("Tab Koordinat Toko", () => {
         await page.goto("/form-kontrol?tab=koordinat", NAV);
         const bagian = page.getByRole("region", { name: "Koordinat Toko" }).first();
         await expect(bagian).toContainText("Toko JKS aktif", NAV);
-        await expect(bagian.getByText("Belum berkoordinat", { exact: true }).locator("xpath=following-sibling::*[1]")).toHaveText("3");
+        await expect(bagian.getByText("Toko JKS aktif", { exact: true }).locator("xpath=following-sibling::*[1]")).toHaveText("6.072");
+        await expect(bagian.getByText("Belum punya koordinat", { exact: true }).locator("xpath=following-sibling::*[1]")).toHaveText("3");
         await expect(page.getByRole("navigation", { name: "Modul Form Kontrol" }).getByRole("link", { name: "Koordinat Toko" })).toHaveAttribute("aria-current", "page");
 
         // Templat: sheet pertama = header + toko contoh; nama toko di sheet Petunjuk.
         const unduh = page.waitForEvent("download");
-        await page.getByRole("button", { name: "Unduh templat" }).click();
+        await page.getByRole("button", { name: "Unduh template" }).click();
         const berkasUnduh = await unduh;
-        expect(berkasUnduh.suggestedFilename()).toBe("templat-koordinat-toko.xlsx");
+        expect(berkasUnduh.suggestedFilename()).toBe("template-koordinat-toko.xlsx");
         const path = info.outputPath("templat.xlsx");
         await berkasUnduh.saveAs(path);
         const wb = XLSX.readFile(path);
@@ -277,7 +278,7 @@ test.describe("Tab Koordinat Toko", () => {
         ]);
         expect(JSON.stringify(XLSX.utils.sheet_to_json(wb.Sheets.Petunjuk, { header: 1 }))).toContain("PELANGGAN B");
 
-        // Pratinjau: 3 baris, baris ke-3 lintang di luar rentang -> "tampak tidak sah"; Terapkan terkunci sampai berkas dipilih.
+        // Pratinjau: 3 baris, baris ke-3 lintang di luar rentang -> "sepertinya salah"; Terapkan terkunci sampai berkas dipilih.
         await page.getByRole("button", { name: "Unggah koordinat" }).click();
         const dlg = page.getByRole("dialog");
         await expect(dlg.getByRole("button", { name: "Terapkan" })).toBeDisabled();
@@ -285,7 +286,7 @@ test.describe("Tab Koordinat Toko", () => {
             ["Kode Toko", "Latitude", "Longitude"], ["C-100001", -5.1477, 119.4327], ["C-100002", -5.15, 119.41], ["C-100003", 95, 119.4],
         ]));
         await expect(dlg.getByText("Baris terbaca", { exact: true }).locator("xpath=following-sibling::*[1]")).toHaveText("3", NAV);
-        await expect(dlg.getByText("1 baris tampak tidak sah.")).toBeVisible();
+        await expect(dlg.getByText("1 baris sepertinya salah.")).toBeVisible();
         await page.screenshot({ path: "test-results/sr3/koordinat-pratinjau.png" });
 
         // Terapkan -> POST multipart field `file` berisi berkas yang dipilih; hasil: disimpan + tabel ditolak.

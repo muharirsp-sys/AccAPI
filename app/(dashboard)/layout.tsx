@@ -14,7 +14,6 @@ import SidebarLayout from "@/components/SidebarLayout";
 import ServiceWorkerRegistration from "@/components/ServiceWorkerRegistration";
 import PWAInstallPrompt from "@/components/PWAInstallPrompt";
 import AccessDenied from "@/components/AccessDenied";
-import ChatWidget from "@/components/ChatWidget";
 import { fioriClass } from "@/components/fiori/Scope";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
@@ -34,6 +33,7 @@ const TOAST_TOKEN = {
     "--warning-bg": "var(--warn-bg)", "--warning-text": "var(--warn)", "--warning-border": "var(--warn-bg)",
     // ponytail: nama --info-bg dipakai sonner DAN token Fiori; var(--info-bg) di sini merujuk dirinya sendiri (nilai kosong), jadi diturunkan dari --info.
     "--info-bg": "color-mix(in srgb, var(--info) 10%, var(--surface))", "--info-text": "var(--info)", "--info-border": "color-mix(in srgb, var(--info) 10%, var(--surface))",
+    "--border-radius": "14px",
     fontFamily: "var(--font-sans)", // sonner memasang font sistem sendiri pada toaster
 } as CSSProperties;
 
@@ -81,8 +81,6 @@ export default async function DashboardLayout({
                 di halaman terlarang (tinjauan susulan S7-sesi). */}
             <ServiceWorkerRegistration />
             <PWAInstallPrompt />
-            {/* permKeys hanya menyaring tautan bantuan yang ditampilkan; izin tetap diperiksa server. */}
-            <ChatWidget permKeys={permKeys} />
             {/* display:contents: pembungkus hanya mewariskan token dan font Fiori ke toaster, tanpa kotak sendiri. */}
             <div className={`${fioriClass} contents`}>
                 <Toaster position="top-right" richColors style={TOAST_TOKEN} />

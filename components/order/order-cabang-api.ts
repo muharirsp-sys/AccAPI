@@ -73,10 +73,12 @@ export const BATAS_KODE_RUTE = 200;
  * mencocokkan kode persis ATAU kode + "-" + akhiran, dibatasi cabang Anda, dan hanya menerima tepat satu pelanggan aktif per toko.
  * Lebih dari BATAS_KODE_RUTE kode = beberapa permintaan berurutan; satu gagal = galat untuk semuanya (bukan daftar sebagian).
  */
-export async function cocokkanTokoRute(kode: string[], signal: AbortSignal | undefined, peran: Peran): Promise<Hasil<TokoRuteCocok[]>> {
+export async function cocokkanTokoRute(kode: string[], signal: AbortSignal | undefined, peran: Peran, salesCode?: string): Promise<Hasil<TokoRuteCocok[]>> {
     const data: TokoRuteCocok[] = [];
     for (let i = 0; i < kode.length; i += BATAS_KODE_RUTE) {
-        const r = await minta(`/api/customers/rute?${new URLSearchParams(kode.slice(i, i + BATAS_KODE_RUTE).map((k) => ["kode", k]))}`, signal, peran);
+        const params = new URLSearchParams(kode.slice(i, i + BATAS_KODE_RUTE).map((k) => ["kode", k]));
+        if (salesCode) params.set("salesCode", salesCode);
+        const r = await minta(`/api/customers/rute?${params}`, signal, peran);
         if ("batal" in r) return { ok: false, batal: true };
         if ("galat" in r) return { ok: false, galat: r.galat };
         for (const x of (Array.isArray(r.d.rute) ? r.d.rute : []) as Record<string, unknown>[]) {

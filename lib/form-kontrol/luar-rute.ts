@@ -39,7 +39,7 @@ export function periksaKeputusan(body: Record<string, unknown>): Keputusan | { e
 }
 
 const labelMinggu = (m: string | null | undefined) => (m === "all" ? "setiap minggu" : m === "ganjil" ? "minggu ganjil" : m === "genap" ? "minggu genap"
-    : /^m[1-4]{1,3}$/.test(m ?? "") ? `minggu ke-${m!.slice(1).split("").join(", ")} siklus (${m!.slice(1).split("").map((x) => `M${x}`).join("+")})` : m || "minggu belum diisi");
+    : /^m[1-4]{1,3}$/.test(m ?? "") ? `minggu ke-${m!.slice(1).split("").join(", ")} dari jadwal 4 minggu (${m!.slice(1).split("").map((x) => `M${x}`).join("+")})` : m || "minggu belum diisi");
 const jadwal = (j: { hariKunjungan: string | null; mingguPattern: string | null }) => `${j.hariKunjungan || "hari belum diisi"} · ${labelMinggu(j.mingguPattern)}`;
 const galat = (status: number, kode: string, error: string): { galat: GalatOrder } => ({ galat: { status, kode, error } });
 const kodeBesar = sql`upper(trim(${jksMaster.custCode}))`;
@@ -82,6 +82,8 @@ export async function tambahLuarRute(d: {
     salesCode: string; principle: string; tanggal: string;
     pelanggan: { id: number; customerNo: string; name: string; alamat: string | null };
     aktorId: string; aktorNama: string | null;
+    /** Owner 19 Des 2026: alasan wajib (sudah diperiksa route lewat periksaAlasanLuarRute). */
+    alasan: string; alasanCatatan: string | null;
 }): Promise<{ row: BarisLuarRute; baru: boolean } | { galat: GalatOrder }> {
     const milik = await jksMilik(d.salesCode, d.principle, d.pelanggan.customerNo);
     // Sama dengan saringan SQL rute (db.ts hariIni/polaMinggu): constants.ts terjadwalPada (hari F8 + pola minggu siklus).
@@ -97,12 +99,14 @@ export async function tambahLuarRute(d: {
             id: randomUUID(), salesCode: d.salesCode, principle: d.principle, tanggal: d.tanggal, custCode: customerNo,
             custName: d.pelanggan.name || customerNo, alamat: d.pelanggan.alamat, customerId: d.pelanggan.id,
             dibuatOleh: d.aktorId, dibuatOlehNama: d.aktorNama, konfirmasi: milik.length ? "sudah_jks" : "menunggu",
+            alasan: d.alasan, alasanCatatan: d.alasanCatatan,
         }).onConflictDoNothing().returning({ id: kunjunganLuarRute.id });
         const [row] = await tx.select().from(kunjunganLuarRute).where(kunci).limit(1);
         if (masuk.length) {
             await tx.insert(kontrolAuditLog).values({ id: randomUUID(), entity: "luar_rute", entityId: row.id, action: "tambah",
                 actorId: d.aktorId, actorName: d.aktorNama, createdAt: new Date(),
-                payload: { salesCode: d.salesCode, principle: d.principle, tanggal: d.tanggal, custCode: customerNo, customerId: d.pelanggan.id } });
+                payload: { salesCode: d.salesCode, principle: d.principle, tanggal: d.tanggal, custCode: customerNo, customerId: d.pelanggan.id,
+                    alasan: d.alasan, alasanCatatan: d.alasanCatatan } });
         }
         return { row, baru: masuk.length > 0 };
     });

@@ -22,7 +22,7 @@ test("Return KINO: koreksi tampil di hasil dan ekspor tanpa menjadi masalah", as
   await expect(main.getByRole("group", { name: "Saring hasil" })).toContainText("Masalah saja 0");
   await main.getByRole("button", { name: "Masalah saja 0" }).click();
   await expect(main.getByText("Tidak ada masalah rekonsiliasi", { exact: true })).toBeVisible();
-  await main.getByLabel("Saring status").selectOption("KOREKSI");
+  await main.getByLabel("Filter status").selectOption("KOREKSI");
   await expect(main.locator("#hasil")).toContainText(correction.warnings[0]);
   const history = main.getByRole("region", { name: "Riwayat rekonsiliasi" });
   await expect(history).toContainText("Total 1");

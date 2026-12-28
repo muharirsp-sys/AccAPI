@@ -13,12 +13,13 @@
 
 import { useCallback, useState } from "react";
 import { Copy, UserPlus } from "lucide-react";
-import { Button, ListItem, MessageStrip, ResponsiveTable, Section, StatusBadge, type Column } from "@/components/fiori/core";
+import { Button, ListItem, MessageStrip, ResponsiveTable, Section, StatusBadge, type Column, Nama } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, type Load } from "@/components/fiori/interactive";
 import { ambil, tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { rupiah } from "@/lib/promo-ui";
 import { formatQty, readApi } from "@/lib/insentif-ui";
 import { KOSONG } from "@/lib/tampil";
+import { namaSaja } from "@/lib/nama";
 
 // Konfirmasi penggabungan kode sales (pergantian orang di tengah bulan). Prefiks rute sama + kode beda. TIDAK otomatis:
 // FS1_GITO (GT) vs FS1_MT_SYAHRUL (MT) prefiksnya sama tapi orang & channel beda — user yang memutuskan.
@@ -68,7 +69,7 @@ export function KualitasData({ month, year, label, bolehHierarki, onBerubah }: P
     const [pesan, setPesan] = useState<{ tone: "pos" | "info" | "neg"; teks: string } | null>(null);
 
     const spvMandiri = saya.data && !saya.data.isAdmin && saya.data.identity?.role === "spv" ? saya.data.identity.name : null;
-    const tanpaIzin = bolehHierarki ? undefined : "Butuh izin kelola hierarki";
+    const tanpaIzin = bolehHierarki ? undefined : "Butuh izin kelola struktur tim";
 
     async function putuskan(g: MergeGroup, payload: Array<{ fromSalesCode: string; toSalesCode?: string; decision: "merge" | "separate" }>) {
         const { data } = await kirim("/api/insentif-sales/code-merge", payload.map((x) => ({ ...x, prefix: g.prefix, periodMonth: month, periodYear: year })));
@@ -88,7 +89,7 @@ export function KualitasData({ month, year, label, bolehHierarki, onBerubah }: P
         const kode = kodeBaru.trim();
         const { status } = await kirim("/api/insentif-sales/hierarchy/spv-sales", { salesCode: kode, spvName: "" });
         setPesan(status === 202
-            ? { tone: "info", teks: `Salesman ${kode} sudah ditangani SPV lain. Permintaan klaim dikirim untuk persetujuan admin.` }
+            ? { tone: "info", teks: `Salesman ${kode} sudah ditangani SPV lain. Permintaan pindah dikirim ke admin untuk disetujui.` }
             : { tone: "pos", teks: `Salesman ${kode} ditambahkan ke tim Anda.` });
         setKodeBaru(""); setDialog(null);
         onBerubah();
@@ -102,7 +103,7 @@ export function KualitasData({ month, year, label, bolehHierarki, onBerubah }: P
             .join("\n");
         navigator.clipboard.writeText(teks)
             .then(() => setPesan({ tone: "pos", teks: `${rows.length} baris disalin, siap ditempel ke Excel.` }))
-            .catch(() => setPesan({ tone: "neg", teks: "Gagal menyalin ke clipboard." }));
+            .catch(() => setPesan({ tone: "neg", teks: "Gagal menyalin." }));
     }
 
     const kolomMerge: Column<MergeGroup>[] = [
@@ -139,7 +140,7 @@ export function KualitasData({ month, year, label, bolehHierarki, onBerubah }: P
         </div>
     );
     const kolomSpv: Column<SpvMismatchRow>[] = [
-        { key: "sales", header: "Salesman", cell: (r) => <><span className="fi-mono">{r.salesCode}</span> · {r.salesName}</> },
+        { key: "sales", header: "Salesman", cell: (r) => <><span className="fi-mono">{r.salesCode}</span> · <Nama tanpaKode>{r.salesName}</Nama></> },
         { key: "principle", header: "Principal", cell: (r) => r.principle },
         { key: "target", header: "Di target", cell: (r) => r.spvTarget ?? <span className="fi-why">kosong</span> },
         { key: "laporan", header: "Di laporan penjualan", cell: (r) => r.spvClosing.join(", ") },
@@ -161,24 +162,23 @@ export function KualitasData({ month, year, label, bolehHierarki, onBerubah }: P
         <>
             {pesan && <MessageStrip tone={pesan.tone} title={pesan.teks} onClose={() => setPesan(null)} />}
             {saya.status === "galat" && !saya.data && (
-                <MessageStrip tone="neg" title="Identitas hierarki akun Anda gagal dimuat.">
+                <MessageStrip tone="neg" title="Data akun Anda di struktur tim gagal dimuat.">
                     Bagian Tambah salesman ke tim saya (khusus SPV) belum bisa ditampilkan. {saya.error} <Button variant="tertiary" onClick={muatSaya}>Coba lagi</Button>
                 </MessageStrip>
             )}
 
-            <Section id="kode-mirip" title="Kode sales mirip" subtitle={`rute sama atau nama sama dengan kode berbeda · keputusan berlaku untuk ${label}`}>
+            <Section id="kode-mirip" title="Kode sales mirip" subtitle={`rute atau nama sama, tetapi kodenya berbeda · keputusan berlaku untuk ${label}`}>
                 <div className="fi-sect-in">
                     <p className="fi-small fi-subtle">
-                        Pilih kode tujuan bila pencapaiannya harus digabung (pergantian orang di tengah bulan, atau satu orang dua kode),
-                        atau tandai Orang berbeda. Tidak ada yang digabung otomatis.
+                        Pilih kode tujuan bila pencapaiannya harus digabung, misalnya ganti orang di tengah bulan. Selain itu tandai Orang berbeda. Tidak ada yang digabung otomatis.
                     </p>
                     {/* No 50: alasan pilihan nonaktif terlihat, bukan hanya di title tombol. */}
                     {tanpaIzin && <p className="fi-small fi-why">Gabung dan pisah kode: {tanpaIzin.toLowerCase()}.</p>}
                 </div>
                 <ResponsiveTable<MergeGroup> title="Kode sales mirip" count={merge.data?.length} columns={kolomMerge} rows={merge.data ?? []} rowKey={(g) => g.prefix}
-                    status={merge.status} error={merge.error ? `Kandidat gabung belum berhasil dimuat (${merge.error}).` : undefined} onRetry={muatMerge}
-                    empty={{ title: "Tidak ada kode sales mirip", message: `Semua kode sales ${label} sudah diputuskan atau tidak punya kembaran.` }}
-                    mobileItem={(g) => <ListItem doc={g.prefix} title={g.members.map((m) => `${m.salesCode} · ${m.salesName}`).join(" / ")} meta={keputusan(g)} />} />
+                    status={merge.status} error={merge.error ? `Daftar kode mirip belum berhasil dimuat (${merge.error}).` : undefined} onRetry={muatMerge}
+                    empty={{ title: "Tidak ada kode sales mirip", message: `Semua kode sales ${label} sudah diputuskan atau tidak ada yang mirip.` }}
+                    mobileItem={(g) => <ListItem doc={g.prefix} title={g.members.map((m) => `${m.salesCode} · ${namaSaja(m.salesName)}`).join(" / ")} meta={keputusan(g)} />} />
             </Section>
 
             <Section id="spv-sinkron" title="SPV tidak sinkron" subtitle="SPV di target berbeda dengan kolom GOLONGAN di laporan penjualan">
@@ -186,10 +186,10 @@ export function KualitasData({ month, year, label, bolehHierarki, onBerubah }: P
                 <ResponsiveTable<SpvMismatchRow> title="SPV tidak sinkron" count={mismatch.data?.length} columns={kolomSpv} rows={mismatch.data ?? []} rowKey={(r) => `${r.salesCode}|${r.principle}`}
                     status={mismatch.status} error={mismatch.error ? `Data SPV belum berhasil dimuat (${mismatch.error}).` : undefined} onRetry={muatMismatch}
                     empty={{ title: "SPV target dan laporan sudah sinkron", message: `Tidak ada perbedaan SPV di ${label}.` }}
-                    mobileItem={(r) => <ListItem doc={r.salesCode} title={`${r.salesName} · ${r.principle}`} meta={<>Target: {r.spvTarget ?? "kosong"} · Laporan: {r.spvClosing.join(", ")}{tombolSpv(r)}</>} />} />
+                    mobileItem={(r) => <ListItem nama={r.salesName} title={`${r.salesCode} · ${r.principle}`} meta={<>Target: {r.spvTarget ?? "kosong"} · Laporan: {r.spvClosing.join(", ")}{tombolSpv(r)}</>} />} />
             </Section>
 
-            <Section id="tanpa-target" title="Penjualan tanpa target" subtitle="kombinasi salesman × principal yang punya penjualan tetapi target tidak ada atau Rp 0"
+            <Section id="tanpa-target" title="Penjualan tanpa target" subtitle="ada penjualan, tetapi targetnya tidak ada atau Rp 0"
                 actions={buka && (tanpa.data?.length ?? 0) > 0 ? <Button variant="tertiary" icon={<Copy className="fi-icon" aria-hidden />} onClick={salin}>Salin</Button> : undefined}>
                 {!buka ? (
                     <div className="fi-sect-in">
@@ -199,7 +199,7 @@ export function KualitasData({ month, year, label, bolehHierarki, onBerubah }: P
                 ) : (
                     <ResponsiveTable<UnmatchedRow> title="Penjualan tanpa target" count={tanpa.data?.length} columns={kolomTanpa} rows={tanpa.data ?? []} rowKey={(r) => `${r.salesCode}|${r.principle}`}
                         status={tanpa.status} error={tanpa.error ? `Daftar belum berhasil dimuat (${tanpa.error}).` : undefined} onRetry={muatTanpa}
-                        empty={{ title: "Semua kombinasi sudah punya target", message: `Setiap penjualan ${label} cocok dengan baris target bernilai.` }}
+                        empty={{ title: "Semua penjualan sudah punya target", message: `Setiap penjualan ${label} cocok dengan baris target yang nilainya sudah diisi.` }}
                         mobileItem={(r) => <ListItem doc={r.salesCode} amount={rupiah(Math.round(r.dpp))} title={`${r.principle} · ${r.branch}`} meta={r.contohNota.join(", ") || undefined}
                             badge={<StatusBadge tone={r.sebab === "target 0" ? "warn" : "neu"}>{r.sebab}</StatusBadge>} />} />
                 )}
@@ -208,7 +208,7 @@ export function KualitasData({ month, year, label, bolehHierarki, onBerubah }: P
             {spvMandiri && (
                 <Section id="tim-saya" title="Tambah salesman ke tim saya" subtitle={`sebagai SPV ${spvMandiri}`}
                     actions={<Button icon={<UserPlus className="fi-icon" aria-hidden />} onClick={() => setDialog({ kind: "tim" })}>Tambah salesman…</Button>}>
-                    <div className="fi-sect-in"><p className="fi-small fi-subtle">Salesman baru langsung masuk tim Anda. Bila sudah ditangani SPV lain, permintaan klaim dikirim ke admin.</p></div>
+                    <div className="fi-sect-in"><p className="fi-small fi-subtle">Salesman baru langsung masuk tim Anda. Bila sudah ditangani SPV lain, permintaan pindah dikirim ke admin.</p></div>
                 </Section>
             )}
 
@@ -216,7 +216,7 @@ export function KualitasData({ month, year, label, bolehHierarki, onBerubah }: P
                 title={d?.kind === "gabung" ? `Gabungkan kelompok ${d.g.prefix} ke ${d.to}?` : ""}
                 onConfirm={() => (d?.kind === "gabung" ? putuskan(d.g, d.g.members.filter((m) => m.salesCode !== d.to).map((m) => ({ fromSalesCode: m.salesCode, toSalesCode: d.to, decision: "merge" as const }))) : undefined)}
                 facts={d?.kind === "gabung" ? [
-                    ["Digabung", d.g.members.filter((m) => m.salesCode !== d.to).map((m) => `${m.salesCode} · ${m.salesName}`).join("; ")],
+                    ["Digabung", d.g.members.filter((m) => m.salesCode !== d.to).map((m) => `${m.salesCode} · ${namaSaja(m.salesName)}`).join("; ")],
                     ["Ke", `${d.to} · ${d.g.members.find((m) => m.salesCode === d.to)?.salesName ?? ""}`],
                     ["Berlaku", label],
                     ["Akibat", "Realisasi kode yang digabung dijumlahkan ke kode tujuan pada hitungan berikutnya"],
@@ -225,22 +225,22 @@ export function KualitasData({ month, year, label, bolehHierarki, onBerubah }: P
                 title={d?.kind === "pisah" ? `Tandai ${d.g.members.length} kode ${d.g.prefix} sebagai orang berbeda?` : ""}
                 onConfirm={() => (d?.kind === "pisah" ? putuskan(d.g, d.g.members.map((m) => ({ fromSalesCode: m.salesCode, decision: "separate" as const }))) : undefined)}
                 facts={d?.kind === "pisah" ? [
-                    ["Kode", d.g.members.map((m) => `${m.salesCode} · ${m.salesName}`).join("; ")],
+                    ["Kode", d.g.members.map((m) => `${m.salesCode} · ${namaSaja(m.salesName)}`).join("; ")],
                     ["Berlaku", label],
-                    ["Akibat", "Kelompok ini tidak ditanyakan lagi untuk periode ini; realisasi tetap per kode"],
+                    ["Akibat", "Kelompok ini tidak ditanyakan lagi untuk periode ini. Realisasi tetap per kode"],
                 ] : []} />
             <ConfirmDialog open={d?.kind === "spv"} onClose={() => setDialog(null)} tag="SPV" confirmLabel={d?.kind === "spv" ? `Pakai ${d.spv}` : "Pakai"}
-                title={d?.kind === "spv" ? `Pakai SPV ${d.spv} untuk ${d.r.salesName} · ${d.r.principle}?` : ""}
+                title={d?.kind === "spv" ? `Pakai SPV ${d.spv} untuk ${namaSaja(d.r.salesName)} · ${d.r.principle}?` : ""}
                 onConfirm={() => (d?.kind === "spv" ? sinkronSpv(d.r, d.spv) : undefined)}
                 facts={d?.kind === "spv" ? [
-                    ["Salesman", `${d.r.salesCode} · ${d.r.salesName}`],
+                    ["Salesman", `${d.r.salesCode} · ${namaSaja(d.r.salesName)}`],
                     ["SPV di target", d.r.spvTarget ?? "kosong"],
                     ["SPV di laporan", d.r.spvClosing.join(", ")],
-                    ["Diubah", `Baris target ${label} dan mapping hierarki Sales → SPV`],
+                    ["Diubah", `Baris target ${label} dan SPV salesman ini di struktur tim`],
                 ] : []} />
-            <ConfirmDialog open={d?.kind === "tim"} onClose={() => setDialog(null)} tag="Hierarki" confirmLabel="Tambahkan"
+            <ConfirmDialog open={d?.kind === "tim"} onClose={() => setDialog(null)} tag="Struktur tim" confirmLabel="Tambahkan"
                 title="Tambah salesman ke tim Anda?" confirmDisabled={kodeBaru.trim() ? undefined : "Isi kode sales dulu"} onConfirm={tambahTim}
-                facts={[["SPV", spvMandiri ?? ""], ["Bila sudah milik SPV lain", "Permintaan klaim dikirim ke admin, bukan langsung dipindah"]]}>
+                facts={[["SPV", spvMandiri ?? ""], ["Bila sudah milik SPV lain", "Permintaan pindah dikirim ke admin, tidak langsung dipindah"]]}>
                 <FormField label="Kode sales" required>{(a) => <input {...a} className="fi-input" value={kodeBaru} onChange={(e) => setKodeBaru(e.target.value)} />}</FormField>
             </ConfirmDialog>
         </>

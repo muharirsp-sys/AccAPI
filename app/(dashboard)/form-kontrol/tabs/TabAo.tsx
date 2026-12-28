@@ -3,7 +3,7 @@
  *   progres kunjungan, tanda prioritas, dan "Kirim status rute hari ini" lewat dialog (pengganti tombol Submit AO).
  * Caller: form-kontrol/FormKontrol.tsx (shell tab, default export `({ scope })`).
  * Dependensi: GET/POST /api/form-kontrol/ao-control, ../shared (Scope, AoRow, principalAwal, penjelasanTanpaJks, compareRoute, hariIniWita,
- *   rentangWita, useIzinFk), lib/tampil (waktuWita),
+ *   rentangWita, useIzinFk, dariSalinan), lib/tampil (waktuWita),
  *   ../lapangan (bacaFk, kirimFk, keBarisRute, simpanRute, useHariBeku), components/fiori/*, lib/rekapan-nota/ui (tanggalPanjang).
  * Main Functions: TabAo, badgeToko, badgeNoo, susunKiriman.
  * Side Effects: HTTP GET rute; GET ulang + POST ao-control per toko saat Kirim status; sessionStorage daftar toko rute (Order Sales).
@@ -36,19 +36,22 @@ import Link from "next/link";
 import { isKodeNoo, LABEL_STATUS_NOO, type StatusNoo } from "@/lib/form-kontrol/noo-aturan";
 import { TambahNoo } from "./NooFormulir";
 import { CalendarDays, FileText, MapPin, Printer, RefreshCw, Send, Share2, Star } from "lucide-react";
+import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { Button, EmptyState, ErrorState, ListItem, MessageStrip, Section, Skeleton, StatusBadge, VariantNote, type Tone } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { KOSONG, waktuWita } from "@/lib/tampil";
-import { type Scope, type AoRow, LencanaJks, compareRoute, hariIniWita, rentangWita, penjelasanTanpaJks, principalAwal, useIzinFk, visitDurationMin } from "../shared";
-import { adaHasilKunjungan, mingguSiklus, statusBintang } from "@/lib/form-kontrol/constants";
+import { type Scope, type AoRow, LencanaJks, compareRoute, dariSalinan, hariIniWita, rentangWita, penjelasanTanpaJks, principalAwal, useIzinFk, visitDurationMin } from "../shared";
+import { KALIMAT_KARYAWAN, adaHasilKunjungan, keteranganPelanggan, mingguSiklus, statusBintang, type StatusKaryawan } from "@/lib/form-kontrol/constants";
 import { sisaLimit } from "@/lib/form-kontrol/order-kunjungan";
 import { alamatRingkas, htmlRute, punyaTitik, teksRute, urlPeta } from "@/lib/form-kontrol/peta";
 import { bacaFk, ditolakBukanRute, keBarisRute, kirimFk, simpanRute, useHariBeku } from "../lapangan";
 import { BatalkanLuarRute, TambahLuarRute } from "./LuarRute";
-import { kunciKunjungan } from "@/lib/form-kontrol/luring";
+import { kunciKunjungan, perluTindakan } from "@/lib/form-kontrol/luring";
 import { siapkanLuring, useAntreanLuring } from "../luring";
+import { KunjunganTertahan, SusulanSales } from "../Susulan";
 import { urlKunjungan } from "../visit/[custCode]/langkah";
+import { namaSaja } from "@/lib/nama";
 
 type Saring = "semua" | "belum" | "tidak" | "perhatian";
 /**
@@ -67,6 +70,7 @@ const sedang = (r: AoRow) => Boolean(r.checkinAt && !r.checkoutAt);
 /** Satu badge dominan per toko: ikon + label + warna, tidak pernah warna saja. */
 function badgeToko(r: AoRow): { tone: Tone; label: string } {
     if (sedang(r)) return { tone: "info", label: "Lanjutkan" };
+    if (r.tujuan === "cek_outlet") return { tone: "pos", label: "Cek outlet" };
     if (r.status === "not_order") return { tone: "neg", label: "Tidak order" };
     if (r.status === "ordered" || r.status === "active") return { tone: "pos", label: "Order" };
     if (r.checkoutAt) return { tone: "pos", label: "Selesai" };
@@ -84,11 +88,21 @@ function badgeNoo(r: AoRow): ReactNode {
     return r.nooStatus ? <StatusBadge tone={TONE_NOO[r.nooStatus]}><span className="sr-only">Status pengajuan: </span>{LABEL_STATUS_NOO[r.nooStatus]}</StatusBadge> : null;
 }
 
+/** P0.2 (owner 21 Des 2026): toko di JKS yang belum cocok dengan pelanggan Accurate divisi ini; kalimatnya di baris keterangan kartu. */
+const ketPelanggan = (r: AoRow) => r.statusPelanggan ? keteranganPelanggan(r.statusPelanggan, r.principle) : null;
+function badgePelanggan(r: AoRow): ReactNode {
+    const k = ketPelanggan(r);
+    return k ? <StatusBadge tone="warn"><span className="sr-only">Identitas toko: </span>{k.label}</StatusBadge> : null;
+}
+const bacaKaryawan = (x: unknown): StatusKaryawan | null => x === "aktif" || (typeof x === "string" && x in KALIMAT_KARYAWAN) ? x as StatusKaryawan : null;
+
 /** Nama bulan tanggal rute ("November"); tanggal tak sah = "bulan ini". */
 const namaBulan = (ymd: string) => { const t = new Date(`${ymd}T00:00:00`); return Number.isNaN(t.getTime()) ? "bulan ini" : new Intl.DateTimeFormat("id-ID", { month: "long" }).format(t); };
 
 /** Ringkasan Form Tagihan dari GET ao-control (lib/form-kontrol/nota-db tagihanHariIni). */
-type TagihanHariIni = { nota: number; toko: number; sisa: number; lewatTempo: number; notaTertagih: number; tertagih: number };
+type TagihanHariIni = { dekat?: { kode:string; nama:string|null; nomor:string; sisa:number }[]; nota: number; toko: number; sisa: number; lewatTempo: number; notaTertagih: number; tertagih: number };
+/** Satu jawaban GET ao-control: `tagihan` null = belum ada form / server lama; `karyawan` (P0.2, status karyawan Accurate) null = tidak diketahui. */
+type Rute = { rows: AoRow[]; tagihan: TagihanHariIni | null; karyawan: StatusKaryawan | null };
 const ringkas = (n: number) => new Intl.NumberFormat("id-ID", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 
 /**
@@ -181,10 +195,12 @@ export default function TabAo({ scope }: { scope: Scope }) {
     // Principal = JKS aktif cakupan (my-scope, FK-MSM butir 1): satu = langsung terpilih tanpa pilihan; lebih dari satu = dipilih.
     // FK-MSM2: salesman TANPA JKS = principal cabang Accurate-nya (hanya untuk kunjungan luar rute).
     const principalCabang = salesman && !scope.principles?.length ? scope.principalCabang ?? null : null;
-    const daftarPrincipal = scope.principles?.length ? scope.principles : principalCabang ? [principalCabang] : [];
-    const tanpaJks = penjelasanTanpaJks(scope);
-    const [principle, setPrinciple] = useState(() => principalAwal(scope) || principalCabang || "");
     const [salesCode, setSalesCode] = useState(scope.salesCode ?? "");
+    // Pengganti sementara (22 Des 2026): Sales memilih rute sendiri atau rute yang sedang digantikan; pemilik toko dan nota tetap Sales asal.
+    const gantikan = salesman ? scope.menggantikan?.find((g) => g.salesCode === salesCode) : undefined;
+    const daftarPrincipal = gantikan ? gantikan.principles : scope.principles?.length ? scope.principles : principalCabang ? [principalCabang] : [];
+    const tanpaJks = gantikan ? null : penjelasanTanpaJks(scope);
+    const [principle, setPrinciple] = useState(() => principalAwal(scope) || principalCabang || "");
     const [saring, setSaring] = useState<Saring>("semua");
     const [dialog, setDialog] = useState(false);
     const [sukses, setSukses] = useState("");
@@ -193,27 +209,26 @@ export default function TabAo({ scope }: { scope: Scope }) {
     const [batalTakPasti, setBatalTakPasti] = useState(false);
     const tanpaIzin = useIzinFk("submit");
     // Hanya salesman pemilik rute yang mengirim status (perilaku lama untuk peran salesman); SPV/SM/admin baca-saja.
-    const bukanPemilik = salesman && salesCode === scope.salesCode ? undefined
-        : "Hanya salesman pemilik rute yang mengirim status rute; tampilan ini baca-saja.";
+    const bukanPemilik = salesman && (salesCode === scope.salesCode || gantikan) ? undefined
+        : "Status rute hanya bisa dikirim salesman pemilik rute. Anda hanya bisa melihat.";
 
     const [draf, setDraf] = useState<DrafBintang>(bacaDrafBintang);
-    // Form Tagihan hari ini (owner 11 Des 2026): ringkasan dari jawaban rute yang sama; null = belum ada form / server lama.
-    const [tagihan, setTagihan] = useState<TagihanHariIni | null>(null);
-    const loader = useCallback(async (): Promise<Load<AoRow[]>> => {
+    const loader = useCallback(async (): Promise<Load<Rute>> => {
         // Tanpa salesman/principal terpilih tidak ada permintaan: server menjawab baris AO lintas salesman (admin) atau kosong — bukan rute.
-        if (!salesCode || !principle) return { status: "siap", data: [] };
+        if (!salesCode || !principle) return { status: "siap", data: { rows: [], tagihan: null, karyawan: null } };
         const p = new URLSearchParams({ date: tanggal, principle });
         p.set("salesCode", salesCode);
-        const hasil = await bacaFk(`/api/form-kontrol/ao-control?${p}`, (d) => {
-            setTagihan(d.tagihan && typeof d.tagihan === "object" ? d.tagihan as TagihanHariIni : null);
-            return keBarisRute(d.rows, principle);
-        });
+        const hasil = await bacaFk(`/api/form-kontrol/ao-control?${p}`, (d): Rute => ({
+            rows: keBarisRute(d.rows, principle),
+            tagihan: d.tagihan && typeof d.tagihan === "object" ? d.tagihan as TagihanHariIni : null,
+            karyawan: bacaKaryawan(d.karyawan),
+        }));
         if (hasil.status === "siap" && tanggal === hariIniWita()) {
-            simpanRute(tanggal, salesCode, hasil.data!.filter((r) => !isKodeNoo(r.custCode)).map((r) => ({ kode: r.custCode, nama: r.custName })));
+            simpanRute(tanggal, salesCode, hasil.data!.rows.filter((r) => !isKodeNoo(r.custCode)).map((r) => ({ kode: r.custCode, nama: r.custName })));
         }
         if (hasil.status === "siap") {
             // Tanda untuk toko yang hilang dari rute / sudah punya hasil kunjungan gugur SEKARANG (bukan saat strip ditutup).
-            const kini = new Map(hasil.data!.map((r) => [r.custCode, r]));
+            const kini = new Map(hasil.data!.rows.map((r) => [r.custCode, r]));
             const k = `${salesCode}|${principle}|${tanggal}`;
             setDraf((prev) => {
                 const gugur = (c: string, m: TandaDraf) => m.gugur ?? (!kini.has(c) ? "hilang" : adaHasilKunjungan(kini.get(c)!.status) ? "hasil" : undefined);
@@ -228,17 +243,18 @@ export default function TabAo({ scope }: { scope: Scope }) {
     // Mode luring (owner 12 Des 2026): antrean kunjungan di ponsel + rute hari ini disiapkan untuk dibuka tanpa sinyal (hanya salesman pemilik).
     const antreanLuring = useAntreanLuring();
     const kunciToko = (custCode: string) => kunciKunjungan({ salesCode, custCode, principle, date: tanggal });
-    const siapRute = salesman && salesCode === scope.salesCode && tanggal === hariIniWita() && load.status === "siap" ? load.data : undefined;
+    const siapRute = salesman && (salesCode === scope.salesCode || gantikan) && tanggal === hariIniWita() && load.status === "siap" ? load.data?.rows : undefined;
     useEffect(() => {
         if (!siapRute?.length) return;
-        siapkanLuring(["/api/form-kontrol/reasons", ...siapRute.flatMap((r) => {
+        // Halaman rute ikut disiapkan: jalan pulang dari kunjungan yang dibuka dari salinan.
+        siapkanLuring(["/api/form-kontrol/reasons", "/form-kontrol", "/form-kontrol?tab=ao", `/api/form-kontrol/keberatan?${new URLSearchParams({ salesCode, principle, date: tanggal })}`, ...siapRute.flatMap((r) => {
             const p = new URLSearchParams({ salesCode, custCode: r.custCode, principle, date: tanggal });
-            return [urlKunjungan({ salesCode, custCode: r.custCode, principle, date: tanggal }), `/api/form-kontrol/visit?${p}`,
+            return [urlKunjungan({ salesCode, custCode: r.custCode, principle, date: tanggal }), `/api/form-kontrol/visit?${p}`, `/api/form-kontrol/stok?${p}`,
                 `/api/form-kontrol/item-super/saran?${p}`, `/api/form-kontrol/nota?${new URLSearchParams({ salesCode, custCode: r.custCode, principle })}&sumber=sinkron`];
         })]);
     }, [siapRute, salesCode, principle, tanggal]);
 
-    const asal = load.data;
+    const asal = load.data?.rows, tagihan = load.data?.tagihan, karyawan = load.data?.karyawan;
     // Tanda prioritas yang belum dikirim = keinginan per toko (prioritas ya/tidak) untuk rute salesman|principal|tanggal ini.
     // bertahan melewati muat ulang rute (Tambah luar rute, Batalkan, Muat ulang) dan diterapkan ke baris TERBARU; tidak berlaku untuk toko
     // yang sudah punya hasil kunjungan atau sudah berstatus itu. Toko yang hilang dari rute: tanda dibuang dan disebut (strip), tidak diam.
@@ -279,7 +295,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
     const n = {
         order: rows.filter((r) => r.status === "ordered").length,
         aktif: rows.filter((r) => r.status === "active").length,
-        tidak: rows.filter((r) => r.status === "not_order").length,
+        tidak: rows.filter((r) => r.status === "not_order" && !r.tujuan).length,
         prioritas: rows.filter((r) => r.status === "priority").length,
         belum: rows.filter((r) => r.status === "not_visited").length,
         dikunjungi: rows.filter((r) => r.checkinAt).length,
@@ -287,19 +303,21 @@ export default function TabAo({ scope }: { scope: Scope }) {
         perhatian: rows.filter((r) => r.isPriority || r.needsAttention).length,
     };
     const shown = rows
-        .filter((r) => saring === "semua" ? true : saring === "belum" ? !r.checkoutAt : saring === "tidak" ? r.status === "not_order" : (r.isPriority || r.needsAttention))
+        .filter((r) => saring === "semua" ? true : saring === "belum" ? !r.checkoutAt : saring === "tidak" ? r.status === "not_order" && !r.tujuan : (r.isPriority || r.needsAttention))
         .slice()
         // Kunjungan yang sedang berjalan selalu paling atas; sisanya urutan rute lama (tidak order → perhatian → order → belum → selesai).
         .sort((a, b) => Number(sedang(b)) - Number(sedang(a)) || compareRoute(a, b));
 
     const kirimTerkunci = bukanPemilik ?? tanpaIzin ?? (rows.length === 0 ? "Tidak ada toko di rute ini"
         : load.status === "memuat" ? "Menunggu rute selesai dimuat"
-            : load.status === "galat" ? "Rute gagal dimuat ulang; muat ulang dulu supaya status yang dikirim tidak usang" : undefined);
+            : load.status === "galat" ? "Rute gagal dimuat ulang; muat ulang dulu supaya status yang dikirim yang terbaru" : undefined);
 
     async function kirimStatus() {
         const p = new URLSearchParams({ date: tanggal, principle });
         p.set("salesCode", salesCode);
-        const segar = await bacaFk(`/api/form-kontrol/ao-control?${p}`, (d) => keBarisRute(d.rows, principle));
+        const url = `/api/form-kontrol/ao-control?${p}`;
+        const segar = await bacaFk(url, (d) => keBarisRute(d.rows, principle));
+        if (dariSalinan(url)) throw new Error("Server belum menjawab, jadi belum ada yang terkirim. Coba lagi saat sinyal membaik.");
         if (segar.status !== "siap") throw new Error(`Rute tidak bisa dibaca ulang sebelum dikirim, jadi tidak ada yang dikirim. ${segar.error ?? ""}`.trim());
         const { rows: kiriman, dilewati } = susunKiriman(segar.data!, asal ?? [], ubahan);
         let terkirim = 0;
@@ -319,14 +337,14 @@ export default function TabAo({ scope }: { scope: Scope }) {
                 // FK-MSM3: toko tidak lagi di rute (mis. kunjungan luar rute dibatalkan di layar lain) → rute dimuat ulang; kirim ulang memakai rute baru.
                 if (ditolakBukanRute(e)) muatUlang();
                 const belum = kiriman.slice(terkirim + 1).map((r) => r.custName);
-                throw new Error(`${sebab} Berhenti di ${row.custName}: ${terkirim} dari ${kiriman.length} toko sudah terkirim.${belum.length
-                    ? ` Belum dikirim: ${belum.join(", ")}.` : ""} Tekan Kirim status lagi untuk melanjutkan dari rute terbaru di server.`);
+                throw new Error(`${sebab} Berhenti di ${namaSaja(row.custName)}: ${terkirim} dari ${kiriman.length} toko sudah terkirim.${belum.length
+                    ? ` Belum dikirim: ${belum.join(", ")}.` : ""} Tekan Kirim status lagi untuk melanjutkan.`);
             }
             terkirim++;
         }
         setDialog(false);
         setDraf((prev) => { const sisa = { ...prev }; delete sisa[kunciRute]; return sisa; });
-        setSukses(`Status ${terkirim} toko terkirim untuk ${tanggalPanjang(tanggal)} dari rute terbaru di server.${dilewati
+        setSukses(`Status ${terkirim} toko terkirim untuk ${tanggalPanjang(tanggal)}.${dilewati
             ? ` ${dilewati} tanda prioritas tidak dikirim karena status tokonya berubah sejak layar dimuat.` : ""}`);
         muatUlang();
     }
@@ -334,7 +352,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
     const hariLabel = tanggalPanjang(tanggal);
     const judulHari = tanggal === hariIniWita() ? "hari ini" : hariLabel;
     const minggu = mingguSiklus(tanggal).toUpperCase();
-    const judulRute = `Rute ${salesman && scope.salesName ? scope.salesName : salesCode} · ${principle} · ${hariLabel} (minggu ${minggu})`;
+    const judulRute = `Rute ${gantikan?.salesName ?? (salesman && scope.salesName ? scope.salesName : salesCode)} · ${principle} · ${hariLabel} (minggu ${minggu})`;
     async function bagikan() {
         const teks = teksRute(judulRute, rows.slice().sort(urutJks), namaBulan(tanggal));
         setInfoBagi("");
@@ -343,12 +361,12 @@ export default function TabAo({ scope }: { scope: Scope }) {
         } catch (e) { if (e instanceof DOMException && e.name === "AbortError") return; }
         // Tanpa Web Share (desktop) / gagal: WhatsApp, penerima dipilih sendiri. Jendela diblokir = kalimat, bukan diam.
         const w = window.open(`https://wa.me/?text=${encodeURIComponent(teks)}`, "_blank");
-        if (!w) { setInfoBagi("Jendela WhatsApp diblokir peramban. Izinkan pop-up untuk situs ini, lalu tekan Bagikan rute lagi."); return; }
+        if (!w) { setInfoBagi("Jendela WhatsApp diblokir browser. Izinkan pop-up untuk situs ini, lalu tekan Bagikan rute lagi."); return; }
         w.opener = null;
     }
     function cetak() {
         const w = window.open("", "_blank");
-        if (!w) { setInfoBagi("Jendela cetak diblokir peramban. Izinkan pop-up untuk situs ini, lalu tekan Cetak rute lagi."); return; }
+        if (!w) { setInfoBagi("Jendela cetak diblokir browser. Izinkan pop-up untuk situs ini, lalu tekan Cetak rute lagi."); return; }
         w.document.write(htmlRute(judulRute, rows.slice().sort(urutJks), namaBulan(tanggal)));
         w.document.close();
         w.focus();
@@ -356,7 +374,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
     }
     let isi: ReactNode;
     if (!salesCode && tim !== null && tim.length === 0) {
-        isi = <EmptyState title="Belum ada salesman di tim Anda" message="Salesman muncul setelah Admin Sales mengisi SPV/SM mereka di Hierarki Sales." />;
+        isi = <EmptyState title="Belum ada salesman di tim Anda" message="Salesman muncul sesudah Admin Sales mengisi SPV/SM mereka di tab Struktur Tim." />;
     } else if (tanpaJks && !principalCabang) {
         isi = <EmptyState title={tanpaJks.title} message={`${tanpaJks.message}${scope.alasanCabang ? ` Kunjungan luar rute juga belum bisa: ${scope.alasanCabang}` : ""}`} />;
     } else if (!salesCode) {
@@ -364,10 +382,10 @@ export default function TabAo({ scope }: { scope: Scope }) {
             ? <EmptyState title="Isi kode salesman" message="Rute tampil per salesman. Ketik kode salesman di atas." />
             : <EmptyState title="Pilih salesman tim Anda" message="Rute tampil per salesman." />;
     } else if (!principle) {
-        isi = <EmptyState title="Pilih principal" message={`JKS dalam cakupan Anda memuat ${daftarPrincipal.length} principal; rute tampil per principal.`} />;
+        isi = <EmptyState title="Pilih principal" message={`JKS yang Anda pegang berisi ${daftarPrincipal.length} principal. Rute tampil per principal.`} />;
     } else if (load.status === "galat" && rows.length === 0) {
         // Juga saat muat ulang gagal sesudah hasil kosong: galat tidak pernah tampil sebagai rute kosong.
-        isi = <ErrorState title="Rute gagal dimuat" message={`${load.error} Ini bukan rute kosong; kunjungan yang sudah tersimpan tidak hilang.`} onRetry={muatUlang} />;
+        isi = <ErrorState title="Rute gagal dimuat" message={`${load.error} Rutenya bukan kosong, dan kunjungan yang sudah tersimpan tidak hilang.`} onRetry={muatUlang} />;
     } else if (!asal) {
         isi = <><Skeleton rows={2} label="Memuat rute" /><Skeleton rows={5} label="Memuat rute" /></>;
     } else if (rows.length === 0) {
@@ -431,13 +449,18 @@ export default function TabAo({ scope }: { scope: Scope }) {
                             </dl>
                             <p className="fi-caption fi-tnum" style={{ margin: 0 }}>
                                 {tagihan.nota} nota di {tagihan.toko} toko{tagihan.lewatTempo > 0 ? <>, <b style={{ color: "var(--neg)" }}>{tagihan.lewatTempo} lewat jatuh tempo</b></> : ""}.
-                                {" "}Dari Form Tagihan {principle} yang disusun pagi ini; nota ini ditandai &quot;Di form tagihan&quot; saat kunjungan.
+                                {" "}Dari Form Tagihan {principle} yang disusun pagi ini. Nota ini ditandai &quot;Di form tagihan&quot; saat kunjungan.
                             </p>
+                            {!!tagihan.dekat?.length && <details className="fi-small">
+                                <summary>{tagihan.dekat.length} nota di dekat rute, di luar JKS</summary>
+                                <p>Gunakan Kunjungan luar rute untuk mencatat penagihan di toko ini.</p>
+                                {tagihan.dekat.map(n => <div key={n.nomor}>{n.nama ?? n.kode} · {n.kode} · {n.nomor} · {rp(n.sisa)}</div>)}
+                            </details>}
                         </div>
                     )}
                 </div>
                 {/* Satu baris segmen; di ponsel sempit segmen terakhir bergeser di dalam kontrol ini saja (halaman tidak bergulir menyamping). */}
-                <div className="fi-segs" role="group" aria-label="Saring toko" style={{ justifySelf: "start", flexWrap: "nowrap", overflowX: "auto", maxWidth: "100%" }}>
+                <div className="fi-segs" role="group" aria-label="Filter toko" style={{ justifySelf: "start", flexWrap: "nowrap", overflowX: "auto", maxWidth: "100%" }}>
                     {([["semua", "Semua", rows.length], ["belum", "Belum selesai", n.belumSelesai], ["tidak", "Tidak order", n.tidak], ["perhatian", "Perhatian", n.perhatian]] as const).map(([k, label, jml]) => (
                         <button key={k} type="button" aria-pressed={saring === k} onClick={() => setSaring(k)} style={{ flex: "none", whiteSpace: "nowrap" }}>
                             {label}<span className="fi-count">{jml}</span>
@@ -445,20 +468,20 @@ export default function TabAo({ scope }: { scope: Scope }) {
                     ))}
                 </div>
                 <Section title="Toko di rute" subtitle={`${shown.length} toko`}>
-                    {shown.length === 0 ? <EmptyState title="Tidak ada toko pada saringan ini" message="Pilih saringan lain untuk melihat toko lainnya." /> : (<>
+                    {shown.length === 0 ? <EmptyState title="Tidak ada toko untuk filter ini" message="Pilih filter lain untuk melihat toko lainnya." /> : (<>
                         <p className="fi-caption" style={{ padding: "8px 16px 0", margin: 0 }}>
-                            Ketuk toko untuk mulai kunjungan. Bintang menandai toko prioritas; toko yang sudah punya hasil kunjungan tidak bisa ditandai.{bukanPemilik ? ` ${bukanPemilik}` : ""}
+                            Ketuk toko untuk mulai kunjungan. Ketuk bintang untuk menandai toko prioritas, sebelum toko punya hasil kunjungan.{bukanPemilik ? ` ${bukanPemilik}` : ""}
                         </p>
                         <ul aria-label="Toko di rute" style={{ listStyle: "none", padding: 0 }}>
                             {shown.map((r) => {
                                 const b = antreanLuring.some((x) => x.kunci === kunciToko(r.custCode))
-                                    ? { tone: "warn" as Tone, label: antreanLuring.some((x) => x.kunci === kunciToko(r.custCode) && x.gagal) ? "Kiriman ditolak" : "Menunggu sinyal" }
+                                    ? { tone: "warn" as Tone, label: antreanLuring.some((x) => x.kunci === kunciToko(r.custCode) && perluTindakan(x)) ? "Ditolak server" : "Menunggu sinyal" }
                                     : badgeToko(r);
                                 const q = new URLSearchParams({ salesCode: r.salesCode, principle, date: tanggal });
                                 const alasanBintang = bukanPemilik ?? (adaHasilKunjungan(r.status) ? "Toko ini sudah punya hasil kunjungan" : undefined);
                                 // Owner 13 Okt: kunjungan luar rute salah tambah boleh dibatalkan pemiliknya hari itu, selama belum ada check-in/status
                                 // APA PUN (juga "tidak dikunjungi" dari Kirim status rute; server menolaknya).
-                                const bisaBatal = r.luarRute && salesman && !bukanPemilik && tanggal === hariIniWita() && !r.checkinAt && !r.adaStatus;
+                                const bisaBatal = r.luarRute && salesman && !bukanPemilik && !gantikan && tanggal === hariIniWita() && !r.checkinAt && !r.adaStatus;
                                 const alamat = alamatRingkas(r);
                                 return (
                                     <li key={r.id ?? r.custCode} className="fi-wl-row" style={{ gridTemplateColumns: "auto minmax(0,1fr)", paddingLeft: 4 }}>
@@ -466,7 +489,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
                                             disabled={Boolean(alasanBintang)} disabledReason={alasanBintang} onClick={() => tandai(r)}>
                                             <Star className="fi-icon" aria-hidden style={r.isPriority ? { fill: "var(--warn-solid)", color: "var(--warn-solid)" } : undefined} />
                                         </Button>
-                                        <ListItem href={`/form-kontrol/visit/${encodeURIComponent(r.custCode)}?${q}`} doc={r.custCode} title={r.custName}
+                                        <ListItem href={`/form-kontrol/visit/${encodeURIComponent(r.custCode)}?${q}`} nama={r.custName} title={r.custCode}
                                             amount={<StatusBadge tone={b.tone}>{b.label}</StatusBadge>}
                                             meta={<span className="grid gap-1.5">
                                                 {kunjunganToko(r) && <span style={{ color: sedang(r) ? "var(--info)" : "var(--ink-muted)" }}>{kunjunganToko(r)}</span>}
@@ -474,16 +497,17 @@ export default function TabAo({ scope }: { scope: Scope }) {
                                                 <AngkaToko r={r} bulan={namaBulan(tanggal)} />
                                                 {catatanToko(r) && <span>{catatanToko(r)}</span>}
                                                 {r.nota && r.nota.jumlah > 0 && (
-                                                    // Owner 16 Nov 2026: nota belum lunas (data sinkron; rincian langsung dari Accurate di layar kunjungan).
+                                                    // Owner 16 Nov 2026: nota belum lunas (data sinkron; rincian + jam data di layar kunjungan).
                                                     <span className="fi-tnum" style={r.nota.lewatTempo > 0 ? { color: "var(--neg)" } : undefined}>
                                                         {r.nota.jumlah} nota belum lunas · sisa {ringkas(r.nota.sisa)} · tertua {r.nota.umurMaks} hari
                                                         {r.nota.lewatTempo > 0 ? ` · ${r.nota.lewatTempo} lewat tempo` : ""}
                                                     </span>
                                                 )}
                                                 {r.nooAlasanTolak && <span style={{ overflowWrap: "anywhere" }}>Alasan ditolak: {r.nooAlasanTolak}</span>}
+                                                {ketPelanggan(r) && <span style={{ overflowWrap: "anywhere" }}>{ketPelanggan(r)!.kalimat}</span>}
                                                 <LencanaJks r={r} />
                                             </span>}
-                                            badge={badgeNoo(r)} />
+                                            badge={badgeNoo(r) ?? badgePelanggan(r)} />
                                         {/* Baris bawah kartu (kolom isi): tidak memeras nama toko panjang di 390 px; tautan peta di luar ListItem (bukan tautan bersarang). */}
                                         <div className="flex flex-wrap gap-2" style={{ gridColumn: 2, justifySelf: "start" }}>
                                             <a className="fi-btn fi-btn--tertiary" href={urlPeta(r)} target="_blank" rel="noopener noreferrer">
@@ -492,10 +516,10 @@ export default function TabAo({ scope }: { scope: Scope }) {
                                             </a>
                                             {bisaBatal && (
                                                 <BatalkanLuarRute id={r.id} custName={r.custName} custCode={r.custCode}
-                                                    kunci={tanpaIzin ?? (batalTakPasti ? "Hasil pembatalan terakhir belum pasti; muat ulang rute dulu."
+                                                    kunci={tanpaIzin ?? (batalTakPasti ? "Pembatalan terakhir belum pasti berhasil. Muat ulang rute dulu."
                                                         : load.status !== "siap" ? "Menunggu rute selesai dimuat" : undefined)}
                                                     onTakPasti={() => setBatalTakPasti(true)}
-                                                    onBatal={() => { setSukses(`Kunjungan luar rute ${r.custName} dibatalkan.`); muatUlang(); }} />
+                                                    onBatal={() => { setSukses(`Kunjungan luar rute ${namaSaja(r.custName)} dibatalkan.`); muatUlang(); }} />
                                             )}
                                         </div>
                                     </li>
@@ -524,12 +548,26 @@ export default function TabAo({ scope }: { scope: Scope }) {
                 </p>
                 {salesCode && (
                     <p className="fi-small fi-muted" style={{ margin: 0 }}>
-                        {principle && <b style={{ color: "var(--ink)" }}>{principle}</b>}{principle ? " · " : ""}<span className="fi-mono">{salesCode}</span>{scope.salesName && salesman ? ` ${scope.salesName}` : ""}
+                        {principle && <b style={{ color: "var(--ink)" }}>{principle}</b>}{principle ? " · " : ""}<span className="fi-mono">{salesCode}</span>{scope.salesName && salesman ? ` ${namaSaja(gantikan?.salesName ?? scope.salesName)}` : ""}
                     </p>
                 )}
             </div>
 
+            {gantikan && <MessageStrip tone="info" title={`Menggantikan ${namaSaja(gantikan.salesName)}`}>sampai {tanggalPendek(gantikan.sampai)}. Kunjungan tercatat atas nama Anda; toko dan nota tetap milik {gantikan.salesName}.</MessageStrip>}
             <div className="fi-formgrid">
+                {salesman && Boolean(scope.menggantikan?.length) && (
+                    <FormField label="Rute">
+                        {(a) => (
+                            <select {...a} className="fi-input" value={salesCode} onChange={(e) => {
+                                const kode = e.target.value, p = scope.menggantikan?.find((g) => g.salesCode === kode)?.principles;
+                                setSalesCode(kode); setPrinciple(p ? p[0] ?? "" : principalAwal(scope) || principalCabang || ""); setSukses("");
+                            }}>
+                                <option value={scope.salesCode}>Rute saya</option>
+                                {scope.menggantikan?.map((g) => <option key={g.salesCode} value={g.salesCode}>{g.salesName}</option>)}
+                            </select>
+                        )}
+                    </FormField>
+                )}
                 {daftarPrincipal.length > 1 && (
                     <FormField label="Principal">
                         {(a) => (
@@ -571,31 +609,34 @@ export default function TabAo({ scope }: { scope: Scope }) {
 
             {salesman && beku.berganti && (
                 <MessageStrip tone="warn" title="Tanggal sudah berganti.">
-                    Rute dan isian yang tampil masih untuk {hariLabel}.{" "}
+                    Rute dan isian di layar masih untuk {hariLabel}.{" "}
                     {nUbah > 0 ? `${nUbah} tanda prioritas belum dikirim untuk ${hariLabel} tidak dibawa ke hari baru. Kirim dulu bila masih perlu. ` : "Tidak ada yang dibuang. "}
                     <button type="button" className="fi-btn fi-btn--tertiary" onClick={() => { setSukses(""); beku.pakaiHariBaru(); }}>Muat rute {tanggalPanjang(beku.hariBaru)}</button>
                 </MessageStrip>
             )}
             {tanpaJks && principalCabang && (
                 <MessageStrip tone="info" title={`${tanpaJks.title}.`}>
-                    Rute terjadwal kosong sampai Admin Sales mengimpor JKS Anda. Anda tetap bisa menambah kunjungan luar rute (principal {principalCabang},
-                    cabang Accurate Anda); di Laporan Kunjungan toko itu bisa Anda masukkan ke JKS.
+                    Rute kosong sampai Admin Sales mengimpor JKS Anda. Kunjungan luar rute tetap bisa ditambah (principal {principalCabang}, cabang Accurate Anda).
                 </MessageStrip>
             )}
+            {karyawan && karyawan !== "aktif" && (
+                <MessageStrip tone="warn" title="Karyawan Accurate perlu diperbaiki.">{KALIMAT_KARYAWAN[karyawan]}</MessageStrip>
+            )}
             {sukses && <MessageStrip tone="pos" title="Terkirim.">{sukses}</MessageStrip>}
-            {antreanLuring.length > 0 && (() => {
-                const toko = (xs: typeof antreanLuring) => [...new Set(xs.map((x) => x.namaToko ?? x.kunci.split("|")[1]))];
-                const gagal = antreanLuring.filter((x) => x.gagal);
-                return gagal.length > 0
-                    ? <MessageStrip tone="neg" title={`Kiriman tanpa sinyal ditolak server: ${toko(gagal).join(", ")}.`}>
-                        Buka kunjungan toko itu untuk melihat sebabnya, lalu buang antreannya dan ulangi langkahnya.</MessageStrip>
-                    : <MessageStrip tone="warn" title={`${antreanLuring.length} langkah kunjungan menunggu sinyal (${toko(antreanLuring).length} toko).`}>
-                        Terkirim otomatis saat ada sinyal selama aplikasi terbuka. Pastikan terkirim sebelum 24.00 WITA hari ini: lewat hari ditolak server.</MessageStrip>;
+            {[...new Set(antreanLuring.filter((x) => x.gagal).map((x) => x.kunci))].map((k) => {
+                const isi = antreanLuring.filter((x) => x.kunci === k);
+                return <KunjunganTertahan key={k} kunci={k} antrean={isi} nama={isi[0].namaToko ?? k.split("|")[1]} />;
+            })}
+            {(() => {
+                const tunggu = antreanLuring.filter((x) => !antreanLuring.some((y) => y.kunci === x.kunci && y.gagal));
+                return tunggu.length > 0 && <MessageStrip tone="warn" title={`${tunggu.length} langkah kunjungan menunggu sinyal (${new Set(tunggu.map((x) => x.kunci)).size} toko).`}>
+                    Terkirim otomatis saat ada sinyal selama aplikasi terbuka. Bila lewat pukul 24.00 WITA, SPV memeriksanya dulu.</MessageStrip>;
             })()}
-            {infoBagi && <MessageStrip tone="warn" title="Jendela diblokir peramban." onClose={() => setInfoBagi("")}>{infoBagi}</MessageStrip>}
+            {salesman && <SusulanSales />}
+            {infoBagi && <MessageStrip tone="warn" title="Jendela diblokir browser." onClose={() => setInfoBagi("")}>{infoBagi}</MessageStrip>}
             {batalTakPasti && (
-                <MessageStrip tone="warn" title="Hasil pembatalan terakhir belum pasti.">
-                    Muat ulang rute untuk melihat apakah kunjungan itu sudah batal; Batalkan dikunci sampai rute dimuat ulang.{" "}
+                <MessageStrip tone="warn" title="Pembatalan terakhir belum pasti berhasil.">
+                    Muat ulang rute untuk melihat apakah kunjungan itu sudah batal. Sesudah itu tombol Batalkan bisa dipakai lagi.{" "}
                     <button type="button" className="fi-btn fi-btn--tertiary" onClick={() => { setBatalTakPasti(false); setSukses(""); muatUlang(); }}>Muat ulang</button>
                 </MessageStrip>
             )}
@@ -619,11 +660,10 @@ export default function TabAo({ scope }: { scope: Scope }) {
                 <TambahNoo salesCode={salesCode} principle={principle} onDiajukan={muatUlang} kunci={tanpaIzin} />
             )}
 
-            <Section title="Akhir hari" subtitle="setelah kunjungan terakhir">
+            <Section title="Akhir hari" subtitle="sesudah kunjungan terakhir">
                 <div className="fi-sect-in">
                     <p className="fi-small fi-muted">
-                        Kirim status rute mengirim status setiap toko di daftar ini apa adanya, termasuk tanda prioritas. Toko yang belum disentuh
-                        tercatat “tidak dikunjungi”. Laporan kunjungan (tindak lanjut untuk SPV) dikirim di tab Laporan Kunjungan.
+                        Yang dikirim: status setiap toko di daftar ini dan tanda prioritas. Toko yang belum disentuh tercatat “tidak dikunjungi”. Laporan untuk SPV dikirim di tab Laporan Kunjungan.
                     </p>
                     <div className="fi-btnrow">
                         <Button variant="primary" icon={<Send className="fi-icon" aria-hidden />} disabled={Boolean(kirimTerkunci)} disabledReason={kirimTerkunci}
@@ -636,13 +676,12 @@ export default function TabAo({ scope }: { scope: Scope }) {
 
             {/* Satu catatan varian per layar (audit No 80): it05 #4 dan BL-28 digabung. */}
             <VariantNote bl="it05 #4, BL-28">
-                Status kunjungan sudah tersimpan per toko saat check-in/status/check-out, tetapi tanda prioritas dan toko yang tidak dikunjungi baru
-                tercatat lewat Kirim status rute, dan Dashboard SPV menghitung rute dari kiriman itu. Tanggal &quot;hari ini&quot; dihitung di ponsel dalam
-                WITA. Usulan: status ditulis hanya per kunjungan, rute direncanakan dibaca dari JKS, dan server yang menetapkan tanggal serta cap foto WITA.
+                Hasil kunjungan tersimpan per toko saat check-in, status, dan check-out. Tanda prioritas dan toko yang tidak dikunjungi baru tercatat
+                sesudah Kirim status rute, dan Dashboard SPV menghitung rute dari kiriman itu. Tanggal &quot;hari ini&quot; mengikuti jam ponsel (WITA).
             </VariantNote>
 
             <ConfirmDialog open={dialog} onClose={() => setDialog(false)} title={`Kirim status ${rows.length} toko rute ${judulHari}?`}
-                description="Rute dibaca ulang dari server sesaat sebelum dikirim; status setiap toko dikirim dari bacaan itu, satu per satu, ditambah tanda prioritas dari layar ini. Toko yang belum disentuh tercatat “tidak dikunjungi”; Dashboard SPV menghitung rute dari kiriman ini."
+                description="Status terbaru setiap toko dan tanda prioritas di layar ini dikirim. Toko yang belum disentuh tercatat “tidak dikunjungi” dan ikut dihitung di Dashboard SPV."
                 facts={[
                     ["Tanggal", `${hariLabel} · WITA`],
                     ["Salesman · principal", `${salesCode} · ${principle}`],

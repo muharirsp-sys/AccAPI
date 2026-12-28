@@ -91,7 +91,7 @@ export function nominalKeTeks(isian: string, opsi: { ketat?: boolean } = {}): { 
     const baca = opsi.ketat ? teksKetat(isian) : angkaLokalTeks(isian);
     if (baca !== null && typeof baca === "object") return baca;
     const t = baca;
-    if (t === null) return { galat: "Isi angka rupiah yang sah, mis. 1.250.000." };
+    if (t === null) return { galat: "Isi angka rupiah yang benar, mis. 1.250.000." };
     if (t.startsWith("-") && /[1-9]/.test(t)) return { galat: "Nominal tidak boleh negatif." };
     const pecahan = t.split(".")[1] ?? "";
     if (pecahan.length > 2) return { galat: "Maksimal 2 angka di belakang koma." };

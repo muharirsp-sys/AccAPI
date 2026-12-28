@@ -29,7 +29,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     const gate = await requirePermission(req, "rekapan_nota.view");
     if (gate.response) return gate.response;
     const id = Number((await ctx.params).id);
-    if (!Number.isInteger(id)) return NextResponse.json({ error: "id tidak valid" }, { status: 400 });
+    if (!Number.isInteger(id)) return NextResponse.json({ error: "Wave tidak dikenali. Buka lagi dari Rekapan Nota." }, { status: 400 });
 
     const wave = await ambilWave(id);
     if (!wave) return NextResponse.json({ error: "Wave tidak ditemukan" }, { status: 404 });
@@ -93,7 +93,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     const gate = await requirePermission(req, "rekapan_nota.manage");
     if (gate.response) return gate.response;
     const id = Number((await ctx.params).id);
-    if (!Number.isInteger(id)) return NextResponse.json({ error: "id tidak valid" }, { status: 400 });
+    if (!Number.isInteger(id)) return NextResponse.json({ error: "Wave tidak dikenali. Buka lagi dari Rekapan Nota." }, { status: 400 });
 
     const body = await req.json().catch(() => ({})) as { aksi?: string; pickGroupIds?: number[]; alasan?: string };
     const wave = await ambilWave(id);
@@ -136,7 +136,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
 
     const aksi = body.aksi as WaveAksi;
     if (!["release", "confirm", "cancel"].includes(aksi)) {
-        return NextResponse.json({ error: "aksi harus release | confirm | cancel | set_grup" }, { status: 400 });
+        return NextResponse.json({ error: "Tindakan tidak dikenal. Muat ulang halaman." }, { status: 400 });
     }
 
     // Exception dideteksi SEBELUM gerbang: release memang boleh jalan dengan exception open,
@@ -187,7 +187,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
         return NextResponse.json({ ok: true, status: hasil.status, exceptionOpen: open, notaKembali: kembali.length });
     } catch (e) {
         await client.query("ROLLBACK").catch(() => {});
-        return NextResponse.json({ error: `Gagal ${aksi}`, detail: String(e) }, { status: 500 });
+        return NextResponse.json({ error: "Wave gagal disimpan. Muat ulang halaman, lalu coba lagi.", detail: String(e) }, { status: 500 });
     } finally {
         client.release();
     }

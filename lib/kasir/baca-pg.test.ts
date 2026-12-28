@@ -76,6 +76,8 @@ const kodeGalat = (kode: string) => (e: unknown) => (e as { code?: string }).cod
 async function siapSkema(pool: Pool) {
     await migrasi(pool, await entri(NAMA_K1A));
     await migrasi(pool, await entri(NAMA_K1B));
+    // Kolom cek (0054) saja; tabel kasus/giro diuji skema-pg + giro-pg.
+    await pool.query("ALTER TABLE kasir_pelunasan ADD COLUMN cheque_no text, ADD COLUMN cheque_date date");
 }
 
 test("PG K1b: migrate-pg dua kali OK lalu SKIP; DDL_K1B.sql dua kali + VERIFIKASI; bentuk DDL = migrate-pg = 0031 = Drizzle", { skip: pgSkip }, async () => {

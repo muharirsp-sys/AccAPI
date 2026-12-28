@@ -211,9 +211,10 @@ export type Putusan = { bucket: Golongan; amount: number; by: string; ruleId?: n
  * MENGGANTI baris aturan (hapus + sisip, id baru); kunci ini tetap sama selama surat, kelompok,
  * barang, outlet, dan tingkatnya sama. Karena itu keputusan normalisasi merujuk lewat kunci, bukan id
  * (keputusan pengguna 2 Okt 2026). Isi aturannya tetap dinilai ulang tiap rekap (`alasanTakBerlaku`).
+ * Akhiran "[s.d. TANGGAL]" milik versi lama (lib/promo-persetujuan-db.ts `muat`) dibuang supaya keputusan atas faktur lama tidak gugur.
  */
 export const kunciAturan = (rule: Pick<PromoRule, "principal" | "suratProgram" | "promoGroup" | "itemCode" | "customerCode" | "tierNo">) =>
-    JSON.stringify([rule.principal, rule.suratProgram, rule.promoGroup, rule.itemCode, rule.customerCode, rule.tierNo]);
+    JSON.stringify([rule.principal, rule.suratProgram, rule.promoGroup.replace(/ \[s\.d\. [0-9-]{10}\]$/, ""), rule.itemCode, rule.customerCode, rule.tierNo]);
 
 /**
  * Kunci satu potongan: baris faktur + posisi. Satu baris bisa punya dua potongan tak bertuan
@@ -309,8 +310,8 @@ export function alasanTakBerlaku(
         return `outlet ${row.customerNo} ${rule.outletListMode === "EXCLUDE" ? "peserta" : "bukan peserta"} daftar ${rule.outletList}`;
     }
     const aturanFaktur = !rule.itemCode && !rule.customerCode;
-    if (row.positions === "faktur" && !aturanFaktur) return "potongan tingkat faktur hanya bisa didasari aturan tingkat faktur (seluruh nota)";
-    if (row.positions !== "faktur" && aturanFaktur) return "aturan tingkat faktur (seluruh nota) tidak mendasari potongan per barang";
+    if (row.positions === "faktur" && !aturanFaktur) return "potongan tingkat faktur hanya bisa memakai aturan tingkat faktur (seluruh nota)";
+    if (row.positions !== "faktur" && aturanFaktur) return "aturan tingkat faktur (seluruh nota) tidak bisa dipakai untuk potongan per barang";
     if (rule.customerCode && !milikOutlet(rule, row.customerNo)) return `tarif milik outlet ${rule.customerCode}, bukan ${row.customerNo}`;
     if (!rule.customerCode && rule.itemCode && rule.itemCode !== row.itemCode) {
         return `aturan untuk barang ${rule.itemCode}, bukan ${row.itemCode || "potongan tingkat faktur"}`;
@@ -352,6 +353,25 @@ export function berhakDaftar(members: OutletMember[]): BerhakAturan {
     return (rule, customerNo, date) => {
         if (!perTanggal.has(date)) perTanggal.set(date, outletListsOn(members, date));
         return outletAllowed(rule, customerNo, perTanggal.get(date)!);
+    };
+}
+
+/**
+ * Outlet yang MUNGKIN berhak atas aturan first-PO (gabungan anggota semua daftarnya, tanggal berapa pun), supaya riwayat faktur dibaca
+ * untuk mereka saja. Hanya penyaring awal: `berhak` tetap penentunya per tanggal. Aturan tanpa daftar, atau EXCLUDE (berlaku untuk semua
+ * SELAIN anggota), tidak bisa dibatasi -> semua outlet lolos.
+ */
+export function outletPertama(rules: AturanPertama[], members: OutletMember[]): (customerNo: string) => boolean {
+    const daftar = new Set<string>();
+    for (const rule of rules) {
+        const nama = String(rule.outletList ?? "").split(",").map((x) => x.trim().toUpperCase()).filter(Boolean);
+        if (!nama.length || String(rule.outletListMode ?? "").trim().toUpperCase() === "EXCLUDE") return () => true;
+        nama.forEach((x) => daftar.add(x));
+    }
+    const kode = [...new Set(members.filter((m) => daftar.has(m.listName.trim().toUpperCase())).map((m) => m.customerCode.trim().toUpperCase()).filter(Boolean))];
+    return (customerNo) => {
+        const no = customerNo.trim().toUpperCase();
+        return kode.some((k) => no === k || no.startsWith(`${k}-`));
     };
 }
 
@@ -414,13 +434,13 @@ export function temuanPoPertama(
             const key = kunciPertama(line.customerNo, line.itemCode, rule.suratProgram);
             const grant = riwayat.get(key);
             if (grant && !milikSendiri.has(grant.invoiceId)) {
-                temuan.set(line.key, `Surat ${rule.suratProgram} hanya untuk PO PERTAMA: potongan ${rule.benefitValue}% `
+                temuan.set(line.key, `Surat ${rule.suratProgram} hanya untuk PO pertama: potongan ${rule.benefitValue}% `
                     + `untuk ${line.itemCode} sudah diberikan ke outlet ini di ${grant.invoiceNo} (${grant.transDate}).`);
                 continue;
             }
             const lebihAwal = soPertama.get(key);
             if (lebihAwal && lebihAwal !== line.soNo) {
-                temuan.set(line.key, `Surat ${rule.suratProgram} hanya untuk PO PERTAMA: potongan ${rule.benefitValue}% `
+                temuan.set(line.key, `Surat ${rule.suratProgram} hanya untuk PO pertama: potongan ${rule.benefitValue}% `
                     + `untuk ${line.itemCode} sudah dipakai SO ${lebihAwal} yang lebih awal di batch ini.`);
                 continue;
             }
@@ -574,6 +594,34 @@ export function recap(
         listsByDate.set(date, baru);
         return baru;
     };
+    // CALON ATURAN per baris. Semua pencocokan di bawah hanya bisa kena aturan barang itu atau tarif milik outlet itu; memeriksa SELURUH
+    // aturan per baris (1.173 aturan x 7.200 baris, Desember 2026) menahan proses web 7 detik lebih. Ini penyaring awal saja: tiap
+    // pencocokan tetap memakai syarat lengkapnya, dan urutan aturan dipertahankan karena yang PERTAMA cocok yang dipakai.
+    const urutanAturan = new Map(rules.map((rule, index) => [rule, index]));
+    const aturanBarang = new Map<string, PromoRule[]>();
+    for (const rule of rules) {
+        const ada = aturanBarang.get(rule.itemCode);
+        if (ada) ada.push(rule); else aturanBarang.set(rule.itemCode, [rule]);
+    }
+    const aturanTarif = rules.filter((rule) => rule.customerCode);
+    const tarifMilik = new Map<string, PromoRule[]>();
+    const calonAturan = (itemCode: string, customerNo: string): PromoRule[] => {
+        if (!itemCode) return rules; // barang tak terbaca: `matchBonusRule` menerima aturan barang mana pun
+        let tarif = tarifMilik.get(customerNo);
+        if (!tarif) tarifMilik.set(customerNo, tarif = aturanTarif.filter((rule) => milikOutlet(rule, customerNo)));
+        const barang = aturanBarang.get(itemCode) ?? [];
+        if (!tarif.length) return barang;
+        return [...new Set([...barang, ...tarif])].sort((a, b) => urutanAturan.get(a)! - urutanAturan.get(b)!);
+    };
+    // Peserta daftar hanya bergantung pada daftar + arah + outlet + tanggal, sedangkan ratusan aturan menunjuk daftar yang sama.
+    const pesertaDaftar = new Map<string, boolean>();
+    const bolehOutlet = (rule: PromoRule, customerNo: string, date: string) => {
+        if (!rule.outletList) return true;
+        const key = JSON.stringify([rule.outletList, rule.outletListMode, customerNo, date]);
+        let boleh = pesertaDaftar.get(key);
+        if (boleh === undefined) pesertaDaftar.set(key, boleh = outletAllowed(rule, customerNo, listsOn(date)));
+        return boleh;
+    };
     const out: Recap = {
         invoices: 0, lines: lines.length, gross: 0,
         principal: 0, distributor: 0, sellin: 0, unowned: 0, programs: [], rows: [],
@@ -627,6 +675,7 @@ export function recap(
     const kunciBaris = (line: InvoiceLine, index: number) => `${line.invoiceId || line.invoiceNo}#${index}`;
     const lewatKuota = new Map<string, BonusQuota>();
     {
+        const semuaBonus = rules.filter((rule) => rule.benefitType === "BONUS_QTY" && rule.itemCode);
         const perFaktur = new Map<string, { line: InvoiceLine; index: number }[]>();
         lines.forEach((line, index) => {
             const key = line.invoiceId || line.invoiceNo;
@@ -641,9 +690,8 @@ export function recap(
             for (const { line } of isi) {
                 if (line.quantity > 0 && KARTON.has(line.unit ?? "")) isiKarton.set(line.itemCode, (line.baseQuantity || line.quantity) / line.quantity);
             }
-            const aturanBonus = rules
-                .filter((rule) => rule.benefitType === "BONUS_QTY" && rule.itemCode && inPeriod(rule, tanggal)
-                    && outletAllowed(rule, isi[0].line.customerNo, listsOn(tanggal)))
+            const aturanBonus = semuaBonus
+                .filter((rule) => inPeriod(rule, tanggal) && bolehOutlet(rule, isi[0].line.customerNo, tanggal))
                 .map((rule) => {
                     const ambangKarton = KARTON.has(String(rule.triggerUnit || "").toUpperCase());
                     const bonusKarton = KARTON.has(String(rule.benefitUnit || "").toUpperCase());
@@ -682,7 +730,7 @@ export function recap(
             const grant = pertama.get(kunciPertama(line.customerNo, line.itemCode, rule.suratProgram));
             return grant?.invoiceId === (line.invoiceId || line.invoiceNo) ? null : grant ?? { invoiceId: "", invoiceNo: "(tidak tercatat)", transDate: "" };
         };
-        const bolehDiOutlet = rules.filter((rule) => outletAllowed(rule, line.customerNo, listsOn(line.transDate)));
+        const bolehDiOutlet = calonAturan(line.itemCode, line.customerNo).filter((rule) => bolehOutlet(rule, line.customerNo, line.transDate));
         const berlakuDiOutlet = bolehDiOutlet.filter((rule) => !pemberianLain(rule));
         const percentAt = (owner: string) => cents(line.discounts
             .filter((entry) => (OWNER[entry.position] ?? "unowned") === owner)
@@ -825,7 +873,7 @@ export function recap(
                 const grant = pemberianLain(bekasPertama)!;
                 out.rows.push({ ...base, bucket: "unowned", positions: String(entry.position), percent: entry.percent,
                     amount: entry.rupiah, suratProgram: "", promoGroup: "",
-                    reason: `${entry.percent}% surat ${bekasPertama.suratProgram} hanya untuk PO PERTAMA; outlet ini sudah `
+                    reason: `${entry.percent}% surat ${bekasPertama.suratProgram} hanya untuk PO pertama; outlet ini sudah `
                         + `mendapatkannya untuk barang ini di ${grant.invoiceNo}${grant.transDate ? ` (${grant.transDate})` : ""}` });
                 continue;
             }
@@ -847,7 +895,7 @@ export function recap(
             out.unowned = cents(out.unowned + split.unowned);
             out.rows.push({ ...base, bucket: "unowned", positions: positionsAt("unowned"),
                 percent: percentAt("unowned"), amount: split.unowned, suratProgram: "", promoGroup: "",
-                reason: "posisi di luar 1-5; tidak ada yang menyatakan menanggungnya" });
+                reason: "posisi di luar 1-5; penanggungnya belum diketahui" });
         }
 
         // Potongan rupiah yang TIDAK berasal dari rantai persen: calon potongan tingkat faktur.
@@ -861,7 +909,7 @@ export function recap(
     for (const invoice of perInvoice.values()) {
         if (invoice.leftover <= 0 && !invoice.dilipat.length) continue;
         const first = invoice.lines[0];
-        const aturanNota = rules.filter((rule) => outletAllowed(rule, first.customerNo, listsOn(first.transDate)));
+        const aturanNota = (aturanBarang.get("") ?? []).filter((rule) => bolehOutlet(rule, first.customerNo, first.transDate)); // tingkat faktur = tanpa barang
         const cocok = (claim: number, lineCount: number) =>
             fakturRuleFor(aturanNota, "PRINCIPAL", first.transDate, invoice.gross, claim, lineCount);
         // D5 terlipat kembali jadi rupiah (`perPosisi`: netto sebelum D5 x persen) dan dinilai BERSAMA
@@ -919,7 +967,9 @@ export function recap(
     for (const row of out.rows) {
         if (row.bucket !== "unowned") continue;
         const lists = listsOn(row.transDate);
-        const calon = (golongan: Golongan) => rules
+        // Potongan tingkat faktur hanya didasari aturan tanpa barang; potongan per barang oleh aturan barang itu / tarif outletnya.
+        const kandidat = row.positions === "faktur" ? aturanBarang.get("") ?? [] : calonAturan(row.itemCode, row.customerNo);
+        const calon = (golongan: Golongan) => kandidat
             .filter((rule) => rule.id !== undefined && !alasanTakBerlaku(rule, row, golongan, lists, pertama))
             .map((rule) => rule.id!);
         row.calonAturan = { principal: calon("principal"), distributor: calon("distributor") };
@@ -928,14 +978,14 @@ export function recap(
         const golongan = putusan.bucket === "principal" ? "Disc Claim" : "Disc Distributor";
         const tolak = (sebab: string) => {
             row.bekasNormalisasi = putusan.bucket;
-            row.reason = `${row.reason}; normalisasi ${golongan} oleh ${putusan.by} TIDAK dipakai: ${sebab}`;
+            row.reason = `${row.reason}; normalisasi ${golongan} oleh ${putusan.by} tidak dipakai: ${sebab}`;
         };
         if (Math.abs(cents(putusan.amount - row.amount)) > TOLERANCE) {
             tolak(`diputuskan atas Rp ${putusan.amount.toLocaleString("id-ID")}, fakturnya kini Rp ${row.amount.toLocaleString("id-ID")}`);
             continue;
         }
         if (!putusan.ruleKey && (putusan.ruleId ?? null) === null) {
-            tolak("keputusan lama tanpa aturan promo dasar; putuskan ulang dengan aturan");
+            tolak("keputusan lama belum menunjuk aturan promo; putuskan ulang dengan menunjuk aturannya");
             continue;
         }
         const sama = (rule: PromoRule) => (putusan.ruleKey ? kunciAturan(rule) === putusan.ruleKey : rule.id === putusan.ruleId);
@@ -954,7 +1004,7 @@ export function recap(
         row.suratProgram = dasar.suratProgram;
         row.promoGroup = dasar.promoGroup;
         row.aturanId = dasar.id;
-        row.reason = `dinormalisasi (${golongan}) oleh ${putusan.by}`;
+        row.reason = `digolongkan sebagai ${golongan} oleh ${putusan.by}`;
         if (putusan.bucket === "principal") add(dasar, row.amount, row.invoiceNo, true);
     }
 
@@ -1093,7 +1143,7 @@ export function parseTariff(
         const periodEnd = pick("PERIOD_END", "PERIODE SAMPAI", "SAMPAI").slice(0, 10);
         if (!DIPAKAI.has(konfirmasi.toUpperCase())) {
             const sebutan = customerCode || customerName || `baris ${index + 2}`;
-            ctx.issues.push(`${TARIFF_SHEET} ${sebutan}: kolom PAKAI belum diisi: posisinya belum dinyatakan pasti, tarifnya tidak dimuat`);
+            ctx.issues.push(`${TARIFF_SHEET} ${sebutan}: kolom PAKAI belum diisi, jadi tarifnya tidak dimuat`);
             return;
         }
         if (!customerCode) {
@@ -1162,7 +1212,7 @@ function dedupe<T extends { customerCode: string; tierNo: number; benefitValue: 
             continue;
         }
         const nilai = [...new Set(kembar.map((row) => `${row.benefitValue}% ${row.benefitBeban}`))].join(" vs ");
-        issues.push(`${TARIFF_SHEET} ${pertama.customerCode} posisi ${pertama.tierNo}: tertulis ${kembar.length}x dengan isi BERBEDA (${nilai}): tidak dimuat, tentukan dulu yang benar`);
+        issues.push(`${TARIFF_SHEET} ${pertama.customerCode} posisi ${pertama.tierNo}: tertulis ${kembar.length}x dengan isi berbeda (${nilai}): tidak dimuat, tentukan dulu yang benar`);
     }
     return out;
 }

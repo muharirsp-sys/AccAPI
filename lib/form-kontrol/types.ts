@@ -1,4 +1,5 @@
 import type { StatusNoo } from "./noo-aturan";
+import type { StatusPelanggan } from "./constants";
 
 export type AoStatus = "ordered" | "active" | "not_order" | "not_visited" | "priority";
 /** m1..m4 = satu minggu dalam siklus 4 minggu JKS Web-LL (toko F1; constants.ts mingguSiklus); m123..m234 = tiga minggu (toko F3). */
@@ -80,6 +81,8 @@ export interface TodayRouteRow extends JksMasterRow {
     aoStatus: AoStatus | null;
     noOrderReasonCode: string | null;
     noOrderNote: string | null;
+    /** cek_outlet = kunjungan outlet NKA, bukan "tidak order" (0056). */
+    tujuan?: string | null;
     isVisited: boolean | null;
     checkinAt: Date | null;
     checkinPhotoUrl: string | null;
@@ -93,6 +96,8 @@ export interface TodayRouteRow extends JksMasterRow {
     nooStatus: StatusNoo | null;
     /** R4: alasan tolak SPV — hanya bila nooStatus = "ditolak". */
     nooAlasanTolak: string | null;
+    /** P0.2: status identitas toko terhadap pelanggan Accurate (constants.ts statusPelanggan); null = NOO / tidak terbaca (tidak tampil). */
+    statusPelanggan: StatusPelanggan | null;
     /** Titik toko (toko_koordinat) untuk tombol Google Maps (owner 14 Nov 2026); null = belum berkoordinat (peta mencari alamat). */
     lat: number | null;
     lng: number | null;

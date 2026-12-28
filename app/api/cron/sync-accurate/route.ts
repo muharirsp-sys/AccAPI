@@ -10,10 +10,11 @@ import { requireCronSecret } from "@/lib/api-security";
 import { resolveSyncCredentials } from "@/lib/accurate-session";
 import { SYNC_MODULE_NAMES, syncModule, type SyncModuleName } from "@/lib/sync";
 import { jalankanPulihLimitHendra, ringkasPulih } from "@/lib/pelanggan-hendra";
+import { rute } from "@/lib/otomatis/catat";
 
 export const maxDuration = 3600; // sync penuh bisa lama; jalan out-of-band, bukan request user
 
-export async function GET(req: Request) {
+export const GET = rute("sinkron", async (req) => {
     const gate = requireCronSecret(req);
     if (gate.response) return gate.response;
 
@@ -40,9 +41,11 @@ export async function GET(req: Request) {
     }
     const ok = Object.values(results).every((r) => (r as { success: boolean }).success);
     // Owner 17 Nov 2026 (aturan 30 Nov 2026): sesudah salinan pelanggan segar penuh, pemulih limit pelanggan jalan (lib/pelanggan-hendra)
-    // — cadangan cron 15 menit. Galatnya dilaporkan terpisah dan TIDAK mengubah `ok` sync.
+    // — cadangan cron 15 menit. Galatnya dilaporkan terpisah dan TIDAK mengubah `ok` sync. Modul pelanggan yang DILEWATI (putaran lain
+    // memegang kuncinya, lib/sync) belum menyegarkan apa pun, jadi pemulih tidak dijalankan dari sini.
     let pulihLimitHendra: unknown;
-    if ((results.customer as { success?: boolean } | undefined)?.success) {
+    const pelanggan = results.customer as { success?: boolean; dilewati?: boolean } | undefined;
+    if (pelanggan?.success && !pelanggan.dilewati) {
         try {
             const h = await jalankanPulihLimitHendra({ sessionHost: creds.sessionHost, sessionId: creds.sessionId, accessToken: creds.apiKey });
             console.log(`[PULIH LIMIT HENDRA] (sync) ${"mati" in h ? "dimatikan (PULIH_LIMIT_HENDRA=mati)" : "tertunda" in h ? h.tertunda : ringkasPulih(h)}`);
@@ -53,4 +56,4 @@ export async function GET(req: Request) {
         }
     }
     return NextResponse.json({ ok, results, ...(pulihLimitHendra ? { pulihLimitHendra } : {}) }, { status: ok ? 200 : 502 });
-}
+});

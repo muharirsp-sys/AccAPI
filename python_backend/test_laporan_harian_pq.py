@@ -91,7 +91,17 @@ def main():
     check_export(masukan, fix, lk)
     check_manager(lk)
     check_salesman_dua_format()
+    check_ringkasan_tanpa_golongan()
     print(f"OK: FIX {len(fix)} baris + {len(acuan['sheets']) + 2} laporan identik dengan Power Query Excel")
+
+
+def check_ringkasan_tanpa_golongan():
+    """Baris yang jenis produknya tidak punya SPV tetap terlihat; jumlah ringkasan = Net DPP."""
+    sales = pd.DataFrame([{"NO_NOTA": n, "GOLONGAN": g, "DPP": d, "AO": 1, "EC": 1, "Item Aktif": 1}
+                          for n, g, d in (("1", None, 50), ("2", "BUDI", 100), ("3", None, 25), ("4", "ANI", 10))])
+    ringkas = lh.summarize(sales)
+    assert ringkas["GOLONGAN"].tolist() == ["ANI", "BUDI", "Tanpa golongan"], ringkas
+    assert ringkas["dpp"].tolist() == [10, 100, 75] and ringkas["dpp"].sum() == sales["DPP"].sum(), ringkas
 
 
 def check_export(masukan, fix, lk):

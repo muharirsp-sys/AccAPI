@@ -53,8 +53,7 @@ export default function CocokKasir({ tanggal }: { tanggal: string }) {
     return (
         <div className="grid gap-3">
             <p className="fi-small">
-                Hasil tagih yang dicatat salesman di Form Kontrol dibanding setoran yang dicatat Kasir pada tanggal yang sama. Cocok bila sama, atau setoran
-                dibulatkan ke atas ke Rp 100. Kasir tetap mencocokkan setoran dengan pelunasan Accurate di menu Kasir.
+                Hasil tagih salesman dibanding setoran di Kasir pada tanggal yang sama. Cocok bila sama, atau setoran dibulatkan ke atas ke Rp 100.
             </p>
             {rows.length > 0 && (
                 <p className="fi-small fi-tnum" role="status">
@@ -66,7 +65,7 @@ export default function CocokKasir({ tanggal }: { tanggal: string }) {
             <ResponsiveTable<Baris> title="Per salesman" count={rows.length} columns={kolom} rows={rows} rowKey={(b) => b.orang}
                 status={load.status === "memuat" && !load.data ? "memuat" : load.status === "galat" && !load.data ? "galat" : "siap"}
                 error={load.error} onRetry={muatUlang}
-                mobileItem={(b) => <ListItem title={b.nama} doc={b.kode.join(", ")} amount={rupiah(b.selisih.total)}
+                mobileItem={(b) => <ListItem nama={b.nama} title={b.kode.join(", ")} amount={rupiah(b.selisih.total)}
                     badge={<StatusBadge tone={STATUS[b.status].tone}>{STATUS[b.status].label}</StatusBadge>}
                     meta={<>Tertagih {rupiah(b.tertagih.total)} · setoran {b.setoran ? rupiah(b.setoran.total) : "belum ada"}</>} />}
                 empty={{ title: "Belum ada tagihan maupun setoran", message: "Belum ada hasil tagih tertagih atau setoran Kasir pada tanggal ini." }} />

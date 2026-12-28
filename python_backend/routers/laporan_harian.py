@@ -1,12 +1,14 @@
 # Tujuan: Endpoint FastAPI untuk proses, preview ringkas, penyimpanan, dan unduhan laporan harian per target.
-# Caller: Next.js app/api/laporan-harian/*.
+# Caller: Next.js app/api/laporan-harian/* (meneruskan cookie pemakainya).
+# Izin: laporan_harian.* lewat sesi Better Auth. Router ini juga terjangkau internet lewat /fastapi, jadi
+#       gerbang di Next.js saja tidak cukup (audit P0.7, 22 Des 2026).
 # Dependensi: shared runtime config, laporan_harian pipeline, resolver target, writer XLSX,
 #             python-calamine, dan openpyxl sebagai fallback.
 # Main Functions: laporan_harian_process() menulis berkas per keyword (replika Power Query 2.3), snapshot dan
 #                 rekap Pak Fahdhar download-only,
 #                 lalu laporan_harian_preview() dan laporan_harian_file().
 # Side Effects: Membaca upload/workbook runtime, menulis workbook runtime, dan mengirim JSON/file melalui HTTP.
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, HTTPException
 
 from shared import (
     File,
@@ -15,11 +17,32 @@ from shared import (
     LH_RUNTIME_DIR,
     ORJSONResponse,
     Optional,
+    Request,
     UploadFile,
+    append_error_log,
+    get_current_user,
     os,
+    read_upload_file_limited,
+    user_has_permission,
+    wita_now,
 )
 
 router = APIRouter()
+LH_MAX_BYTES = 60 * 1024 * 1024  # per berkas; ekspor akhir bulan yang nyata sampai 28 MB
+
+
+def wajib_izin(*aksi: str):
+    """Dependency: tolak tanpa sesi (401) atau tanpa salah satu izin laporan_harian (403).
+
+    Fungsi biasa (bukan async) supaya verifikasi sesi ke Next.js berjalan di threadpool, tidak menahan event loop.
+    """
+    def periksa(request: Request) -> None:
+        user = get_current_user(request)
+        if not user:
+            raise HTTPException(401, "Silakan login")
+        if not any(user_has_permission(user, "laporan_harian", satu) for satu in aksi):
+            raise HTTPException(403, "Akses Laporan Harian tidak diizinkan")
+    return periksa
 
 
 def _laporan_harian_path(run: str, name: str) -> str:
@@ -29,11 +52,11 @@ def _laporan_harian_path(run: str, name: str) -> str:
     raw_run = str(run)
     safe_run = _re.sub(r"[^A-Za-z0-9_-]", "", raw_run)[:64]
     if not safe_run or safe_run != raw_run or "/" in name or "\\" in name or ".." in name:
-        raise ValueError("nama file tidak valid")
+        raise ValueError("Nama berkas laporan salah. Muat ulang halaman, lalu coba lagi.")
     return os.path.join(LH_RUNTIME_DIR, safe_run, name)
 
 
-@router.post("/laporan-harian/process")
+@router.post("/laporan-harian/process", dependencies=[Depends(wajib_izin("upload"))])
 async def laporan_harian_process(
     penjualan: Optional[UploadFile] = File(None),
     retur: Optional[UploadFile] = File(None),
@@ -53,17 +76,20 @@ async def laporan_harian_process(
     async def _save(uf, name):
         if uf is None:
             return None
-        p = _os.path.join(tmpdir, name)
+        p = _os.path.join(tmpdir, f"{name}.xlsx")
+        isi = await read_upload_file_limited(uf, max_bytes=LH_MAX_BYTES, label=f"Berkas {name}")
         with open(p, "wb") as f:
-            f.write(await uf.read())
+            f.write(isi)
         return p
 
-    penj_path = await _save(penjualan, "penjualan.xlsx")
-    ret_path = await _save(retur, "retur.xlsx")
-    fix_path = await _save(fix, "fix.xlsx")
-    stock_path = await _save(stock, "stock.xlsx")
-
     try:
+        try:
+            penj_path = await _save(penjualan, "penjualan")
+            ret_path = await _save(retur, "retur")
+            fix_path = await _save(fix, "fix")
+            stock_path = await _save(stock, "stok")
+        except ValueError as exc:
+            return ORJSONResponse({"ok": False, "error": str(exc)}, status_code=400)
         lk = LH.load_lookups_json()   # master GOLONGAN/JENIS PRODUK/Mapping_PIC workbook lama
         try:
             fix_rows = LH.load_inputs(penj_path, ret_path, fix_path, lk)
@@ -99,7 +125,7 @@ async def laporan_harian_process(
                 stock_spv = sorted({str(lk.map_spv[r[5]]) for r in stock_rows if lk.map_spv.get(r[5])})
             except Exception as exc:
                 return ORJSONResponse(
-                    {"ok": False, "error": f"Gagal memproses file stok: {exc}"},
+                    {"ok": False, "error": f"Berkas stok gagal dibaca: {exc}"},
                     status_code=400,
                 )
         files_written = []
@@ -108,17 +134,17 @@ async def laporan_harian_process(
         archive = None
         manager = None
         if write_files and run_id:
-            import json as _json, re as _re, datetime as _dt
+            import json as _json, re as _re
             safe_run = _re.sub(r"[^A-Za-z0-9_-]", "", str(run_id))[:64]
-            rdate = effective_report_date or _dt.date.today().strftime("%Y-%m-%d")
+            rdate = effective_report_date or wita_now().strftime("%Y-%m-%d")
             out_dir = _os.path.join(LH_RUNTIME_DIR, safe_run)
             try:
                 keywords = _json.loads(report_keywords or "[]")
                 if not isinstance(keywords, list):
-                    raise ValueError("report_keywords harus array")
+                    raise ValueError("isinya bukan daftar")
             except Exception as exc:
                 return ORJSONResponse(
-                    {"ok": False, "error": f"Keyword laporan tidak valid: {exc}"},
+                    {"ok": False, "error": f"Kata kunci laporan tidak terbaca: {exc}"},
                     status_code=400,
                 )
             # MSM tetap dibuat untuk unduhan bila CSV tidak mengatur emailnya.
@@ -153,8 +179,9 @@ async def laporan_harian_process(
             "unmatched_report_keywords": unmatched_report_keywords,
         })
     except Exception as e:
-        import traceback
-        return ORJSONResponse({"ok": False, "error": str(e), "trace": traceback.format_exc()[-1500:]}, status_code=500)
+        append_error_log("laporan_harian_process", e, {"run_id": run_id})
+        return ORJSONResponse({"ok": False, "error": "Laporan gagal diproses. Pastikan berkas yang diunggah adalah hasil "
+                               "ekspor Accurate berformat Excel, lalu coba lagi."}, status_code=500)
     finally:
         try:
             import shutil as _sh; _sh.rmtree(tmpdir, ignore_errors=True)
@@ -163,7 +190,7 @@ async def laporan_harian_process(
 
 
 
-@router.get("/laporan-harian/preview")
+@router.get("/laporan-harian/preview", dependencies=[Depends(wajib_izin("view"))])
 def laporan_harian_preview(run: str, name: str):
     """Baca maksimal 26 baris sheet pertama untuk review tanpa mengirim XLSX penuh ke Next.js."""
     from itertools import islice
@@ -173,7 +200,7 @@ def laporan_harian_preview(run: str, name: str):
     except ValueError as exc:
         return ORJSONResponse({"error": str(exc)}, status_code=400)
     if not os.path.isfile(path):
-        return ORJSONResponse({"error": "file tidak ditemukan"}, status_code=404)
+        return ORJSONResponse({"error": "Berkas laporan tidak ditemukan. Proses ulang laporannya."}, status_code=404)
 
     try:
         from python_calamine import CalamineWorkbook
@@ -202,13 +229,14 @@ def laporan_harian_preview(run: str, name: str):
         )
         return ORJSONResponse({"fileName": name, "sheetName": sheet_name, "matrix": matrix})
     except Exception:
-        return ORJSONResponse({"error": "Workbook hasil tidak dapat dibaca untuk review"}, status_code=422)
+        return ORJSONResponse({"error": "Berkas hasil tidak bisa ditampilkan. Unduh berkasnya, lalu buka di Excel."}, status_code=422)
     finally:
         if workbook is not None:
             workbook.close()
 
 
-@router.get("/laporan-harian/file")
+# view = unduhan/preview di layar; send = lampiran email (route send).
+@router.get("/laporan-harian/file", dependencies=[Depends(wajib_izin("view", "send"))])
 async def laporan_harian_file(run: str, name: str):
     """Stream 1 file laporan per-SPV (run-scoped). Guard path traversal."""
     try:
@@ -216,7 +244,7 @@ async def laporan_harian_file(run: str, name: str):
     except ValueError as exc:
         return ORJSONResponse({"error": str(exc)}, status_code=400)
     if not os.path.isfile(path):
-        return ORJSONResponse({"error": "file tidak ditemukan"}, status_code=404)
+        return ORJSONResponse({"error": "Berkas laporan tidak ditemukan. Proses ulang laporannya."}, status_code=404)
     media_type = (
         "application/zip" if name.lower().endswith(".zip")
         else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"

@@ -5,8 +5,8 @@
  * Caller: app/(dashboard)/finance/{Finance,posting}.tsx/ts, lib/accurate-write-attempt.ts, finance-ui.test.ts.
  * Dependensi: lib/finance-post-status (postStatusNote, teks C11), lib/promo-ui (tgl), tipe Tone.
  * Main Functions: izinFinance, statusTransfer, statusPosting, kodeTampil, tandaSelesai, lepasKunciLokal, kunciBaris, bedaPengajuan, potongKelompok, alasanTidakAda, saringCatatan, catatanPosting, alasanFaktur,
- *   rencanaPelunasan (tahap 3 owner 10 Des 2026: faktur lunas penuh di Accurate + potongan + selisih pembulatan), AKUN_POTONGAN, nilaiCek (cek persis 6 desimal; juga dipakai
- *   lib/accurate-write-attempt di server), jurnalLebihBayar, ruteBankPanin.
+ *   rencanaPelunasan (tahap 3 owner 10 Des 2026: faktur lunas penuh di Accurate + potongan + selisih pembulatan), nilaiTransfer, alasanTransfer (nominal SPPD rupiah bulat), AKUN_POTONGAN, nilaiCek (cek persis 6 desimal; juga dipakai
+ *   lib/accurate-write-attempt di server), jurnalLebihBayar, ruteBankPanin; CBD (owner 16 Des 2026): bagiCbd, cocokCbd, tanggalCbd, alasanCbd, alasanUlangCbd, tandaCbd, alasanBertandaCbd.
  * Side Effects: Tidak ada.
  */
 import type { Tone } from "@/components/fiori/core";
@@ -14,9 +14,9 @@ import { postStatusNote } from "@/lib/finance-post-status";
 import { tgl } from "@/lib/promo-ui";
 
 /** undefined = boleh; selain itu alasan nonaktif yang DITAMPILKAN (tanpa nama kunci izin mentah). */
-export type IzinFinance = { posting?: string; tujuan?: string; status?: string; selesaikan?: string; ekspor?: string };
+export type IzinFinance = { posting?: string; tujuan?: string; status?: string; bukti?: string; selesaikan?: string; ekspor?: string };
 
-const BUTUH_UBAH = "Akun Anda belum berwenang mengubah data Finance; minta admin menambahkan izin ubah Finance ke grup akses Anda.";
+const BUTUH_UBAH = "Akun Anda belum punya izin mengubah data Finance; minta admin menambahkan izin ubah Finance ke grup akses Anda.";
 
 /**
  * SATU tempat izin tombol Finance (D-01: owner setuju Claude menyusun draf matriks — ubah pemetaan di sini saja). Mengikuti
@@ -25,19 +25,21 @@ const BUTUH_UBAH = "Akun Anda belum berwenang mengubah data Finance; minta admin
  *   FastAPI /payments/finance/update (update ∧ transfer);
  * - tujuan (pemasok/rekening) = FastAPI /payments/finance/mapping → finance.update;
  * - status (Belum transfer / Kembalikan ke Pembayaran) = FastAPI /payments/finance/update → finance.update ∧ finance.transfer;
+ * - bukti (Tandai CBD sudah ditransfer, bersama `status`) = FastAPI /payments/finance/proof → finance.update ∧ finance.upload_proof;
  * - selesaikan (posting tidak pasti) = /api/finance/purchase-payment/resolve → finance.resolve_unknown (D-14, hanya Finance);
  * - ekspor = FastAPI /payments/finance/export → finance.view ∧ finance.export.
  */
 export function izinFinance(keys: ReadonlySet<string>): IzinFinance {
     const ubah = keys.has("finance.update") ? undefined : BUTUH_UBAH;
-    const transfer = ubah ?? (keys.has("finance.transfer") ? undefined : "Akun Anda belum berwenang mencatat status transfer; minta admin menambahkan izin transfer Finance.");
+    const transfer = ubah ?? (keys.has("finance.transfer") ? undefined : "Akun Anda belum punya izin mencatat status transfer; minta admin menambahkan izin transfer Finance.");
     const posting = ubah || transfer || !keys.has("finance.post_accurate") || !keys.has("finance.upload_proof");
     return {
-        posting: posting ? "Akun Anda belum berwenang mencatat transfer dan memposting ke Accurate; minta admin menambahkan izin posting Finance." : undefined,
+        posting: posting ? "Akun Anda belum punya izin mencatat transfer dan memposting ke Accurate; minta admin menambahkan izin posting Finance." : undefined,
         tujuan: ubah,
         status: transfer,
-        selesaikan: keys.has("finance.resolve_unknown") ? undefined : "Hanya Finance yang berwenang menyelesaikan posting tidak pasti.",
-        ekspor: keys.has("finance.view") && keys.has("finance.export") ? undefined : "Akun Anda belum berwenang mengekspor data Finance.",
+        bukti: ubah ?? (keys.has("finance.upload_proof") ? undefined : "Akun Anda belum punya izin mengunggah bukti transfer; minta admin menambahkan izin bukti transfer Finance."),
+        selesaikan: keys.has("finance.resolve_unknown") ? undefined : "Hanya Finance yang boleh menyelesaikan posting tidak pasti.",
+        ekspor: keys.has("finance.view") && keys.has("finance.export") ? undefined : "Akun Anda belum punya izin mengekspor data Finance.",
     };
 }
 
@@ -69,6 +71,9 @@ export type AttemptFinance = {
     createdAtWita: string;
     updatedAtWita: string;
     message: string;
+    /** Uang yang ditransfer di atas nilai Purchase Payment ini (0 = pas) dan percobaan Jurnal Umum-nya (null = belum pernah dikirim). */
+    lebihBayar?: number;
+    jurnal?: { status: "sending" | "stale" | "posted" | "unknown" | "failed"; number: string; updatedAtWita: string } | null;
 };
 
 export type KodePosting = "belum" | "sedang" | "terposting" | "tidak_pasti" | "gagal" | "tak_terbaca";
@@ -147,11 +152,11 @@ export function kunciBaris(p: { posting: StatusPosting; izin: IzinFinance; sumbe
     const sedang = kode === "sedang" ? "Sedang diposting dari sesi atau tab lain; tunggu hasilnya lalu muat ulang." : undefined;
     const tidakPasti = kodeTampil(kode, Boolean(p.kunciLokal)) === "tidak_pasti";
     const terposting = kode === "terposting";
-    const takTerbaca = kode === "tak_terbaca" && !tidakPasti ? "Status posting dari server tidak terbaca; muat ulang dulu." : undefined;
+    const takTerbaca = kode === "tak_terbaca" && !tidakPasti ? "Status posting tidak terbaca; muat ulang dulu." : undefined;
     // Putaran 2 B-1: unknown → posted di FastAPI hanya untuk pemegang izin selesaikan (finance.py post_status_conflict) — tanpa
     // itu tombolnya ditolak server lalu menulis catatan unknown lagi.
     const catatHanyaFinance = catatanTertinggal && p.posting.catatanTidakPasti && p.izin.selesaikan
-        ? "Catatan Finance pengajuan ini masih Tidak pasti; hanya Finance yang berwenang mencatat hasil posting ini. Minta Finance membuka pengajuan ini; tidak ada yang perlu dikirim ulang."
+        ? "Catatan Finance pengajuan ini masih Tidak pasti; hanya Finance yang boleh mencatat hasil posting ini. Minta Finance membuka pengajuan ini; tidak ada yang perlu dikirim ulang."
         : undefined;
     return {
         posting: takTerbaca ?? sedang ?? catatHanyaFinance
@@ -225,8 +230,9 @@ export function potongKelompok(params: string[], maks = 100, maksKarakter = 6000
 }
 
 type PengajuanBanding = {
-    total_nilai: number; status_pembayaran: string; accurate_post_status?: string;
+    total_nilai: number; nilai_transfer?: number; status_pembayaran: string; accurate_post_status?: string;
     detail_invoices: Array<{ invoiceNo: string; paymentAmount: number; potonganRinci?: Record<string, number> }>;
+    potongan_rinci?: Record<string, number>;
 };
 
 /**
@@ -235,9 +241,11 @@ type PengajuanBanding = {
  */
 export function bedaPengajuan(lama: PengajuanBanding, kini: PengajuanBanding | undefined): string | undefined {
     if (!kini) return "pengajuan tidak ada lagi di daftar";
-    if (Number(lama.total_nilai || 0) !== Number(kini.total_nilai || 0)) return "nilai dibayar";
+    if (Number(lama.total_nilai || 0) !== Number(kini.total_nilai || 0) || nilaiTransfer(lama) !== nilaiTransfer(kini)) return "nilai dibayar";
     const faktur = (x: PengajuanBanding) => (x.detail_invoices || []).map((d) => `${String(d.invoiceNo).trim()}=${Number(d.paymentAmount || 0)}`).sort().join("|");
     if (faktur(lama) !== faktur(kini)) return "faktur atau nilainya";
+    const isi = (x: Record<string, number> | undefined) => Object.entries(x ?? {}).sort().join(";");
+    if (isi(lama.potongan_rinci) !== isi(kini.potongan_rinci)) return "pembagian potongan";
     const rinci = (x: PengajuanBanding) => (x.detail_invoices || []).map((d) => `${String(d.invoiceNo).trim()}=${Object.entries(d.potonganRinci ?? {}).sort().join(";")}`).sort().join("|");
     if (rinci(lama) !== rinci(kini)) return "pembagian potongan";
     if (String(lama.status_pembayaran || "") !== String(kini.status_pembayaran || "")) return "status transfer";
@@ -249,7 +257,7 @@ export function bedaPengajuan(lama: PengajuanBanding, kini: PengajuanBanding | u
 export function alasanFaktur(detail: Array<{ invoiceNo: string }> | undefined): string | undefined {
     if (!detail?.length) return "Pengajuan tanpa faktur; lengkapi di Pembayaran sebelum posting.";
     const salah = detail.filter((d) => { const n = String(d.invoiceNo || "").trim().toUpperCase(); return !n || n === "BELUM ADA"; }).length;
-    return salah ? `${salah} faktur bernomor kosong/BELUM ADA; lengkapi di Pembayaran sebelum posting.` : undefined;
+    return salah ? `${salah} faktur belum punya nomor; lengkapi di Pembayaran sebelum posting.` : undefined;
 }
 
 // ── Tahap 3 (owner 10 Des 2026): pelunasan Faktur Pembelian di Accurate LENGKAP dengan potongan ─────────────────────────────────
@@ -266,10 +274,13 @@ export const AKUN_POTONGAN: Record<string, { no: string; nama: string }> = {
 export const AKUN_PEMBULATAN = { no: "600136", nama: "Selisih Pembulatan" };
 /** ponytail: batas pembulatan otomatis per faktur; di atasnya sisa tagihan harus dijelaskan (potongan di pengajuan) — bukan ditebak. */
 export const BATAS_PEMBULATAN = 1000;
-/** Owner 16 Des 2026: invoice principal dibulatkan ke rupiah penuh bisa melebihi sisa Accurate (berpecahan). Lebih ≤ Rp 1 per faktur =
- *  nilai pelunasan mengikuti sisa faktur, seperti kebiasaan Finance (75 dari 200 nilai cek berpecahan, diskon negatif tidak pernah ada). */
-export const BATAS_LEBIH_BAYAR = 1;
-/** Owner 16 Des 2026: kelebihan transfer dicatat lewat Jurnal Umum (debit akun ini, kredit rekening bank), bukan di Purchase Payment. */
+/** Owner 16 Des 2026: invoice principal dibulatkan ke rupiah penuh bisa melebihi sisa Accurate (berpecahan). Lebih sampai batas
+ *  ini per faktur = nilai pelunasan mengikuti sisa faktur, kelebihannya dijurnal (jurnalLebihBayar), seperti kebiasaan Finance (diskon negatif
+ *  tidak pernah ada). Awalnya Rp 1; dinaikkan owner 16 Des 2026. Di atasnya, atau di atas sisa fakturnya sendiri
+ *  (faktur hampir lunas), ditolak: kemungkinan salah bayar. */
+export const BATAS_LEBIH_BAYAR = 10_000;
+/** Owner 16 Des 2026: kelebihan transfer dicatat lewat Jurnal Umum (debit akun ini, kredit rekening bank), bukan di Purchase Payment.
+ *  Dibuat server sesudah Purchase Payment terposting (lib/jurnal-lebih-bayar). */
 export const AKUN_UTANG = { no: "210101", nama: "Utang Usaha IDR" };
 /** Satu-satunya akun yang boleh muncul sebagai diskon pelunasan (diperiksa lagi di server: normalizePurchasePaymentPayload). */
 export const AKUN_DISKON_SAH = [...Object.values(AKUN_POTONGAN).map((a) => a.no), AKUN_PEMBULATAN.no];
@@ -277,11 +288,12 @@ export const AKUN_DISKON_SAH = [...Object.values(AKUN_POTONGAN).map((a) => a.no)
 /** Rute Bank Panin (SPPD) dibayar dari rekening Panin Dubai; selain itu rekening tujuan principal (mapping Finance). */
 export const ruteBankPanin = (paymentMethod: string | undefined) => /panin/i.test(paymentMethod ?? "") && !/non/i.test(paymentMethod ?? "");
 
-/** potonganRinci = potongan per jenis (kunci AKUN_POTONGAN), berjumlah `potongan`. */
-export type FakturBayar = { invoiceNo: string; paymentAmount: number; potongan?: number; potonganRinci?: Record<string, number>; catatan?: string };
-/** branchId 0 = cabang tidak terbaca. */
-export type FakturAccurate = { number: string; sisa: number; vendorNo: string; branchId: number; branchName: string };
-export type BarisRencana = { invoiceNo: string; sisa: number; bayar: number; potongan: number; rincian: Array<{ no: string; nama: string; jumlah: number }>; pembulatan: number };
+/** potonganRinci = potongan per jenis (kunci AKUN_POTONGAN), berjumlah `potongan`. `persis` = paymentAmount dihitung dari sisa Accurate
+ *  (bagiCbd), jadi dipakai sampai 6 desimal; tanpa itu dibulatkan sen seperti isian pengajuan. */
+export type FakturBayar = { invoiceNo: string; paymentAmount: number; potongan?: number; potonganRinci?: Record<string, number>; catatan?: string; persis?: true };
+/** branchId 0 = cabang tidak terbaca. `tanggal` = YYYY-MM-DD ("" tak terbaca). */
+export type FakturAccurate = { number: string; sisa: number; vendorNo: string; branchId: number; branchName: string; tanggal?: string; cbd?: string };
+export type BarisRencana = { invoiceNo: string; sisa: number; bayar: number; potongan: number; rincian: Array<{ no: string; nama: string; jumlah: number }>; pembulatan: number; /** Transfer di atas sisa faktur. */ lebih: number };
 export type DetailPelunasan = { invoiceNo: string; paymentAmount: number; detailDiscount?: Array<{ accountNo: string; amount: number; discountNotes: string }> };
 /** lebihBayar = uang yang ditransfer − chequeAmount bila ada faktur lebih bayar (≥ 1 sen; selain itu 0): dijurnal Finance, lihat jurnalLebihBayar. */
 export type Rencana =
@@ -293,7 +305,7 @@ const mikro = (x: number) => Math.round(x * 1e6) / 1e6;
 const rp = (x: number) => `Rp ${sen(x).toLocaleString("id-ID", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 /** Nilai yang harus disalin persis ke Accurate (6 desimal, seperti yang Accurate simpan). */
 export const rpPersis = (x: number) => `Rp ${mikro(x).toLocaleString("id-ID", { maximumFractionDigits: 6 })}`;
-/** Baris Jurnal Umum untuk kelebihan transfer (contoh owner: JV 19 Nov 2026). Dibuat manual: izin OAuth aplikasi tanpa jurnal. */
+/** Kalimat Jurnal Umum kelebihan transfer untuk dialog dan tombolnya (contoh owner: JV 19 Nov 2026). */
 export const jurnalLebihBayar = (lebih: number, bankNo: string) =>
     `Jurnal Umum ${rpPersis(lebih)}: debit ${AKUN_UTANG.no} ${AKUN_UTANG.nama}, kredit ${bankNo}`;
 
@@ -302,6 +314,18 @@ export const nilaiCek = (detail: DetailPelunasan[]) => {
     const bulat = (x: number) => Math.round(x * 1e6);
     return detail.reduce((t, d) => t + bulat(d.paymentAmount) - (d.detailDiscount ?? []).reduce((a, x) => a + bulat(x.amount), 0), 0) / 1e6;
 };
+
+/** Uang yang benar-benar keluar dari bank: rute Panin = nominal SPPD (`nilai_transfer` dari FastAPI, rupiah bulat per baris surat); selain
+ *  itu nilai bayar pengajuan apa adanya. */
+export const nilaiTransfer = (r: { total_nilai: number; nilai_transfer?: number }) => Number(r.nilai_transfer ?? r.total_nilai ?? 0);
+
+/** Nominal SPPD hanya boleh beda dari nilai bayar sebesar pembulatannya (≤ Rp 0,50 per baris surat + sen; baris ≤ rekaman pengajuan). Lebih dari
+ *  itu surat dan pengajuan tidak lagi sama: ditahan, tidak ditebak mana uang yang keluar. */
+export function alasanTransfer(r: { total_nilai: number; nilai_transfer?: number; detail_invoices: unknown[]; performa?: unknown[] }): string | undefined {
+    const rekaman = r.performa?.length || r.detail_invoices.length;
+    return Math.abs(nilaiTransfer(r) - Number(r.total_nilai || 0)) <= 0.51 * rekaman ? undefined
+        : `Nominal SPPD (${rp(nilaiTransfer(r))}) berbeda dari nilai bayar pengajuan ini (${rp(r.total_nilai)}). Periksa berapa yang ditransfer bank, lalu lunasi manual di Accurate atau kembalikan ke Pembayaran.`;
+}
 
 /** Potongan satu faktur per akun, jumlahnya tepat `potongan` (jenis terakhir = sisanya); undefined = jenis kosong/asing atau tidak berjumlah sama. */
 function rinciAkun(potongan: number, rinci: Record<string, number> | undefined): BarisRencana["rincian"] | undefined {
@@ -315,6 +339,24 @@ function rinciAkun(potongan: number, rinci: Record<string, number> | undefined):
     }).filter((x) => x.jumlah > 0);
 }
 
+const nilaiBayar = (f: FakturBayar) => (f.persis ? mikro : sen)(Number(f.paymentAmount) || 0);
+const nilaiPotongan = (f: FakturBayar) => sen(Number(f.potongan) || 0);
+
+/** Bagi `geser` (nominal surat − Σ nilai bayar) ke faktur: dulu yang mengurangi lebih/kurang bayarnya sendiri, lalu dari faktur terakhir ke
+ *  yang masih di dalam batas pembulatan / lebih bayar, supaya urutan faktur tidak membuat pengajuan ditolak. Tidak muat = faktur terakhir. */
+function bagiGeser(geser: number, faktur: Array<{ sisa: number; selisih: number }>): number[] {
+    const hasil = faktur.map(() => 0);
+    const ambil = (i: number, ruang: number) => {
+        const x = geser > 0 ? Math.min(geser, Math.max(0, ruang)) : Math.max(geser, Math.min(0, ruang));
+        hasil[i] = mikro(hasil[i] + x);
+        geser = mikro(geser - x);
+    };
+    faktur.forEach((f, i) => ambil(i, f.selisih));
+    for (let i = faktur.length - 1; i >= 0; i--) ambil(i, faktur[i].selisih - hasil[i] + (geser > 0 ? Math.min(BATAS_LEBIH_BAYAR, faktur[i].sisa) : -BATAS_PEMBULATAN));
+    hasil[hasil.length - 1] = mikro(hasil[hasil.length - 1] + geser);
+    return hasil;
+}
+
 /**
  * Rencana pelunasan satu pengajuan dari SISA TAGIHAN Accurate yang dibaca langsung: tiap faktur dilunasi penuh = bayar (transfer) +
  * potongan pengajuan (satu baris diskon per jenis) + selisih pembulatan (≤ BATAS_PEMBULATAN, akun 600136). Ditolak (tidak ada yang dikirim):
@@ -323,18 +365,24 @@ function rinciAkun(potongan: number, rinci: Record<string, number> | undefined):
  * (lebih dari BATAS_LEBIH_BAYAR), atau sisa belum terjelaskan > BATAS_PEMBULATAN. Lebih bayar di bawah batas = bayar disesuaikan ke sisa.
  * Nilai cek PERSIS 6 desimal (nilaiCek), tidak dibulatkan sen: lebih Rp 0,00024 saja ditolak Accurate ("Nilai Pembayaran melebihi total
  * pembayaran!", 16 Des 2026), dan semua pelunasan berpecahan yang ada di Accurate nilai ceknya persis.
+ * `ditransfer` = uang yang keluar bila bukan Σ paymentAmount: SPPD mencetak rupiah bulat (jurnal 19 Des 2026 kebesaran Rp 0,40 karena
+ * ini). Bedanya dibagi bagiGeser: turun = pembulatan 600136, naik = dijurnal.
  */
-export function rencanaPelunasan(faktur: FakturBayar[], accurate: FakturAccurate[]): Rencana {
+export function rencanaPelunasan(faktur: FakturBayar[], accurate: FakturAccurate[], ditransfer?: number): Rencana {
     if (!faktur.length) return { ok: false, alasan: "Pengajuan tanpa faktur." };
     const peta = new Map(accurate.map((f) => [f.number.trim().toUpperCase(), f]));
     const baris: BarisRencana[] = [];
     const detailInvoice: DetailPelunasan[] = [];
     const vendor = new Set<string>();
     const cabang = new Map<number, string>();
-    let transfer = 0;
+    const transfer = ditransfer ?? faktur.reduce((t, f) => t + (Number(f.paymentAmount) || 0), 0);
+    const geser = ditransfer === undefined ? [] : bagiGeser(mikro(ditransfer - faktur.reduce((t, f) => t + nilaiBayar(f), 0)), faktur.map((f) => {
+        const sisa = peta.get(f.invoiceNo.trim().toUpperCase())?.sisa ?? 0; // tidak ada di Accurate = ditolak di bawah
+        return { sisa, selisih: mikro(sisa - nilaiBayar(f) - nilaiPotongan(f)) };
+    }));
     let adaLebih = false;
     const dilihat = new Set<string>();
-    for (const f of faktur) {
+    for (const [i, f] of faktur.entries()) {
         const no = f.invoiceNo.trim();
         // Tinjauan tahap 3: faktur yang sama dua kali = dua pelunasan penuh dalam satu kiriman (lunas dobel).
         if (dilihat.has(no.toUpperCase())) return { ok: false, alasan: `Faktur ${no} muncul dua kali di pengajuan ini.` };
@@ -345,13 +393,16 @@ export function rencanaPelunasan(faktur: FakturBayar[], accurate: FakturAccurate
         if (!(acc.branchId > 0)) return { ok: false, alasan: `Cabang faktur ${no} di Accurate tidak terbaca.` };
         cabang.set(acc.branchId, acc.branchName);
         if (!(acc.sisa > 0.5)) return { ok: false, alasan: `Faktur ${no} sudah lunas di Accurate; tidak ada yang perlu dibayar.` };
-        let bayar = sen(Number(f.paymentAmount) || 0);
-        const potongan = sen(Number(f.potongan) || 0);
+        let bayar = nilaiBayar(f);
+        const potongan = nilaiPotongan(f);
         const rincian = potongan > 0 ? rinciAkun(potongan, f.potonganRinci) : [];
         if (!rincian) return { ok: false, alasan: `Jenis potongan ${no} belum diisi di pengajuan (klaim principal / potongan pembelian); kembalikan ke Pembayaran (Ajukan Ulang) lalu isi.` };
         if (!(bayar > 0)) return { ok: false, alasan: `Nilai bayar ${no} kosong.` };
+        bayar = mikro(bayar + (geser[i] ?? 0));
         let selisih = mikro(acc.sisa - bayar - potongan);
-        if (selisih < -BATAS_LEBIH_BAYAR) return { ok: false, alasan: `Bayar + potongan ${no} (${rp(bayar + potongan)}) melebihi sisa tagihan di Accurate (${rp(acc.sisa)}).` };
+        const batasLebih = Math.min(BATAS_LEBIH_BAYAR, acc.sisa);
+        if (selisih < -batasLebih) return { ok: false, alasan: `Bayar + potongan ${no} (${rp(bayar + potongan)}) melebihi sisa tagihan di Accurate (${rp(acc.sisa)}) lebih dari ${rp(batasLebih)}; periksa nilai bayarnya.` };
+        const lebihFaktur = Math.max(0, -selisih);
         if (selisih < 0) { adaLebih = true; bayar = mikro(acc.sisa - potongan); selisih = 0; }
         if (!(bayar > 0)) return { ok: false, alasan: `Potongan ${no} (${rp(potongan)}) menghabiskan sisa tagihan di Accurate (${rp(acc.sisa)}); tidak ada yang ditransfer.` };
         if (selisih > BATAS_PEMBULATAN) {
@@ -362,8 +413,7 @@ export function rencanaPelunasan(faktur: FakturBayar[], accurate: FakturAccurate
         for (const r of rincian) diskon.push({ accountNo: r.no, amount: r.jumlah, discountNotes: (f.catatan?.trim() ? (rincian.length > 1 ? `${r.nama}: ${f.catatan.trim()}` : f.catatan.trim()) : r.nama).slice(0, 50) });
         if (selisih > 0) diskon.push({ accountNo: AKUN_PEMBULATAN.no, amount: selisih, discountNotes: AKUN_PEMBULATAN.nama });
         detailInvoice.push({ invoiceNo: no, paymentAmount: acc.sisa, ...(diskon.length ? { detailDiscount: diskon } : {}) });
-        baris.push({ invoiceNo: no, sisa: acc.sisa, bayar, potongan, rincian, pembulatan: selisih });
-        transfer += Number(f.paymentAmount);
+        baris.push({ invoiceNo: no, sisa: acc.sisa, bayar, potongan, rincian, pembulatan: selisih, lebih: lebihFaktur });
     }
     if (vendor.size !== 1) return { ok: false, alasan: `Faktur pengajuan ini milik ${vendor.size} pemasok Accurate berbeda (${[...vendor].join(", ")}); satu pelunasan hanya untuk satu pemasok.` };
     if (cabang.size !== 1) return { ok: false, alasan: `Faktur pengajuan ini milik ${cabang.size} cabang Accurate berbeda (${[...cabang.values()].join(", ")}); satu pelunasan hanya untuk satu cabang. Kembalikan ke Pembayaran (Ajukan Ulang) lalu pisahkan per cabang.` };
@@ -373,3 +423,82 @@ export function rencanaPelunasan(faktur: FakturBayar[], accurate: FakturAccurate
     const lebih = adaLebih ? mikro(transfer - chequeAmount) : 0;
     return { ok: true, vendorNo, branchId, branchName, chequeAmount, lebihBayar: lebih >= 0.01 ? lebih : 0, detailInvoice, baris, jejak: JSON.stringify({ vendorNo, branchId, chequeAmount, detailInvoice }) };
 }
+
+// ── CBD (bayar di muka) dilunasi lewat LPB yang datang kemudian — owner 16 Des 2026 ─────────────────────────────────────────────
+/** "SI 1 (PO 2) /DO-3 (CBD TGL 4/12/26)" -> "CBD TGL 4/12/26" (cara gudang/Finance menandai barang yang sudah dibayar di muka). */
+export const tandaCbd = (keterangan: unknown): string => (/\bCBD\b[^\n)]*/i.exec(String(keterangan ?? ""))?.[0] ?? "").trim().slice(0, 40);
+
+/** LPB bertanda CBD hanya boleh dilunasi lewat pengajuan CBD-nya, termasuk bila terlanjur diajukan biasa; undefined = tidak bertanda.
+ *  Diperiksa di layar Finance (tanda sinkron + bacaan langsung) DAN di server posting (periksaTerhadapSisa). */
+export const alasanBertandaCbd = (nomor: string, cbd: string | undefined): string | undefined => cbd
+    ? `Faktur ${nomor} bertanda ${cbd} di Accurate, jadi sudah dibayar di muka. Jangan dibayar lagi: kembalikan ke Pembayaran, lalu hubungkan ke CBD-nya.` : undefined;
+
+/** Alasan pengajuan bukan LPB belum bisa diposting; undefined = LPB, atau CBD yang sudah punya LPB terhubung. */
+export function alasanCbd(tipe: string, lpbTerhubung: number | undefined): string | undefined {
+    if (tipe === "LPB" || (tipe === "CBD" && Number(lpbTerhubung) > 0)) return undefined;
+    return tipe === "CBD" ? "CBD ini belum dihubungkan ke LPB. Setelah LPB-nya datang, tekan Hubungkan LPB, baru diposting."
+        : `${tipe} tidak punya Faktur Pembelian di Accurate; pelunasannya dicatat manual di Accurate.`;
+}
+
+/** Alasan CBD tidak bisa dikembalikan ke Pembayaran (cermin finance.py post_status_conflict): uangnya sudah keluar, atau masih punya LPB. */
+export function alasanUlangCbd(r: { tipe_pengajuan: string; status_pembayaran: string; lpb_terhubung?: number }): string | undefined {
+    if (r.tipe_pengajuan !== "CBD") return undefined;
+    if (/sudah/i.test(r.status_pembayaran)) return "CBD ini sudah ditandai ditransfer; tandai Belum transfer dulu bila uangnya ternyata tidak keluar.";
+    return r.lpb_terhubung ? "CBD ini masih terhubung ke LPB; lepas hubungannya dulu." : undefined;
+}
+
+/** Kelebihan transfer CBD yang boleh per LPB = pembulatan rupiah saja (owner 16 Des 2026: nilai CBD beda = DITAHAN). Sengaja TIDAK
+ *  mengikuti BATAS_LEBIH_BAYAR: batas itu berlaku per faktur, jadi menaikkannya akan mengalikan kelonggaran dengan jumlah LPB di CBD. */
+const LEBIH_CBD = 0.99;
+/** Selisih (tagihan LPB − transfer − potongan) yang boleh diposting; dipakai juga dialog Hubungkan supaya "cocok" berarti sama. */
+export const cocokCbd = (selisih: number, jumlahLpb: number) => selisih <= BATAS_PEMBULATAN && selisih >= -LEBIH_CBD * jumlahLpb;
+
+/**
+ * Satu transfer CBD + potongannya dibagi ke SEMUA LPB terhubung menurut sisa tagihan Accurate, supaya rencanaPelunasan melunasi tiap
+ * LPB penuh. Nilainya harus cocok: LPB = transfer + potongan, kurang ≤ BATAS_PEMBULATAN untuk seluruh CBD (dicatat pembulatan di LPB
+ * terbesar), lebih ≤ LEBIH_CBD per LPB (dijurnal). Di luar itu DITAHAN, tidak ada LPB yang dilunasi sebagian. Potongan diletakkan
+ * di LPB terbesar, seperti kebiasaan Finance di Accurate; meluap ke LPB berikutnya bila tidak cukup.
+ */
+export function bagiCbd(p: { dibayar: number; potonganRinci: Record<string, number>; totalPotongan: number; catatan?: string }, lpb: string[], accurate: FakturAccurate[]): { ok: true; faktur: FakturBayar[] } | { ok: false; alasan: string } {
+    const peta = new Map(accurate.map((f) => [f.number.trim().toUpperCase(), f]));
+    for (const no of lpb) {
+        const f = peta.get(no.trim().toUpperCase());
+        if (!f) return { ok: false, alasan: `Faktur ${no} tidak ditemukan di Accurate.` };
+        if (!(f.sisa > 0.5)) return { ok: false, alasan: `Faktur ${no} sudah lunas di Accurate; lepas dari CBD ini bila dibayar lewat pembayaran lain.` };
+    }
+    const rinci = Object.entries(p.potonganRinci).filter(([, n]) => n > 0);
+    const potongan = sen(rinci.reduce((t, [, n]) => t + n, 0));
+    if (Math.abs(potongan - sen(p.totalPotongan)) > 0.015) return { ok: false, alasan: `Jenis potongan CBD (${rp(p.totalPotongan)}) belum diisi; tekan Ubah potongan CBD lalu isi klaim atau potongan pembeliannya.` };
+    const sisa = lpb.map((no) => peta.get(no.trim().toUpperCase())!.sisa);
+    const total = mikro(sisa.reduce((t, n) => t + n, 0));
+    const selisih = mikro(total - p.dibayar - potongan);
+    const rumus = `LPB terhubung ${rp(total)}, CBD ditransfer ${rp(p.dibayar)}${potongan ? ` + potongan ${rp(potongan)}` : ""}`;
+    if (selisih > BATAS_PEMBULATAN) return { ok: false, alasan: `${rumus}: transfernya kurang ${rp(selisih)}. Periksa LPB yang dihubungkan, atau isi potongan klaim/pembelian yang menjelaskannya.` };
+    if (!cocokCbd(selisih, lpb.length)) return { ok: false, alasan: `${rumus}: transfernya lebih ${rp(-selisih)}. Hubungkan LPB lain dari CBD ini yang sudah datang, atau tunggu LPB berikutnya.` };
+    const faktur: FakturBayar[] = lpb.map((no, i) => ({ invoiceNo: no, paymentAmount: sisa[i], potongan: 0, potonganRinci: {}, catatan: p.catatan, persis: true }));
+    const urut = [...faktur].sort((a, b) => b.paymentAmount - a.paymentAmount);
+    if (selisih >= 0) urut[0].paymentAmount = mikro(urut[0].paymentAmount - selisih);
+    else for (let lebih = -selisih, i = 0; lebih > 0 && i < urut.length; i++) {
+        const x = Math.min(lebih, LEBIH_CBD);
+        urut[i].paymentAmount = mikro(urut[i].paymentAmount + x);
+        lebih = mikro(lebih - x);
+    }
+    for (const [jenis, n] of rinci) {
+        let belum = sen(n);
+        for (const f of urut) {
+            const muat = Math.min(belum, Math.floor(f.paymentAmount - 1)); // sisakan uang transfer ≥ Rp 1 di tiap LPB
+            if (!(muat > 0)) continue;
+            f.paymentAmount = mikro(f.paymentAmount - muat);
+            f.potongan = sen(f.potongan! + muat);
+            f.potonganRinci![jenis] = muat;
+            belum = sen(belum - muat);
+            if (!(belum > 0)) break;
+        }
+        if (belum > 0) return { ok: false, alasan: `${rumus}: potongannya menghabiskan tagihan LPB; tidak ada uang transfer yang bisa dilunasi.` };
+    }
+    return { ok: true, faktur };
+}
+
+/** Tanggal pelunasan CBD di Accurate = tanggal LPB terakhir bila lebih baru dari transfernya (12/12 pelunasan CBD Finance: tidak pernah
+ *  sebelum LPB-nya); tanggal transfer ditulis di keterangan. Keduanya YYYY-MM-DD. */
+export const tanggalCbd = (transfer: string, lpbTerakhir: string | undefined) => (lpbTerakhir && lpbTerakhir > transfer ? lpbTerakhir : transfer);

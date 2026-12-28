@@ -28,10 +28,10 @@ export async function jawabRiwayat(request: NextRequest, target: { userId: strin
 
     const q = request.nextUrl.searchParams;
     const limit = q.get("limit") === null ? 50 : Number(q.get("limit"));
-    if (!Number.isInteger(limit) || limit < 1 || limit > 200) return galat(400, "INPUT_TIDAK_VALID", "limit harus 1–200.");
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) return galat(400, "INPUT_TIDAK_VALID", "Jumlah baris harus 1 sampai 200.");
     const c = q.get("cursor");
     const kursor = c ? bacaKursor(c) : null;
-    if (c && !kursor) return galat(400, "INPUT_TIDAK_VALID", "cursor tidak valid.");
+    if (c && !kursor) return galat(400, "INPUT_TIDAK_VALID", "Lanjutan riwayat tidak dikenali. Muat ulang halaman.");
 
     const l = permissionAuditLog;
     const syarat: SQL[] = ["userId" in target ? eq(l.targetUserId, target.userId) : eq(l.targetGroupId, target.groupId)];

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { getSmControl, namaDalamCakupan, namaSmBoleh, resolveScope, saveSmControl } from "@/lib/form-kontrol";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 // FK-MSM putaran 2: nama SM dari sesi — SM hanya atas namanya, admin/manager/admin_sales semua, peran lain 403; nama klien lain = 403.
 
@@ -20,8 +21,8 @@ export async function GET(req: Request) {
 
         const rows = await getSmControl(smName, dateStr);
         return NextResponse.json({ rows, total: rows.length });
-    } catch {
-        return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("sm-control GET", e);
     }
 }
 
@@ -44,7 +45,7 @@ export async function POST(req: Request) {
             coachingNote, deviations, followUp, createdBy: session.user.id,
         });
         return NextResponse.json({ success: true, id });
-    } catch {
-        return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("sm-control POST", e);
     }
 }

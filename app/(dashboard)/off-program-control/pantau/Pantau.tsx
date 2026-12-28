@@ -16,7 +16,7 @@ import { FilterBar, FormField, useLoad, type Load } from "@/components/fiori/int
 import { formatPeriodForPrint } from "@/lib/off-program-control/helpers";
 import { ALUR_TAHAP, periodeBatch, tanggalOpc } from "@/lib/opc-ui";
 import { rupiah } from "@/lib/promo-ui";
-import { KOSONG, sebabHttp, tanggalWita } from "@/lib/tampil";
+import { KOSONG, kecilAwal, sebabHttp, tanggalWita } from "@/lib/tampil";
 
 // Bentuk respons GET /api/off-program-control/pantau.
 type ItemPantau = {
@@ -41,7 +41,7 @@ async function muat(): Promise<Load<DataPantau>> {
         const res = await fetch("/api/off-program-control/pantau", { credentials: "include", cache: "no-store" });
         const data = (await res.json().catch(() => null)) as (DataPantau & { ok?: boolean; error?: string }) | null;
         if (res.ok && data?.ok) return { status: "siap", data };
-        if (res.status === 403) return { status: "galat", error: `${umum} Akun Anda belum punya izin Pantau Pengajuan; minta admin menambahkannya ke grup akses.` };
+        if (res.status === 403) return { status: "galat", error: `${umum} Akun Anda belum punya izin Pantau Pengajuan. Minta admin menambahkannya di grup akses Anda.` };
         return { status: "galat", error: `${umum} ${sebabHttp(res.status)}` };
     } catch {
         return { status: "galat", error: `${umum} ${sebabHttp(0)}` };
@@ -87,7 +87,7 @@ export default function Pantau() {
                     </p>
                 )}
                 {cakupan.takDikenal.length > 0 && (
-                    <MessageStrip tone="warn" title="Sebagian principal belum dikenal sistem:">
+                    <MessageStrip tone="warn" title="Sebagian principal belum dikenali:">
                         {cakupan.takDikenal.join(", ")}. Pengajuan untuk principal ini belum bisa ditampilkan. Minta admin menambahkan ejaan ini sebagai
                         alias di Data Principal.
                     </MessageStrip>
@@ -113,7 +113,7 @@ export default function Pantau() {
                         </p>
                         {tampil.length === 0
                             ? <div className="fi-panel"><EmptyState title="Tidak ada pengajuan yang cocok" message="Ubah kata pencarian atau pilih principal lain."
-                                action={<Button onClick={reset}>Hapus saringan</Button>} /></div>
+                                action={<Button onClick={reset}>Hapus filter</Button>} /></div>
                             : tampil.map((b) => <KartuPengajuan key={b.noPengajuan} b={b} kunci={kunci} />)}
                     </>
                 )}
@@ -124,7 +124,7 @@ export default function Pantau() {
     return (
         <div className="fi-page">
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman">
+                <nav aria-label="Lokasi halaman">
                     <ol className="fi-crumb">
                         <li><span>Promo &amp; Klaim</span></li>
                         <li><span aria-current="page">Pantau Pengajuan</span></li>
@@ -136,8 +136,7 @@ export default function Pantau() {
                     <Button icon={<RefreshCw className="fi-icon" aria-hidden />} busy={load.status === "memuat" && Boolean(data)} onClick={muatUlang}>Muat ulang</Button>
                 </div>
                 <p>
-                    Pengajuan promo untuk principal yang Anda tangani: sudah sampai tahap mana, sudah dibayar atau belum, dan bukti bayarnya.
-                    Halaman ini hanya untuk melihat; tidak ada yang bisa diubah dari sini.
+                    Tahap, status bayar, dan bukti bayar pengajuan promo principal Anda. Di sini Anda hanya bisa melihat.
                 </p>
             </header>
             {isi}
@@ -158,7 +157,7 @@ function KartuPengajuan({ b, kunci }: { b: PengajuanPantau; kunci: string }) {
     const dari = ALUR_TAHAP.length;
     const ke = b.tahap.posisi + 1;
     const teksTahap = batal ? "Pengajuan dibatalkan dan tidak dilanjutkan."
-        : selesai ? `Selesai, tahap ${dari} dari ${dari}.` : `Tahap ${ke} dari ${dari}: ${b.tahap.label.toLowerCase()}.`;
+        : selesai ? `Selesai, tahap ${dari} dari ${dari}.` : `Tahap ${ke} dari ${dari}: ${kecilAwal(b.tahap.label)}.`;
     const bayar = ringkasBayar(b);
     const cocokToko = kunci ? b.items.filter((i) => kecil(i.toko).includes(kunci)).length : 0;
     return (

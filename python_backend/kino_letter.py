@@ -202,7 +202,7 @@ def match_products(rows, items, warnings):
         if len(produk) != 1:
             if cocok:
                 warnings.append(f"Baris {row['no']}: '{row['kelompok']}' cocok dengan {len(produk)} produk master "
-                                f"({', '.join(sorted(str(i['kode_barang']) for _, i in cocok))}); kode tidak diisi, pilih manual.")
+                                f"({', '.join(sorted(str(i['kode_barang']) for _, i in cocok))}), jadi kodenya belum diisi. Pilih sendiri barangnya.")
             # Tidak cocok persis: `match_groups` mencoba lagi lewat singkatan dan melapor sendiri.
             continue
         barang = [item for _, item in cocok]
@@ -211,7 +211,7 @@ def match_products(rows, items, warnings):
             nilai = {str(item.get(field, "") or "").strip() for item in barang} - {""}
             if len(nilai) == 1:
                 row[field] = nilai.pop()
-        warnings.append(f"Baris {row['no']}: kode {row['kode_barangs']} dicocokkan dari nama produk surat "
+        warnings.append(f"Baris {row['no']}: kode {row['kode_barangs']} dicari dari nama produk di surat "
                         f"'{row['ketentuan'].replace('Setiap pembelian ', '')}'.")
 
 
@@ -339,7 +339,7 @@ def match_groups(rows, items, warnings):
                      and _tercakup(kata, _token_master(it.get("nama_barang"))))]
         # Satu produk berukuran dalam dua kemasan (BLR dan JAR) yang tidak disebut surat = ambigu.
         if ukuran and len({kemasan_of(it.get("nama_barang")) for it in cocok}) > 1:
-            warnings.append(f"'{asli}': cocok dengan lebih dari satu kemasan; pilih kelompok manual.")
+            warnings.append(f"'{asli}' cocok dengan lebih dari satu kemasan. Pilih sendiri kelompoknya.")
             hasil.append(row)
             continue
         # SATU FRASA SURAT = SATU BARIS (keputusan pengguna 7 Okt 2026). "ELLIPS HAIR VITAMIN
@@ -368,13 +368,13 @@ def match_groups(rows, items, warnings):
                 baris = []
                 break
         if not baris:
-            warnings.append(f"'{asli}': " + ("kelompok tidak bisa dinyatakan tanpa ikut menarik barang lain"
-                                             if cocok else "tidak ditemukan di master") + "; pilih kelompok manual.")
+            warnings.append(f"'{asli}' " + ("tidak bisa ditulis sebagai satu kelompok tanpa ikut membawa barang lain"
+                                           if cocok else "tidak ada di master") + ". Pilih sendiri kelompoknya.")
             hasil.append(row)
             continue
-        warnings.append(f"'{asli}' -> {', '.join(b['kelompok'] for b in baris)} "
+        warnings.append(f"'{asli}' diisi kelompok {', '.join(b['kelompok'] for b in baris)} "
                         f"({len(_kode_dari(baris))} kode{', kemasan ' + kemasan if kemasan else ''}), dipilih otomatis"
-                        f"{' lewat padanan tersimpan' if alias else ' dari nama barang master'}.")
+                        f"{' dari padanan yang tersimpan' if alias else ' dari nama barang di master'}. Periksa lagi.")
         hasil.extend(baris)
     return hasil
 
@@ -434,28 +434,28 @@ def parse_text(text, page_count=1):
         channel = found.group(1).upper() if found else ""
         if not channel:
             warnings.append(f"Type Of Promo '{flatten(head.get('Type Of Promo', ''))}' bukan channel "
-                            "(GT/MT/ALL) dan surat tidak menyebut harga GT/MT; isi channel manual.")
+                            "(GT/MT/ALL) dan surat tidak menyebut harga GT/MT. Isi sendiri Channel-nya.")
     if not (start and end):
-        warnings.append("Periode Promo tidak terbaca; isi manual sebelum publikasi.")
+        warnings.append("Periode Promo tidak terbaca. Isi Periode draf mulai dan Periode draf selesai sebelum menerbitkan.")
     if akun:
-        warnings.append(f"Surat khusus akun NKA {', '.join(akun)}. Program ditambatkan ke daftar '{kode_aju}' "
-                        f"dan DITAHAN SAMPAI outlet {', '.join(akun)} diunggah ke daftar itu; channel ALL karena "
+        warnings.append(f"Surat khusus akun NKA {', '.join(akun)}. Program ini memakai daftar outlet '{kode_aju}' "
+                        f"dan belum berlaku sampai outlet {', '.join(akun)} diunggah ke daftar itu. Channel diisi ALL karena "
                         "kategori outlet NKA bukan MT.")
     elif lampiran_outlet:
-        warnings.append(f"Surat melampirkan daftar outlet peserta. Program ditambatkan ke daftar "
-                        f"'{kode_aju}' dan DITAHAN SAMPAI anggotanya diunggah; daftar kosong berarti "
-                        "belum diketahui siapa yang berhak, bukan semua berhak.")
+        warnings.append(f"Surat melampirkan daftar outlet peserta. Program ini memakai daftar outlet "
+                        f"'{kode_aju}' dan belum berlaku sampai outletnya diunggah ke daftar itu. "
+                        "Selama daftarnya kosong, belum ada outlet yang mendapat promo ini.")
     elif mode == "all":
-        warnings.append("Surat tidak menyebut kelas outlet; aturan akan berlaku untuk SEMUA outlet.")
+        warnings.append("Surat tidak menyebut kelas outlet, jadi aturannya berlaku untuk semua outlet.")
     else:
-        warnings.append(f"Kelayakan outlet '{mode} {', '.join(classes)}' dibaca dari: {quote[:200]}")
+        warnings.append(f"{'Hanya' if mode == 'only' else 'Semua kecuali'} kelas outlet {', '.join(classes)}. Dasarnya: {quote[:200]}")
 
     # "FIRST PO": hanya PO pertama (listing) yang berhak. Belum ada aturan yang bisa menilainya,
     # jadi dicatat di keterangan setiap baris dan diperingatkan — bukan dianggap berlaku terus.
     first_po = bool(FIRST_PO.search(head.get("Nama Program Promo", "") + " " + detail))
     if first_po:
-        warnings.append("Surat hanya untuk PO PERTAMA (listing). Sistem belum menilai syarat ini: "
-                        "PO berikutnya dengan potongan yang sama tetap terbaca sah, periksa sebelum klaim.")
+        warnings.append("Surat hanya untuk PO pertama (listing). Syarat ini belum diperiksa otomatis: PO berikutnya "
+                        "dengan potongan yang sama tetap dianggap benar, jadi periksa sendiri sebelum klaim.")
     common = dict(principle="KINO", surat_program=head.get("Kode Aju", ""), nama_program=head.get("Nama Program Promo", ""),
                   promo_group_id=head.get("NO. PROMO ID", ""), channel_gtmt=channel,
                   channel_list=", ".join(akun), periode_start=start, periode_end=end, gramasi="", syarat_claim="",
@@ -539,12 +539,12 @@ def parse_text(text, page_count=1):
         add(kelompok=tetap["kelompok"], variant="", ketentuan=tetap["ketentuan"], benefit_type=tetap["benefit_type"],
             benefit=tetap["benefit"], keterangan=f"Khusus outlet {tetap['outlet']}",
             source_quote=f"keputusan pengguna {tetap['tanggal']}; surat tidak mencetak mekanismenya")
-        warnings.append(f"Surat tidak mencetak mekanismenya; ketentuan diambil dari keputusan pengguna {tetap['tanggal']}. "
-                        f"Ditahan sampai outlet {tetap['outlet']} diisi di daftar '{kode_aju}'.")
+        warnings.append(f"Surat tidak menuliskan mekanismenya, jadi ketentuannya diambil dari keputusan tanggal {tetap['tanggal']}. "
+                        f"Program ini belum berlaku sampai outlet {tetap['outlet']} diisi di daftar outlet '{kode_aju}'.")
     if not rows:
-        warnings.append("Tidak ada mekanisme yang terbaca; isi baris manual dari Detail Promo.")
+        warnings.append("Tidak ada mekanisme promo yang terbaca. Ketik barisnya sendiri dari Detail Promo di surat.")
     if ATTACHMENT.search(detail):
-        warnings.append("Surat merujuk LAMPIRAN (hit list / size paket). Aturan belum lengkap tanpa lampiran itu.")
+        warnings.append("Surat menyebut lampiran (hit list atau isi paket). Aturannya belum lengkap tanpa lampiran itu.")
     return {"letter": head, "mechanism": mechanism, "on_faktur": on_faktur, "rows": rows,
             "warnings": warnings, "page_count": page_count, "detail": flatten(detail),
             "khusus_jawa": bool(KHUSUS_JAWA.search(flatten(detail)))}
@@ -557,9 +557,9 @@ def parse_pdf(raw):
     reader = pypdf.PdfReader(__import__("io").BytesIO(raw))
     pages = [page.extract_text() or "" for page in reader.pages]
     if len(flatten(pages[0] if pages else "")) < 200:
-        raise ValueError("Halaman pertama tidak punya lapisan teks; surat ini hasil scan, pakai jalur OCR")
+        raise ValueError("Surat ini hasil pindai, jadi harus dibaca dengan OCR")
     result = parse_text(pages[0], len(pages))
     if len(pages) > 1:
-        result["warnings"].append(f"Surat punya {len(pages) - 1} halaman lampiran yang TIDAK ikut dibaca menjadi aturan.")
+        result["warnings"].append(f"Surat ini punya {len(pages) - 1} halaman lampiran yang tidak ikut dibaca. Periksa sendiri isinya.")
         result["attachment_text"] = flatten(" ".join(pages[1:]))
     return result

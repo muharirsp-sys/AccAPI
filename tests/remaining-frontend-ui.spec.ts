@@ -18,8 +18,8 @@ test("Claim Workflow replaces empty API responses with user-facing errors", asyn
 
   await page.goto("/claim-workflow");
 
-  await expect(page.getByText("Gagal memuat Claim Workflow.")).toBeVisible();
-  await expect(page.getByText("Gagal memuat Outstanding.")).toBeVisible();
+  await expect(page.getByText("Daftar klaim gagal dimuat.")).toBeVisible();
+  await expect(page.getByText("Daftar Belum lunas gagal dimuat.")).toBeVisible();
   await expect(page.getByText(/Unexpected end of JSON input/)).toHaveCount(0);
 });
 
@@ -57,7 +57,7 @@ test("mobile Faktur keeps the empty state inside the visible panel", async ({ pa
 
     await page.goto("/faktur");
 
-    const emptyState = page.getByText("Belum ada faktur di cache.");
+    const emptyState = page.getByText("Belum ada faktur tersimpan.");
     await expect(emptyState).toBeVisible();
     const box = await emptyState.boundingBox();
     expect(box).not.toBeNull();

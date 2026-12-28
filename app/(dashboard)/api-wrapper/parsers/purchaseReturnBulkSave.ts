@@ -1,5 +1,5 @@
 /**
- * Tujuan: Parser workbook multi-sheet khusus purchase return dengan prioritas format sederhana berbasis kolom eksplisit branch/vendor, plus fallback layout lama yang masih resolve dari item pertama, lalu preflight stok gudang yang efisien via `item/list-stock.do` dengan fallback `item/get-stock.do`.
+ * Tujuan: Parser workbook multi-sheet khusus purchase return dengan prioritas format sederhana berbasis kolom eksplisit branch/vendor, plus fallback layout lama yang masih resolve dari item pertama, lalu preflight stok gudang yang efisien via `item/list-stock.do` dengan fallback `item/get-stock.do` (selalu menyebut gudang). Stok dikurangi setiap kali dipakai, lintas baris dan sheet.
  * Caller: Registry parser workbook dan upload Excel di `app/(dashboard)/api-wrapper/page.tsx`.
  * Dependensi: `xlsx`, `accurateFetch`, master item/vendor/warehouse Accurate, dan endpoint stok `item/get-stock.do`.
  * Main Functions: `parsePurchaseReturnBulkSaveWorkbook`.
@@ -76,6 +76,7 @@ const STOCK_QTY_KEYS = [
   "balance",
   "endBalance",
   "controlQuantity",
+  "availableStock",
 ];
 
 const normalizeText = (value: unknown) =>
@@ -191,7 +192,7 @@ const detectSimplePurchaseReturnSheet = (
 
     if (!Number.isFinite(branchId) || !branchName || !vendorNo) {
       throw new Error(
-        `Sheet ${sheetName} memiliki baris sederhana dengan Branch/Vendor kosong pada row ${rowIndex + 1}.`,
+        `Sheet ${sheetName} baris ${rowIndex + 1}: cabang atau pemasok kosong.`,
       );
     }
 
@@ -209,7 +210,7 @@ const detectSimplePurchaseReturnSheet = (
       context.branchName !== rowContext.branchName
     ) {
       throw new Error(
-        `Sheet ${sheetName} memiliki lebih dari satu kombinasi Branch/Vendor pada format sederhana.`,
+        `Sheet ${sheetName} berisi lebih dari satu cabang atau pemasok; pisahkan ke sheet lain.`,
       );
     }
 
@@ -222,7 +223,7 @@ const detectSimplePurchaseReturnSheet = (
   }
 
   if (items.length === 0 || !context) {
-    throw new Error(`Sheet ${sheetName} format sederhana tidak menghasilkan item valid.`);
+    throw new Error(`Sheet ${sheetName} tidak berisi barang yang bisa dibaca.`);
   }
 
   return {
@@ -275,7 +276,7 @@ const findHeaderRowIndex = (rows: unknown[][]) => {
     }
   }
   if (bestIndex < 0) {
-    throw new Error("Header kode barang tidak ditemukan pada sheet.");
+    throw new Error("Judul kolom kode barang tidak ditemukan di sheet.");
   }
   return bestIndex;
 };
@@ -372,7 +373,7 @@ const findQtyColumnIndex = (
   }
 
   if (bestIndex >= 0) return bestIndex;
-  throw new Error("Kolom QTY final paling kanan tidak ditemukan.");
+  throw new Error("Kolom QTY paling kanan tidak ditemukan.");
 };
 
 const findDataStartRowIndex = (rows: unknown[][], headerRowIndex: number, codeColumnIndex: number) => {
@@ -381,7 +382,7 @@ const findDataStartRowIndex = (rows: unknown[][], headerRowIndex: number, codeCo
       return rowIndex;
     }
   }
-  throw new Error("Baris data item pertama tidak ditemukan.");
+  throw new Error("Baris barang pertama tidak ditemukan.");
 };
 
 const extractSheetItems = (
@@ -430,7 +431,7 @@ const detectPurchaseReturnSheetLayout = (
   );
 
   if (items.length === 0) {
-    throw new Error(`Sheet ${sheetName} tidak menghasilkan item dengan qty final valid.`);
+    throw new Error(`Sheet ${sheetName} tidak punya barang dengan jumlah yang terbaca.`);
   }
 
   return {
@@ -489,7 +490,7 @@ const resolveSheetContextFromFirstItem = async (
   const listRows = Array.isArray(listRes?.d) ? listRes.d : [];
   let item = findExactItem(listRows, itemNo) || listRows[0];
   if (!item) {
-    throw new Error(`Item pertama ${itemNo} tidak ditemukan di item/list.do.`);
+    throw new Error(`Barang pertama ${itemNo} tidak ditemukan di Accurate.`);
   }
 
   let vendorNo = resolveVendorNo(item);
@@ -520,10 +521,10 @@ const resolveSheetContextFromFirstItem = async (
   }
 
   if (!vendorNo) {
-    throw new Error(`VendorNo item pertama ${itemNo} tidak ditemukan.`);
+    throw new Error(`Pemasok barang pertama ${itemNo} tidak ditemukan di Accurate.`);
   }
   if (!Number.isFinite(branchId) || !branchName) {
-    throw new Error(`Branch item pertama ${itemNo} tidak ditemukan.`);
+    throw new Error(`Cabang barang pertama ${itemNo} tidak ditemukan di Accurate.`);
   }
 
   const context: SheetContext = {
@@ -608,7 +609,7 @@ const extractDirectStockQuantity = (rawResponse: any) => {
     if (Number.isFinite(quantity)) return Math.max(0, quantity);
   }
 
-  throw new Error("Qty stok tidak ditemukan pada response get-stock.do.");
+  throw new Error("Jumlah stok tidak ada di jawaban Accurate.");
 };
 
 const tryGetStock = async (
@@ -619,7 +620,6 @@ const tryGetStock = async (
   const payloadVariants = [
     { no: itemNo, warehouseName: warehouse.name },
     { no: itemNo, warehouseName: warehouse.code },
-    { no: itemNo },
   ];
   let lastError: Error | null = null;
 
@@ -631,7 +631,7 @@ const tryGetStock = async (
     }
   }
 
-  throw lastError || new Error(`item/get-stock.do gagal untuk item ${itemNo}.`);
+  throw lastError || new Error(`Stok barang ${itemNo} gagal dibaca dari Accurate.`);
 };
 
 const fetchWarehouseStockIndex = async (
@@ -707,7 +707,7 @@ const prefetchSheetStocks = async (
       stocks.set(itemNo, quantity);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      throw new Error(`Item ${itemNo}: ${message}`);
+      throw new Error(`Barang ${itemNo}: ${message}`);
     }
   }
   return stocks;
@@ -716,11 +716,15 @@ const prefetchSheetStocks = async (
 const adjustSheetQuantitiesByStock = (
   sheetItems: ParsedSheetItem[],
   stockMap: Map<string, number>,
+  sisaStok: Map<string, number>,
 ) =>
   sheetItems.map((item) => {
-    const quantityStock = Number(stockMap.get(item.itemNo) ?? 0);
+    // Stok yang belum dipakai baris atau sheet sebelumnya, supaya total retur satu barang tidak melebihi stok gudang.
+    const key = normalizeKey(item.itemNo);
+    const quantityStock = sisaStok.get(key) ?? Number(stockMap.get(item.itemNo) ?? 0);
     const quantityAdjusted = Math.max(0, Math.min(item.quantityExcel, quantityStock));
     const quantityRemaining = Math.max(0, item.quantityExcel - quantityAdjusted);
+    sisaStok.set(key, quantityStock - quantityAdjusted);
     return {
       ...item,
       quantityStock,
@@ -751,7 +755,7 @@ const buildPurchaseReturnDocFromSheet = (
     });
 
   if (detailItems.length === 0) {
-    throw new Error(`Sheet ${sheetName} tidak punya item yang bisa diproses setelah cek stok.`);
+    throw new Error(`Sheet ${sheetName} tidak punya barang yang bisa diproses sesudah cek stok.`);
   }
 
   return {
@@ -795,6 +799,7 @@ export const parsePurchaseReturnBulkSaveWorkbook: WorkbookRouteParser = async ({
   const warehouse = await resolveTargetWarehouse(accurateFetch);
   const itemContextCache = new Map<string, SheetContext>();
   const stockCache = new Map<string, number>();
+  const sisaStok = new Map<string, number>(); // dipakai bersama semua sheet
   const payload: any[] = [];
   const warnings: string[] = [];
   const reportRows: Record<string, unknown>[] = [];
@@ -820,7 +825,7 @@ export const parsePurchaseReturnBulkSaveWorkbook: WorkbookRouteParser = async ({
       const extraction = detectPurchaseReturnSheetLayout(sheetName, worksheet);
       const firstItemNo = extraction.items[0]?.itemNo;
       if (!firstItemNo) {
-        throw new Error(`Sheet ${sheetName} tidak punya item pertama yang valid.`);
+        throw new Error(`Sheet ${sheetName} tidak punya barang pertama yang terbaca.`);
       }
       const context = await resolveSheetContextFromFirstItem(
         firstItemNo,
@@ -846,7 +851,7 @@ export const parsePurchaseReturnBulkSaveWorkbook: WorkbookRouteParser = async ({
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     warnings.push(
-      `Prefetch stok bulk GD0BS via list-stock.do gagal: ${message}. Fallback ke get-stock.do per item.`,
+      `Stok GD0BS gagal dibaca sekaligus (${message}); dibaca satu per satu.`,
     );
     stockPrefetchSource = "get-stock.do fallback";
   }
@@ -861,7 +866,7 @@ export const parsePurchaseReturnBulkSaveWorkbook: WorkbookRouteParser = async ({
         stockCache,
         warehouseStockIndex,
       );
-      const adjustedItems = adjustSheetQuantitiesByStock(extraction.items, stockMap);
+      const adjustedItems = adjustSheetQuantitiesByStock(extraction.items, stockMap, sisaStok);
       reportRows.push(...buildSheetAdjustmentReport(sheetName, adjustedItems, context));
 
       const doc = buildPurchaseReturnDocFromSheet(
@@ -882,16 +887,16 @@ export const parsePurchaseReturnBulkSaveWorkbook: WorkbookRouteParser = async ({
         Sumber: source,
         Branch: context.branchName,
         VendorNo: context.vendorNo,
-        "Item Valid": extraction.items.length,
-        "Item Masuk Payload": doc.detailItem.length,
-        "Item Disesuaikan": adjustedCount,
-        "Item Tidak Masuk": droppedCount,
+        "Barang terbaca": extraction.items.length,
+        "Barang ikut dikirim": doc.detailItem.length,
+        "Barang disesuaikan": adjustedCount,
+        "Barang tidak ikut": droppedCount,
       };
       sheetSummaries.push(summaryRow);
 
       if (adjustedCount > 0 || droppedCount > 0) {
         warnings.push(
-          `Sheet ${sheetName}: ${adjustedCount} item disesuaikan, ${droppedCount} item tidak masuk karena stok GD0BS.`,
+          `Sheet ${sheetName}: ${adjustedCount} barang disesuaikan, ${droppedCount} barang tidak ikut karena stok GD0BS.`,
         );
       }
     } catch (error) {
@@ -901,12 +906,12 @@ export const parsePurchaseReturnBulkSaveWorkbook: WorkbookRouteParser = async ({
   }
 
   if (payload.length === 0) {
-    throw new Error(`Tidak ada sheet purchase return yang valid. ${warnings.join(" | ")}`);
+    throw new Error(`Tidak ada sheet retur pembelian yang bisa dibaca. ${warnings.join(" | ")}`);
   }
 
   return {
     payload,
-    summaryMessage: `Purchase Return parser menyiapkan ${payload.length} dokumen dari ${workbook.SheetNames.length} sheet dengan gudang ${warehouse.name}.`,
+    summaryMessage: `${payload.length} dokumen retur pembelian disiapkan dari ${workbook.SheetNames.length} sheet, gudang ${warehouse.name}.`,
     warnings,
     reportRows: reportRows.length > 0 ? reportRows : sheetSummaries,
     meta: {

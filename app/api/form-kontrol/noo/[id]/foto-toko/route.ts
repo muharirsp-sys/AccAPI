@@ -10,6 +10,7 @@ import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { aksesNoo, bacaFotoToko } from "@/lib/form-kontrol/noo";
 import { jawabGalat } from "@/lib/order-cabang";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
     const gate = await requirePermissionH("form_kontrol.view");
@@ -19,7 +20,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
         const hasil = await bacaFotoToko({ id, a: await aksesNoo(gate.session, gate.perms!) });
         if ("galat" in hasil) return jawabGalat(hasil.galat);
         return new NextResponse(new Uint8Array(hasil.foto), { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, no-store" } });
-    } catch {
-        return NextResponse.json({ ok: false, error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("noo/[id]/foto-toko GET", e, { ok: false, error: "Internal server error" });
     }
 }

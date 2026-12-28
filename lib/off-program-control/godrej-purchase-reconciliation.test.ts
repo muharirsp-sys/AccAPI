@@ -249,7 +249,7 @@ assert.equal(ambiguous.summary.INVALID_DATA, 1);
 assert.match(
   ambiguous.results.find((row) => row.status === "INVALID_DATA")!
     .invalidReason!,
-  /Mapping nama ambigu.*WIN-A.*WIN-B/,
+  /Mapping nama .* cocok dengan lebih dari satu kode: .*WIN-A.*WIN-B/,
 );
 
 assert.throws(

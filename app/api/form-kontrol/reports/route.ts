@@ -3,6 +3,7 @@ import { requirePermissionH } from "@/lib/rbac/resolve";
 import { getReport, saveReport, resolveScope, canAccessSales, galatTanggalSalesman } from "@/lib/form-kontrol";
 import { jawabGalat } from "@/lib/order-cabang";
 import { witaToday } from "@/lib/beranda";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 export async function GET(req: Request) {
     const gate = await requirePermissionH("form_kontrol.view");
@@ -21,8 +22,8 @@ export async function GET(req: Request) {
         }
         const rows = await getReport(salesCode, dateStr);
         return NextResponse.json({ rows, total: rows.length });
-    } catch {
-        return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("reports GET", e);
     }
 }
 
@@ -46,7 +47,7 @@ export async function POST(req: Request) {
         if (mundur) return jawabGalat(mundur);
         const id = await saveReport({ salesCode, date, tindakLanjut });
         return NextResponse.json({ success: true, id });
-    } catch {
-        return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("reports POST", e);
     }
 }

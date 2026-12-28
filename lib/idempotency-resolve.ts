@@ -107,8 +107,8 @@ export function nominalDariKunci(r: { key: string; customerNo: string | null; tr
 }
 
 /** Jalur yang benar untuk cicilan yang BELUM terkirim (bukan Selesaikan): override takeover Finance di lock. */
-const PETUNJUK_TAKEOVER = " Bila cicilan ini BELUM masuk Accurate, jangan diselesaikan: kirim ulang lewat override takeover Finance di lock"
-    + " (allowLockedKeys + alasan, izin finance.override_duplicate).";
+const PETUNJUK_TAKEOVER = " Bila cicilan ini BELUM masuk Accurate, jangan diselesaikan di sini. Minta Finance mengizinkan kirim ulang"
+    + " baris ini di Tinjau, dengan alasan.";
 
 export type InputSelesaikan = { key: string; decision: "terposting" | "tidak_ada"; accurateNumber: string; reason: string; checkedSource: string;
     /** Putaran 2 B-N1: wajib true bila nomor `terposting` = kandidat yang TIDAK identik kasar dengan baris. */
@@ -151,7 +151,7 @@ export async function selesaikanPelunasan(db: NodePgDatabase, inp: InputSelesaik
         if (inp.decision === "tidak_ada") {
             return tolak(409, "database_unknown", "Database Accurate kiriman ini tidak tercatat (baris sebelum pembaruan). "
                 + "\"Tidak ada\" di database yang terbuka bisa berarti sudah terposting di database lain, jadi kirim ulang bisa dobel. "
-                + "Tetapkan terposting bila ditemukan, atau pakai override Finance di tinjauan unggah.");
+                + "Tetapkan terposting bila ditemukan, atau minta Finance mengizinkan kirim ulang di Tinjau.");
         }
     } else if (row.databaseId !== inp.sessionDatabaseId) {
         return tolak(409, "wrong_database", `Baris ini dikirim ke database ${row.databaseId}; buka database itu dulu lalu cari lagi.`,
@@ -186,7 +186,7 @@ export async function selesaikanPelunasan(db: NodePgDatabase, inp: InputSelesaik
             const rowAmount = row.amount ?? null;
             if (!inp.acceptSimilar) {
                 return tolak(409, "similar_not_identical", `Pelunasan ${pilih.receiptNumber} (Rp${pilih.amount}) tidak identik dengan baris ini`
-                    + ` (Rp${rowAmount ?? "?"}; faktur/nominal berbeda). Bila memang kiriman ini (mis. koreksi nominal), ulangi dengan acceptSimilar (tercatat di jejak).`
+                    + ` (Rp${rowAmount ?? "?"}; faktur/nominal berbeda). Bila memang kiriman ini (mis. koreksi nominal), centang konfirmasi lalu simpan lagi; konfirmasi itu tercatat.`
                     + PETUNJUK_TAKEOVER,
                 { receiptNumbers: nomor, candidates: candidates.map(kandidatUI), selected: pilih, rowAmount, candidateAmount: pilih.amount,
                     difference: rowAmount === null ? null : Number((rowAmount - pilih.amount).toFixed(2)), hint: "takeover" });

@@ -3,7 +3,7 @@
  *   paralel terbatas di bawah satu jatah laju bersama.
  * Caller: lib/abcpi/jalankan.ts, lib/enigma/jalankan.ts.
  * Dependensi: lib/sync (fetchAccurate: pembeda 401 token mati / sesi habis + buka ulang sesi sekali), lib/accurate-401, lib/accurate-redact.
- * Main Functions: ambil, daftar, rincian, hariIniWita, keAccurate.
+ * Main Functions: ambil, daftar, rincian, giliran, hariIniWita, keAccurate.
  * Catatan: cache sales_invoice TIDAK dipakai — sync list.do memperbarui last_update tanpa mengganti rincian, dan list.do tidak
  *   memberi optLock/versi (probe 26 Okt 2026), jadi salinan lama tak bisa dibedakan dari yang terbaru.
  * Side Effects: HTTP GET ke Accurate (baca saja).
@@ -20,7 +20,7 @@ const jeda = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // Batas Accurate: 8 request/detik dan 8 proses paralel per token — token ini dipakai juga oleh sinkron & webhook, jadi SEMUA
 // laporan principal di proses ini berbagi jatah ≤4 request/detik (jarak awal request ≥250 ms; uji 26 Okt: 953 dokumen ±4 menit).
 let giliranBerikut = 0;
-const giliran = async () => {
+export const giliran = async () => {
     const t = Math.max(Date.now(), giliranBerikut);
     giliranBerikut = t + 250;
     await jeda(t - Date.now());

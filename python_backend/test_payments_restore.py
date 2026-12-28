@@ -75,7 +75,7 @@ def main_check():
     # 1) Unggah LPB menolak berkas backup (dulu: restore diam-diam dengan izin payments.edit saja).
     before = write(target)
     r = client.post("/payments/upload", files=files)
-    assert r.status_code == 400 and "Restore backup" in r.json()["error"], r.text[:200]
+    assert r.status_code == 400 and "Pulihkan cadangan" in r.json()["error"], r.text[:200]
     assert raw() == before, "unggah LPB menulis berkas backup"
 
     # 2) Izin & CSRF.

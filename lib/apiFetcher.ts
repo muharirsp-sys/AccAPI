@@ -46,17 +46,17 @@ export async function accurateFetch(endpointPath: string, method: string, payloa
             
             if (isBulkArrayResult) {
                 rawDetails = data;
-                errorMsg = `Bulk Request gagal dengan ${data.filter((r: any) => !r.s).length} error.`;
+                errorMsg = `${data.filter((r: any) => !r.s).length} baris ditolak Accurate.`;
             } else if (data.d && Array.isArray(data.d) && data.d.length > 0) {
                 // If it's a single object {s: false, d: ["..."]}, we still want frontend to have access to it
                 rawDetails = [data]; // Wrap it in array so the length is at least 1 for the loop
                 errorMsg = typeof data.d[0] === 'object' ? JSON.stringify(data.d[0], null, 2) : String(data.d[0]);
             } else {
-                errorMsg = data.error || data.message || `[RAW JSON] ${JSON.stringify(data)}`;
+                errorMsg = data.error || data.message || `Jawaban Accurate tidak dikenali: ${JSON.stringify(data)}`;
             }
 
             if (data.detail) {
-                errorMsg += `\n\n[INFO TAMBAHAN]: ${data.detail}`;
+                errorMsg += `\n\nKeterangan tambahan: ${data.detail}`;
             }
             throw new AccurateError(errorMsg, rawDetails, data, response.status);
         }
@@ -92,7 +92,7 @@ export function classifyBulkSaveResponse(data: unknown): WriteOutcome {
         const id = String(envelope.r?.id ?? "");
         return envelope.s === true && id
             ? { kind: "posted", id, number: String(envelope.r?.number ?? "") }
-            : { kind: "unknown", message: `respons tanpa hasil per item: ${JSON.stringify(data)?.slice(0, 200)}` };
+            : { kind: "unknown", message: `jawaban Accurate tanpa hasil per dokumen: ${JSON.stringify(data)?.slice(0, 200)}` };
     }
     if (items.length && items.every((it) => it?.s === false)) {
         return { kind: "rejected", message: JSON.stringify(items[0]?.d ?? items[0]).slice(0, 500) };
@@ -103,7 +103,7 @@ export function classifyBulkSaveResponse(data: unknown): WriteOutcome {
         return { kind: "posted", id, number: String(first.r?.number ?? "") };
     }
     // Sebagian masuk / sukses tanpa id: sebagian mungkin SUDAH ada di Accurate.
-    return { kind: "unknown", message: `hasil bulk-save tidak lengkap: ${JSON.stringify(items).slice(0, 300)}` };
+    return { kind: "unknown", message: `hasil simpan dari Accurate tidak lengkap: ${JSON.stringify(items).slice(0, 300)}` };
 }
 
 /**

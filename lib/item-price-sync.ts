@@ -147,7 +147,7 @@ export async function syncItemPrices(options: SyncItemPricesOptions = {}): Promi
         cursor = Number(state?.lastPage ?? 0) || 0;
     }
     log(targeted
-        ? `Penyegaran bertarget: ${wantedNos.length} kode barang`
+        ? `Muat ulang harga tertentu: ${wantedNos.length} kode barang`
         : `Mulai dari item_id > ${cursor}${Number.isFinite(limit) ? ` (limit ${limit} item)` : ""}`);
 
     const pending = targeted

@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     // Yang memeriksa harus melihat database yang sama dengan target attempt (review sesi 2 M3).
     const session = await getAccurateSession(String(gate.session.user.id));
     if (!session?.databaseId) {
-        return NextResponse.json({ ok: false, error: "Open database Accurate yang diperiksa dulu." }, { status: 400 });
+        return NextResponse.json({ ok: false, error: "Buka database Accurate yang diperiksa dulu." }, { status: 400 });
     }
     const result = await resolveAttempt({
         db,

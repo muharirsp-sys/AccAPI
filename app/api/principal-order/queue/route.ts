@@ -30,6 +30,9 @@ import { resolveOrderBranch } from "@/lib/order-branch";
 
 export const runtime = "nodejs";
 
+/** Status antrean untuk dibaca orang; sama dengan layar Antrean Faktur. */
+const STATUS_ANTRE: Record<string, string> = { queued: "Antre", sending: "Mengirim", rejected: "Ditolak Accurate", unknown: "Tidak pasti", posted: "Terposting" };
+
 async function loadBatch(id: string) {
     const [batch] = await db.select().from(principalOrderBatch).where(eq(principalOrderBatch.id, id));
     if (!batch) return { error: "Batch tidak ditemukan", status: 404 as const };
@@ -50,7 +53,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ ok: false, error: "Akses antrean faktur tidak diizinkan" }, { status: 403 });
     }
     const id = (request.nextUrl.searchParams.get("id") ?? "").trim();
-    if (!id) return NextResponse.json({ ok: false, error: "Parameter id wajib diisi" }, { status: 400 });
+    if (!id) return NextResponse.json({ ok: false, error: "Pilih batch dulu." }, { status: 400 });
     const loaded = await loadBatch(id);
     if ("error" in loaded) return NextResponse.json({ ok: false, error: loaded.error }, { status: loaded.status });
 
@@ -74,7 +77,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ ok: false, error: "Hanya petugas yang boleh menyiapkan faktur" }, { status: 403 });
     }
     const id = (request.nextUrl.searchParams.get("id") ?? "").trim();
-    if (!id) return NextResponse.json({ ok: false, error: "Parameter id wajib diisi" }, { status: 400 });
+    if (!id) return NextResponse.json({ ok: false, error: "Pilih batch dulu." }, { status: 400 });
     const wantQueue = await request.json().then((body) => body?.queue === true).catch(() => false);
 
     const loaded = await loadBatch(id);
@@ -158,11 +161,11 @@ export async function POST(request: NextRequest) {
 
     for (const candidate of candidates) {
         const state = already.get(candidate.key);
-        if (state) { blocked.push({ soNo: candidate.soNo, reason: `sudah ada di antrean faktur (status ${state})` }); continue; }
+        if (state) { blocked.push({ soNo: candidate.soNo, reason: `sudah ada di Antrean Faktur (${STATUS_ANTRE[state] ?? state})` }); continue; }
         const luar = luarAntrean.get(candidate.key);
         if (luar) {
             blocked.push({ soNo: candidate.soNo, reason: `sudah difakturkan di Accurate di luar antrean: ${luar.join(", ")} (nomor SO ada di keterangan/No. PO). `
-                + "Mengantrekannya = faktur kembar. Bila faktur itu sudah dihapus di Accurate, ulangi setelah daftar faktur tersinkron" });
+                + "Bila dimasukkan ke antrean, fakturnya jadi ganda. Bila faktur itu sudah dihapus di Accurate, ulangi setelah daftar faktur dimuat ulang dari Accurate" });
             continue;
         }
         const resolved = await resolveOrderBranch(candidate.customerNo);
@@ -188,7 +191,7 @@ export async function POST(request: NextRequest) {
                 salesmanId: payload.masterSalesmanId ?? 0,
             });
         } catch (error) {
-            blocked.push({ soNo: candidate.soNo, reason: error instanceof Error ? error.message : "payload faktur gagal dibuat" });
+            blocked.push({ soNo: candidate.soNo, reason: error instanceof Error ? error.message : "isi faktur gagal disiapkan" });
         }
     }
 
@@ -199,7 +202,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ ok: true, dry_run: true, id, ready: ready.map((entry) => ({ ...entry, pernahDibuang: dibuang.has(entry.key) })), skipped: blocked });
     }
     if (ready.length === 0) {
-        return NextResponse.json({ ok: false, error: "Tidak ada SO yang bisa diantrekan", skipped: blocked }, { status: 422 });
+        return NextResponse.json({ ok: false, error: "Tidak ada SO yang bisa masuk antrean", skipped: blocked }, { status: 422 });
     }
 
     const queuedBy = String(gate.session?.user?.email ?? gate.session?.user?.id ?? "");

@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
 
     const tanggal = new URL(req.url).searchParams.get("tanggal");
     if (!tanggal || !/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) {
-        return NextResponse.json({ error: "Parameter 'tanggal' (YYYY-MM-DD) wajib." }, { status: 400 });
+        return NextResponse.json({ error: "Pilih tanggal dulu." }, { status: 400 });
     }
 
     // Sekali jalan: nota hari itu + status tanda + apakah sudah terkunci di wave kanvas
@@ -63,7 +63,7 @@ export async function PATCH(req: NextRequest) {
     const body = await req.json().catch(() => ({})) as { tanggal?: string; nihil?: boolean; catatan?: string };
     const tanggal = String(body.tanggal ?? "").trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) {
-        return NextResponse.json({ error: "tanggal wajib YYYY-MM-DD" }, { status: 400 });
+        return NextResponse.json({ error: "Pilih tanggal dulu." }, { status: 400 });
     }
 
     if (body.nihil === false) {
@@ -80,7 +80,7 @@ export async function PATCH(req: NextRequest) {
     if (Number(ada.rows[0].n) > 0) {
         return NextResponse.json({
             error: `Masih ada ${ada.rows[0].n} nota bertanda kanvas untuk tanggal ini. ` +
-                `Cabut tandanya dulu kalau memang tidak ada kanvas hari ini.`,
+                `Lepas tandanya dulu kalau memang tidak ada kanvas hari ini.`,
         }, { status: 409 });
     }
 
@@ -98,7 +98,7 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json().catch(() => ({})) as { noNota?: string[]; catatan?: string };
     const noNota = (body.noNota ?? []).map((s) => String(s).trim()).filter(Boolean);
-    if (!noNota.length) return NextResponse.json({ error: "noNota[] wajib." }, { status: 400 });
+    if (!noNota.length) return NextResponse.json({ error: "Pilih nota dulu." }, { status: 400 });
 
     // Nota yang sudah masuk wave REGULER tidak boleh ditandai kanvas: kertasnya mungkin
     // sudah keluar. Lepas dulu lewat take-out, baru tandai.
@@ -107,7 +107,7 @@ export async function POST(req: NextRequest) {
           WHERE wa.dilepas = false AND w.tipe = 'reguler' AND wa.no_nota = ANY($1::text[])`, [noNota]);
     if (bentrok.rowCount) {
         return NextResponse.json({
-            error: "Sebagian nota sudah masuk wave reguler. Lepas dulu (take-out) sebelum ditandai kanvas.",
+            error: "Sebagian nota sudah masuk wave reguler. Lepas dulu dari wavenya sebelum ditandai kanvas.",
             bentrok: bentrok.rows,
         }, { status: 409 });
     }
@@ -127,7 +127,7 @@ export async function DELETE(req: NextRequest) {
 
     const body = await req.json().catch(() => ({})) as { noNota?: string[] };
     const noNota = (body.noNota ?? []).map((s) => String(s).trim()).filter(Boolean);
-    if (!noNota.length) return NextResponse.json({ error: "noNota[] wajib." }, { status: 400 });
+    if (!noNota.length) return NextResponse.json({ error: "Pilih nota dulu." }, { status: 400 });
 
     // Batal tandai hanya selama notanya belum masuk wave kanvas yang sudah dirilis.
     const terkunci = await pool.query<{ no_nota: string; nama: string }>(
@@ -136,7 +136,7 @@ export async function DELETE(req: NextRequest) {
             AND wa.no_nota = ANY($1::text[])`, [noNota]);
     if (terkunci.rowCount) {
         return NextResponse.json({
-            error: "Sebagian nota sudah ada di wave kanvas yang dirilis; tandanya tidak bisa dicabut.",
+            error: "Sebagian nota sudah ada di wave kanvas yang dirilis; tandanya tidak bisa dilepas.",
             terkunci: terkunci.rows,
         }, { status: 409 });
     }

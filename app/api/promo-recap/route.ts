@@ -10,18 +10,22 @@
  * disimpan utuh oleh webhook. Aturan promo TIDAK PERNAH mengubah angka itu; aturan hanya
  * dipakai untuk menjelaskan siapa menanggung apa. Selisihnya justru temuan yang dicari.
  */
+import { fakturDalamRentang } from "@/lib/tgl-faktur";
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lte, ne, notInArray, sql } from "drizzle-orm";
 import * as XLSX from "xlsx";
 import { db } from "@/lib/db";
 import { discountNormalization, invoiceOutbox, promoOutlet, promoRule, salesInvoiceCache } from "@/db/schema";
+import { PESAN_TERKENDALI, suratTerkendali } from "@/lib/promo-persetujuan-db";
 import { resolveRequestPermissionsH } from "@/lib/rbac/resolve";
-import { berhakDaftar, invoiceLines, parseTariff, pemberianPertama, recap, TARIFF_SHEET, type InvoiceLine, type PromoRule, type Putusan } from "@/lib/promo-recap";
+import { berhakDaftar, invoiceLines, outletPertama, parseTariff, pemberianPertama, recap, TARIFF_SHEET, type InvoiceLine, type PromoRule, type Putusan } from "@/lib/promo-recap";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
 const MAX_BYTES = 20 * 1024 * 1024;
+/** Faktur per baca `raw_data`. */
+const PER_BACA = 100;
 const text = (value: unknown) => String(value ?? "").trim();
 
 /** Bulan berjalan bila pemanggil tidak menyebut periode. */
@@ -91,10 +95,8 @@ export async function GET(request: NextRequest) {
 
     // `trans_date` disimpan apa adanya dari Accurate (dd/MM/yyyy), jadi penyaringan tanggal
     // dilakukan atas bentuk ISO-nya.
-    const dalamRentang = and(
-        gte(sql`to_date(${salesInvoiceCache.transDate}, 'DD/MM/YYYY')`, sql`${from}::date`),
-        lte(sql`to_date(${salesInvoiceCache.transDate}, 'DD/MM/YYYY')`, sql`${to}::date`),
-    );
+    // lib/tgl-faktur: bentuk YYYYMMDD yang berindeks (0050); to_date() memindai seluruh tabel faktur.
+    const dalamRentang = fakturDalamRentang(from, to);
     const ruleRows = await db.select().from(promoRule).where(eq(promoRule.active, true));
     const rules: PromoRule[] = ruleRows.map((row) => ({
         id: row.id, principal: row.principal, suratProgram: row.suratProgram, promoLabel: row.promoLabel,
@@ -127,8 +129,8 @@ export async function GET(request: NextRequest) {
     // seluruh cabang: 28 Sep 2026 itu 1 GB teks dari 20 cabang demi satu cabang beraturan (KINO).
     const dicari = new Set((principal ? [principal] : principals).map((nama) => nama.toUpperCase()));
 
-    // SATU pindaian rentang, hanya kolom kecil: penanda rincian dan nama cabang. `raw_data` utuh
-    // lalu dibaca lewat primary key untuk faktur terpilih saja.
+    // SATU pindaian rentang, hanya kolom kecil: penanda rincian dan nama cabang (`cabang_faktur`).
+    // `raw_data` utuh lalu dibaca lewat primary key untuk faktur terpilih saja.
     //
     // Riwayat: sampai 26 Sep seluruh `raw_data` ditarik sekaligus (heap 2 GB habis, container
     // crash). Perbaikannya memotong per 1.000 faktur, tetapi TIAP potongan mengulang pindaian
@@ -138,18 +140,24 @@ export async function GET(request: NextRequest) {
     // bukan hilang diam-diam. Saringan cabang di sini setara dengan `ilike` lama (diuji di
     // produksi: 1.406 = 1.406 faktur KINO September, selisih 0) dan saringan JavaScript atas
     // `branchName` tiap baris tetap penentunya.
+    //
+    // 19 Des 2026: nama cabang dibaca dari kolom `cabang_faktur` (0051). Membongkar `raw_data` semua cabang demi satu principal
+    // memakan ±0,9 dtk per hari faktur di produksi (928 faktur, 15 Okt 2026). Baris yang belum diringkas (NULL) tetap dibaca
+    // dari `raw_data` seperti semula, jadi hasilnya sama sebelum, selama, dan sesudah isi ulang. CASE menjamin urutannya.
     const teks = sql`(${salesInvoiceCache.rawData} #>> '{}')`;
     const pindai = await db.select({
         id: salesInvoiceCache.id,
-        rinci: sql<boolean>`${teks} like '%detailItem%'`,
-        cabang: sql<string>`split_part(split_part(${teks}, '"branchName":"', 2), '"', 1)`,
-    }).from(salesInvoiceCache).where(dalamRentang);
+        rinci: sql<boolean>`case when ${salesInvoiceCache.cabangFaktur} is not null then true else ${teks} like '%detailItem%' end`,
+        cabang: sql<string>`case when ${salesInvoiceCache.cabangFaktur} is not null then ${salesInvoiceCache.cabangFaktur}
+            else split_part(split_part(${teks}, '"branchName":"', 2), '"', 1) end`,
+    }).from(salesInvoiceCache).where(dalamRentang).orderBy(salesInvoiceCache.id); // urutan tetap: UPDATE memindahkan baris di tabel
     const ids = pindai.filter((row) => row.rinci && dicari.has(row.cabang.trim().toUpperCase())).map((row) => row.id);
     const lines: InvoiceLine[] = [];
-    // ponytail: 1.000 id per baca; teks mentah dibuang begitu dibongkar jadi baris.
-    for (let start = 0; start < ids.length; start += 1000) {
+    // ponytail: PER_BACA id per baca (±60 KB teks per faktur); teks mentah dibuang begitu dibongkar jadi baris. Penguraian JSON
+    // berjalan sinkron di satu-satunya proses web: 1.000 sekaligus menahan semua pengguna, potongan kecil memberi giliran.
+    for (let start = 0; start < ids.length; start += PER_BACA) {
         const potong = await db.select({ raw: salesInvoiceCache.rawData }).from(salesInvoiceCache)
-            .where(inArray(salesInvoiceCache.id, ids.slice(start, start + 1000)));
+            .where(inArray(salesInvoiceCache.id, ids.slice(start, start + PER_BACA))).orderBy(salesInvoiceCache.id);
         for (const row of potong) {
             for (const line of invoiceLines(row.raw)) if (dicari.has(line.branchName.trim().toUpperCase())) lines.push(line);
         }
@@ -166,19 +174,31 @@ export async function GET(request: NextRequest) {
             ruleId: row.promoRuleId, ruleKey: row.promoRuleKey }]));
     // PO PERTAMA dinilai atas RIWAYAT sejak awal periode aturan first-PO, bukan hanya rentang ini:
     // PO kedua bulan Oktober tidak boleh tampak "pertama" hanya karena rekapnya dibuka per Oktober.
-    // Dibaca hanya faktur yang memuat kode barangnya — belasan faktur, bukan seluruh kuartal.
+    // Dibaca hanya faktur yang memuat kode barangnya — belasan faktur, bukan seluruh kuartal. Teksnya baru dibongkar untuk
+    // pelanggan yang ADA di rekap ini dan mungkin peserta: catatan pemberian hanya ditanyakan untuk mereka (`kunciPertama` memuat nomor
+    // pelanggan), jadi hasilnya sama. Cabang sengaja TIDAK ikut menyaring: faktur tanpa nama cabang tetap pemberian yang sah. Sampai
+    // 19 Des 2026 semua faktur sejak awal surat (88.240 sejak 28 Agu) dibongkar di SETIAP pembukaan; itulah yang melewati 60 detik.
     const aturanPertama = scopedRules.filter((rule) => rule.firstPo && rule.itemCode);
     let pertama;
     if (aturanPertama.length) {
         const sejak = aturanPertama.map((rule) => rule.periodStart || from).sort()[0];
         const kode = [...new Set(aturanPertama.map((rule) => rule.itemCode))];
-        const riwayat = await db.select({ raw: salesInvoiceCache.rawData }).from(salesInvoiceCache).where(and(
-            gte(sql`to_date(${salesInvoiceCache.transDate}, 'DD/MM/YYYY')`, sql`${sejak}::date`),
-            lte(sql`to_date(${salesInvoiceCache.transDate}, 'DD/MM/YYYY')`, sql`${to}::date`),
-            // Satu ekspresi untuk semua kode: `or` per kode membongkar `raw_data` sekali per kode.
-            sql`${teks} like any (array[${sql.join(kode.map((code) => sql`${`%${code}%`}`), sql`, `)}])`,
-        ));
-        pertama = pemberianPertama(riwayat.flatMap((row) => invoiceLines(row.raw)), aturanPertama, berhakDaftar(members));
+        const pelanggan = [...new Set(lines.map((line) => line.customerNo.trim().toUpperCase()))].filter(outletPertama(aturanPertama, members));
+        // Dua langkah: id dulu dari kolom kecil, baru teksnya. Digabung dalam satu AND, Postgres bebas membongkar `raw_data` lebih dulu.
+        const idRiwayat = (await db.select({ id: salesInvoiceCache.id }).from(salesInvoiceCache).where(and(
+            fakturDalamRentang(String(sejak).slice(0, 10), to),
+            sql`upper(btrim(coalesce(${salesInvoiceCache.customerNo}, ''))) = any(${sql.param(pelanggan)}::text[])`,
+        )).orderBy(salesInvoiceCache.id)).map((row) => row.id);
+        const barisRiwayat: InvoiceLine[] = [];
+        for (let start = 0; start < idRiwayat.length; start += PER_BACA) {
+            const potong = await db.select({ raw: salesInvoiceCache.rawData }).from(salesInvoiceCache).where(and(
+                inArray(salesInvoiceCache.id, idRiwayat.slice(start, start + PER_BACA)),
+                // Satu ekspresi untuk semua kode: `or` per kode membongkar `raw_data` sekali per kode.
+                sql`${teks} like any (array[${sql.join(kode.map((code) => sql`${`%${code}%`}`), sql`, `)}])`,
+            )).orderBy(salesInvoiceCache.id);
+            for (const row of potong) for (const line of invoiceLines(row.raw)) barisRiwayat.push(line);
+        }
+        pertama = pemberianPertama(barisRiwayat, aturanPertama, berhakDaftar(members));
     }
     // Kuota beli sell-in (python_backend kuota_beli) dibaca dari layanan order dengan sesi peminta; gagal = tidak dicek, DIUMUMKAN.
     let kuotaBeli: Map<string, number> | undefined;
@@ -304,7 +324,13 @@ export async function POST(request: NextRequest) {
         if (!unik.has(key)) { unik.set(key, row); continue; }
         digabung += 1;
     }
-    const baris = [...unik.values()];
+    // Surat yang sudah disetujui SM dan Accounting hanya berubah lewat pengajuan baru; barisnya dilewati, sisanya tetap dimuat.
+    const adaSekarang = await db.selectDistinct({ suratProgram: promoRule.suratProgram }).from(promoRule).where(eq(promoRule.principal, principal));
+    const terkendali = await suratTerkendali([...values, ...tariff, ...adaSekarang].map((v) => v.suratProgram)), dijaga = notInArray(promoRule.suratProgram, [...terkendali]);
+    const dilewati = new Set([...values, ...tariff].map((v) => v.suratProgram).filter((s) => terkendali.has(s)));
+    if (dilewati.size) issues.unshift(`Dilewati: ${PESAN_TERKENDALI(dilewati)}`);
+    for (let i = tariff.length - 1; i >= 0; i--) if (terkendali.has(tariff[i].suratProgram)) tariff.splice(i, 1);
+    const baris = [...unik.values()].filter((v) => !terkendali.has(v.suratProgram));
 
     const summary = {
         rows: baris.length,
@@ -339,7 +365,7 @@ export async function POST(request: NextRequest) {
                 outletList: promoRule.outletList,
                 outletListMode: promoRule.outletListMode,
             }).from(promoRule).where(and(
-                eq(promoRule.principal, principal), eq(promoRule.customerCode, ""), ne(promoRule.outletList, ""),
+                eq(promoRule.principal, principal), eq(promoRule.customerCode, ""), ne(promoRule.outletList, ""), inArray(promoRule.source, ["", "excel"]), dijaga,
             ));
 
             // HANYA irisan milik jalur Excel (dan baris lama yang belum bertanda). Aturan yang
@@ -348,7 +374,7 @@ export async function POST(request: NextRequest) {
             // berhenti menahan.
             await tx.delete(promoRule).where(and(
                 eq(promoRule.principal, principal), eq(promoRule.customerCode, ""),
-                inArray(promoRule.source, ["", "excel"]),
+                inArray(promoRule.source, ["", "excel"]), dijaga,
             ));
             for (let start = 0; start < baris.length; start += 500) {
                 await tx.insert(promoRule).values(baris.slice(start, start + 500));
@@ -357,7 +383,7 @@ export async function POST(request: NextRequest) {
             for (const ikat of ikatan) {
                 await tx.update(promoRule)
                     .set({ outletList: ikat.outletList, outletListMode: ikat.outletListMode })
-                    .where(and(eq(promoRule.principal, principal), eq(promoRule.customerCode, ""),
+                    .where(and(eq(promoRule.principal, principal), eq(promoRule.customerCode, ""), inArray(promoRule.source, ["", "excel"]),
                         eq(promoRule.suratProgram, ikat.suratProgram)));
             }
             if (ikatan.length) {
@@ -368,7 +394,7 @@ export async function POST(request: NextRequest) {
         if (tariff.length > 0) {
             await tx.delete(promoRule).where(and(
                 eq(promoRule.principal, principal), ne(promoRule.customerCode, ""),
-                inArray(promoRule.source, ["", "tarif"]),
+                inArray(promoRule.source, ["", "tarif"]), dijaga,
             ));
             for (let start = 0; start < tariff.length; start += 500) {
                 await tx.insert(promoRule).values(tariff.slice(start, start + 500));

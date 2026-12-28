@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ ok: false, kode: "INPUT_TIDAK_VALID", error: "branchId harus angka; limit 1–50" }, { status: 400 });
     }
 
-    const scope = await cakupanCabang(String(gate.session?.user?.id ?? ""), gate.perms);
+    const scope = await cakupanCabang(String(gate.session?.user?.id ?? ""), gate.perms, gate.session?.user.role === "salesman");
     if ("galat" in scope) return jawabGalat(scope.galat);
     const cakupan = scope.cakupan;
     const luar = tolakCabangLain(cakupan, branchId, `Cabang ${branchId}`);

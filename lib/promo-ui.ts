@@ -3,7 +3,7 @@
  *   kalimat "artinya" sebuah aturan. Tidak ada logic bisnis baru — hanya penyajian.
  * Caller: app/(dashboard)/{summary,aturan-promo,rekap-promo,normalisasi-diskon}/*.tsx, promo-ui.test.ts.
  * Dependensi: lib/tampil (hariIniWita). Pure.
- * Main Functions: rupiah, angkaKoma, persen, bulanWita, tgl, BEBAN, bebanDari, statusAturan, bentukAturan, manfaat, JENIS_MANFAAT, artinya.
+ * Main Functions: rupiah, rupiahBulat, angkaKoma, persen, bulanWita, tgl, BEBAN, bebanDari, statusAturan, bentukAturan, manfaat, JENIS_MANFAAT, artinya.
  * Side Effects: Tidak ada.
  */
 import type { Tone } from "@/components/fiori/core";
@@ -15,6 +15,8 @@ export function rupiah(value: number | string): string {
     const pecahan = Math.abs(v - Math.trunc(v)) > 1e-9;
     return `Rp ${v.toLocaleString("id-ID", { minimumFractionDigits: pecahan ? 2 : 0, maximumFractionDigits: 2 })}`;
 }
+/** Untuk angka ringkasan (omzet, retur, perkiraan): tanpa sen. */
+export const rupiahBulat = (value: number) => rupiah(Math.round(value) || 0);
 
 /** 2.25 → "2,25", 123456.5 → "123456,5": koma desimal tanpa pemisah ribuan (sel CSV yang dibaca Excel id-ID sebagai angka, No 65). */
 export const angkaKoma = (value: number | string) => String(value).replace(".", ",");
@@ -84,7 +86,7 @@ type RuleLike = {
 /** Satu kalimat arti sebuah aturan, untuk orang yang tidak membaca kolom. */
 export function artinya(rule: RuleLike): string {
     const daftar = rule.outletList
-        ? rule.outletListMode === "EXCLUDE" ? ` yang BUKAN peserta ${rule.outletList}` : ` peserta ${rule.outletList}`
+        ? rule.outletListMode === "EXCLUDE" ? ` yang bukan peserta ${rule.outletList}` : ` peserta ${rule.outletList}`
         : "";
     const chan = rule.channel ? ` berkategori ${rule.channel === "GT" ? "TT (GT)" : rule.channel} di Accurate` : "";
     const siapa = rule.customerCode ? `Outlet ${rule.customerCode}` : `Semua outlet${chan}${daftar}`;
@@ -103,6 +105,6 @@ export function artinya(rule: RuleLike): string {
     if (rule.benefitType === "BONUS_QTY") return `${siapa}${ambang} dapat bonus barang ${rule.benefitValue ?? ""}. Bonus ini ${beban}.`;
     return `${siapa} dapat diskon ${persen(rule.benefitValue ?? "")} atas ${barang}${ambang ? ambang.replace(",", "") : ""}, `
         + ((rule.tierNo ?? 1) > 100
-            ? `komponen ke-${(rule.tierNo ?? 0) % 100} strata ${Math.floor((rule.tierNo ?? 0) / 100)} dari surat. Potongan ini ${beban}.`
+            ? `komponen ke-${(rule.tierNo ?? 0) % 100} tingkat ${Math.floor((rule.tierNo ?? 0) / 100)} dari surat. Potongan ini ${beban}.`
             : `tertulis di kolom DISC_${rule.tierNo ?? 1} pada laporan principal. Potongan ini ${beban}.`);
 }

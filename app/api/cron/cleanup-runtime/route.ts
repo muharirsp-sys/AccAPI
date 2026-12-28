@@ -9,6 +9,7 @@ import { NextResponse } from "next/server";
 import { readdir, stat, unlink } from "fs/promises";
 import path from "path";
 import { requireCronSecret } from "@/lib/api-security";
+import { rute } from "@/lib/otomatis/catat";
 
 // ponytail: daftar eksplisit folder regenerable + retensi per folder. Folder arsip
 // (runtime/claim-workflow, runtime/off-program-control) sengaja TIDAK ada di sini.
@@ -47,7 +48,7 @@ async function purgeDirRecursive(dir: string, cutoff: number): Promise<{ deleted
     return { deleted, errors };
 }
 
-export async function GET(req: Request) {
+export const GET = rute("berkas", async (req) => {
     const gate = requireCronSecret(req);
     if (gate.response) return gate.response;
 
@@ -70,4 +71,4 @@ export async function GET(req: Request) {
     } catch { /* runtime/ belum ada */ }
 
     return NextResponse.json({ ok: true, results });
-}
+});

@@ -55,7 +55,7 @@ export default function ForgotPasswordPage() {
             <>
                 <h1 ref={judulRef} tabIndex={-1} className="fi-title-1">Permintaan diterima</h1>
                 {/* ponytail: "1 jam" = masa berlaku token atur ulang bawaan Better Auth (lib/auth.ts tidak mengubahnya); ubah bersama bila diatur. */}
-                <MessageStrip tone="info">Bila email terdaftar, tautan dikirim. Tautan berlaku 1 jam.</MessageStrip>
+                <MessageStrip tone="info">Bila email terdaftar, link dikirim. Link berlaku 1 jam.</MessageStrip>
                 {/* Owner 11 Okt: email akun belum tentu alamat nyata; admin mengatur sandi lewat dialog di halaman User. */}
                 <p className="fi-small fi-muted">Tidak menerima email? Minta admin mengatur sandi Anda.</p>
                 <Link href="/login" className="fi-btn fi-btn--secondary">Kembali ke halaman masuk</Link>
@@ -71,7 +71,7 @@ export default function ForgotPasswordPage() {
                     <MessageStrip tone="neg" title="Server tidak dapat dihubungi.">Periksa koneksi, lalu coba lagi.</MessageStrip>
                 </div>
             )}
-            <p className="fi-small fi-muted">Masukkan email akun Anda. Bila terdaftar, tautan atur ulang sandi dikirim ke email itu.</p>
+            <p className="fi-small fi-muted">Masukkan email akun Anda. Bila terdaftar, link atur ulang sandi dikirim ke email itu.</p>
             <form onSubmit={handleReset} noValidate>
                 <FormField label="Email" error={salah}>
                     {(a11y) => (
@@ -79,7 +79,7 @@ export default function ForgotPasswordPage() {
                             onChange={(e) => { setEmail(e.target.value); setSalah(undefined); }} />
                     )}
                 </FormField>
-                <Button type="submit" variant="primary" busy={loading}>{loading ? "Memproses…" : "Kirim tautan"}</Button>
+                <Button type="submit" variant="primary" busy={loading}>{loading ? "Memproses…" : "Kirim link"}</Button>
             </form>
             <Link href="/login" className="fi-btn fi-btn--tertiary">Kembali ke halaman masuk</Link>
         </>

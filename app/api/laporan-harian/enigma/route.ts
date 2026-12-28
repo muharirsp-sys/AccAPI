@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
     if (gate.response) return gate.response;
     const body = await req.json().catch(() => ({})) as { tanggal?: unknown; confirm?: unknown };
     if (body.confirm !== true || typeof body.tanggal !== "string") {
-        return NextResponse.json({ status: "gagal", galat: ["Konfirmasi wajib: { tanggal: 'YYYY-MM-DD', confirm: true }"], peringatan: [] }, { status: 400 });
+        return NextResponse.json({ status: "gagal", galat: ["Pengiriman belum dikonfirmasi. Pilih tanggal lalu kirim lagi."], peringatan: [] }, { status: 400 });
     }
     try {
         const hasil = await jalankanEnigma({ tanggal: body.tanggal, kirim: true, sumber: "manual" });

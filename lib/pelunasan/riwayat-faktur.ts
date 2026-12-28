@@ -38,7 +38,7 @@ export async function bacaRiwayatFaktur(nota: string[], accurateFetch: AccurateF
             try {
                 const j = await accurateFetch("/api/sales-invoice/detail.do", "GET", { number: no });
                 if (j?.s !== true) { hasil.set(no, Array.isArray(j?.d) ? j.d.join("; ") : "jawaban tidak terbaca"); continue; }
-                hasil.set(no, riwayatDariDetail(j.d) ?? "bentuk riwayat pelunasan tidak dikenali");
+                hasil.set(no, riwayatDariDetail(j.d) ?? "isi riwayat pelunasan tidak dikenali");
             } catch (e) {
                 hasil.set(no, e instanceof Error ? e.message : String(e));
             }
@@ -65,5 +65,5 @@ export function uraikanRiwayat(r: PelunasanFaktur[] | string | undefined): strin
     const kembar = hidup.filter((x, i) => hidup.some((y, j) => j !== i && y.tanggal === x.tanggal && Math.abs(y.nilai - x.nilai) < 0.01));
     return `Riwayat pelunasan faktur di Accurate${hidup.length > tampil.length ? ` (${tampil.length} terakhir dari ${hidup.length})` : ""}: `
         + tampil.map((x) => `${x.nomor} (${x.tanggal}${x.cara ? `, ${x.cara}` : ""}) ${rp(x.nilai)}`).join("; ")
-        + (kembar.length ? `. DUGAAN INPUT DOBEL: ${kembar.map((x) => x.nomor).join(", ")} (tanggal & nilai sama).` : ".");
+        + (kembar.length ? `. Dugaan diinput dua kali: ${kembar.map((x) => x.nomor).join(", ")} (tanggal & nilai sama).` : ".");
 }

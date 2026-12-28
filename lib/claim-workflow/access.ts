@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { NextResponse } from "next/server";
 import {
     canActorAccessOffData,
     requireOffSession,
@@ -6,6 +7,7 @@ import {
 import { db } from "@/lib/db";
 import { user } from "@/db/schema";
 import { canAccess } from "@/lib/rbac";
+import { GalatKlaim } from "./berkas-db";
 import type { ClaimActor } from "./types";
 
 /**
@@ -83,3 +85,13 @@ export function canActorReadClaimAudit(actor: ClaimSessionActor | null): boolean
 export function canActorCreateClaimWorkflow(actor: ClaimSessionActor | null): boolean {
     return isPrivilegedClaimRole(actor);
 }
+
+/** Penolakan aturan klaim (GalatKlaim) → status + kode + kalimatnya; galat lain dicatat dan dijawab 500 dengan kalimat umum. */
+export function jawabGalatKlaim(error: unknown, umum: string) {
+    if (error instanceof GalatKlaim) return NextResponse.json({ ok: false, code: error.code, error: error.message }, { status: error.status });
+    console.error("[CLAIM WORKFLOW]", umum, error);
+    return NextResponse.json({ ok: false, error: umum }, { status: 500 });
+}
+
+export const jawabPdf = ({ nama, pdf }: { nama: string; pdf: Uint8Array }) =>
+    new NextResponse(new Uint8Array(pdf), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${nama}"`, "Cache-Control": "no-store" } });

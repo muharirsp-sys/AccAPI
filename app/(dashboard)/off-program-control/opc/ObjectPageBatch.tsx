@@ -18,6 +18,7 @@ import {
     Skeleton, StatusBadge, VariantNote, type Column,
 } from "@/components/fiori/core";
 import { statusKlaim } from "@/lib/claim-workflow-ui";
+import { formatPeriodForPrint } from "@/lib/off-program-control/helpers";
 import { rupiah } from "@/lib/promo-ui";
 import { KOSONG } from "@/lib/tampil";
 import {
@@ -48,7 +49,7 @@ export function ObjectPageBatch(props: ObjectPageBatchProps) {
     const { ringkas, detail, muatUlang, masalah, bagian = [], gantiItem, strip, aksi, pesanFooter, draf, tidakPasti, tutupTidakPasti, varian } = props;
     // Hasil tulis tidak pasti (KolomDetail): bertahan walau dialog ditutup dan detail dimuat ulang.
     const stripTidakPasti = tidakPasti
-        ? <MessageStrip tone="warn" title="Hasil aksi terakhir belum pasti." onClose={tutupTidakPasti}>{tidakPasti}</MessageStrip>
+        ? <MessageStrip tone="warn" title="Hasil terakhir belum pasti tersimpan." onClose={tutupTidakPasti}>{tidakPasti}</MessageStrip>
         : null;
     if (!detail.data) {
         return (
@@ -98,7 +99,7 @@ export function ObjectPageBatch(props: ObjectPageBatchProps) {
                     { label: "Total", value: <span className="fi-tnum">{rupiah(total)}</span> },
                     { label: "Item", value: <span className="fi-tnum">{nItem}</span> },
                     { label: b.createdByRole === "claim" ? "Dibuat Klaim" : "SPV", value: b.supervisorName || KOSONG },
-                    { label: "Pemilik tahap", value: info.pemilik ?? KOSONG },
+                    { label: "Dipegang oleh", value: info.pemilik ?? KOSONG },
                     {
                         label: "Progres",
                         value: (
@@ -155,11 +156,11 @@ export function ObjectPageBatch(props: ObjectPageBatchProps) {
                         ]} />
                     </div>
                 </Section>
-                <Section id="opc-bayar" title="Pembayaran dan refund">
+                <Section id="opc-bayar" title="Pembayaran dan pengembalian">
                     <BagianBayar total={total} payments={payments} totalPaid={paymentSummary?.totalPaid ?? Number(b.paidAmount ?? 0)}
                         sisa={paymentSummary?.remainingAmount ?? Math.max(0, total - Number(b.paidAmount ?? 0))} refund={refund} muatUlang={muatUlang} />
                 </Section>
-                <Section id="opc-riwayat" title="Riwayat" subtitle="log aksi batch">
+                <Section id="opc-riwayat" title="Riwayat" subtitle="siapa melakukan apa pada batch ini">
                     <BagianRiwayat audit={audit} b={b} muatUlang={muatUlang} />
                 </Section>
                 <Section id="opc-alur" title="Alur dokumen">
@@ -188,10 +189,10 @@ export function ObjectPageBatch(props: ObjectPageBatchProps) {
                     bagian baca Object Page, supaya audiens tetap Admin dan kotaknya satu. */}
                 <VariantNote bl={[varian?.bl, "BL-07, BL-11, BL-33, BL-35"].filter(Boolean).join(", ")}>
                     {varian && <>{varian.isi} </>}
-                    Kelengkapan yang dipilih Klaim saat menyetujui belum tersimpan di batch, jadi di Validasi klaim tampil &quot;Belum tercatat&quot;. Bukti
-                    yang bisa dibuka adalah PDF ringkasan pembayaran buatan sistem; lampiran bank yang diunggah tidak disimpan. Riwayat mencatat aksi
-                    dan status, belum nilai sebelum dan sesudah tiap isian. Tautan ke Claim Workflow muncul setelah klaimnya dibuat; pembayaran belum
-                    bisa ditelusuri balik ke batch ini.
+                    Kelengkapan yang dipilih Klaim saat menyetujui belum tersimpan, jadi di Validasi klaim tampil &quot;Belum tercatat&quot;. Bukti yang bisa
+                    dibuka hanya PDF ringkasan pembayaran buatan sistem. Lampiran bank yang diunggah tidak disimpan. Riwayat mencatat siapa melakukan apa
+                    dan statusnya, belum isian sebelum dan sesudahnya. Link ke Claim Workflow muncul setelah klaimnya dibuat, tetapi dari pembayaran klaim
+                    belum ada link kembali ke batch ini.
                 </VariantNote>
             </div>
             {aksi && <FooterToolbar message={pesanFooter}>{aksi}</FooterToolbar>}
@@ -210,7 +211,7 @@ function TabelItem({ items, uji }: { items: ItemOpc[]; uji: boolean }) {
         { key: "no", header: "Item ke", secondary: true, cell: (i) => <span className="fi-tnum">{i.itemNo}</span> },
         { key: "tipe", header: "Tipe", secondary: true, cell: (i) => labelTipeItem(i) || KOSONG },
         { key: "beban", header: "Beban", secondary: true, cell: (i) => (labelBeban(i.beban) === "DM" ? <StatusBadge tone="neu">DM · tidak diklaim</StatusBadge> : "CL · principal") },
-        { key: "periode", header: "Periode", secondary: true, cell: (i) => i.periode || KOSONG },
+        { key: "periode", header: "Periode", secondary: true, cell: (i) => formatPeriodForPrint(i.periode) },
         { key: "deadline", header: "Deadline", secondary: true, cell: (i) => tanggalOpc(i.deadline) },
         { key: "lengkap", header: "Kelengkapan awal", secondary: true, cell: (i) => kelengkapanItem(i) },
         { key: "status", header: "Keuangan", secondary: true, cell: (i) => (dibayar(i) ? <StatusBadge tone="pos">Dibayar</StatusBadge> : "Belum dibayar") },
@@ -256,7 +257,7 @@ function BagianBayar({ total, payments, totalPaid, sisa, refund, muatUlang }: {
             </div>
             <ResponsiveTable title="Riwayat pembayaran" columns={kolom} rows={payments} rowKey={(p) => p.id}
                 empty={{ title: "Belum ada pembayaran", message: "Keuangan mencatat pembayaran setelah OM menyetujui." }}
-                mobileItem={(p) => <ListItem doc={`Pembayaran ke-${p.paymentNo}`} amount={rupiah(p.paidAmount)} title={tanggalOpc(p.paymentDate)}
+                mobileItem={(p) => <ListItem nama={`Pembayaran ke-${p.paymentNo}`} amount={rupiah(p.paidAmount)} title={tanggalOpc(p.paymentDate)}
                     meta={[p.paymentMethod, p.senderBank || p.paymentSenderBank, p.note].filter(Boolean).join(" · ")} />} />
             <div className="fi-sect-in">
                 <h3 className="fi-caption">Pengembalian selisih</h3>
@@ -278,7 +279,7 @@ function BagianBayar({ total, payments, totalPaid, sisa, refund, muatUlang }: {
             </div>
             {r && r.refunds.length > 0 && (
                 <ResponsiveTable title="Riwayat pengembalian" columns={kolomRefund} rows={r.refunds} rowKey={(x) => x.id} empty={{ title: "Belum ada pengembalian" }}
-                    mobileItem={(x) => <ListItem doc={`Pengembalian ke-${x.refundNo}`} amount={rupiah(x.refundAmount)} title={tanggalOpc(x.refundDate)}
+                    mobileItem={(x) => <ListItem nama={`Pengembalian ke-${x.refundNo}`} amount={rupiah(x.refundAmount)} title={tanggalOpc(x.refundDate)}
                         meta={[x.refundMethod, x.senderName && `Pengirim ${x.senderName}`, x.note || x.verificationNote].filter(Boolean).join(" · ")}
                         badge={<StatusBadge tone={x.status === "Verified" ? "pos" : x.status === "Rejected" ? "neg" : "warn"}>{labelStatus(x.status)}</StatusBadge>} />} />
             )}
@@ -301,9 +302,9 @@ function BagianRiwayat({ audit, b, muatUlang }: { audit: NonNullable<DetailProps
                     <div className="fi-sect-in">
                         <MessageStrip tone="neg" title="Riwayat gagal dimuat.">{audit.error} <Button variant="tertiary" onClick={muatUlang}>Coba lagi</Button></MessageStrip>
                     </div>
-                ) : rows.length === 0 ? <EmptyState title="Belum ada riwayat aksi" />
+                ) : rows.length === 0 ? <EmptyState title="Belum ada riwayat" />
                 : (
-                    <ul className="fi-hist" aria-label="Riwayat aksi">
+                    <ul className="fi-hist" aria-label="Riwayat batch">
                         {rows.map((a) => (
                             <li key={a.id}>
                                 <time>{waktuWita(a.createdAt)}</time>
@@ -314,7 +315,7 @@ function BagianRiwayat({ audit, b, muatUlang }: { audit: NonNullable<DetailProps
                     </ul>
                 )}
             <div className="fi-sect-in">
-                <h3 className="fi-caption">Status per sumbu</h3>
+                <h3 className="fi-caption">Status per bagian</h3>
                 <KeyValues items={([
                     ["Status utama", b.status], ["Sales Manager", b.smStatus], ["Klaim", b.claimStatus], ["Operational Manager", b.omStatus],
                     ["Keuangan", b.financeStatus], ["Verifikasi final", b.finalStatus], ["Pengembalian selisih", b.refundStatus ?? ""],

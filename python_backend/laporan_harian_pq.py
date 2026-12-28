@@ -255,7 +255,7 @@ def read_sheet(path: str, names) -> list:
     wanted = [names] if isinstance(names, str) else list(names)
     sheet = next((n for n in wanted if n in wb.sheet_names), None)
     if sheet is None:
-        raise ValueError(f"Sheet {wanted} tidak ditemukan; ada: {wb.sheet_names}")
+        raise ValueError(f"Sheet {wanted} tidak ada di berkas ini. Sheet yang ada: {wb.sheet_names}")
     rows = wb.get_sheet_by_name(sheet).to_python()
     return [[None if v == "" else v for v in r] for r in rows]
 

@@ -119,6 +119,6 @@ export function cekPutaranRobot(riwayat: Putaran[], tanggal: string): { ok: bool
     if (robot.some((r) => r.status === "terkirim" || r.status === "ditahan" || (r.status === "dilewati" && r.peringatan?.length))) return { ok: true, pesan: "" };
     const akhir = robot[0]; // riwayat terbaru dulu
     return { ok: false, pesan: akhir
-        ? `Putaran robot terakhir (${akhir.waktu ?? "-"}) berstatus ${akhir.status}${akhir.galat?.length ? `: ${akhir.galat.join(" | ")}` : ""}; laporan belum terkirim`
-        : "Belum ada satu pun putaran robot laptop untuk tanggal ini sampai pukul 12.30 WITA; laporan belum terkirim" };
+        ? `Robot terakhir jalan (${akhir.waktu ?? "-"}) dengan hasil ${akhir.status}${akhir.galat?.length ? `: ${akhir.galat.join(" | ")}` : ""}; laporan belum terkirim`
+        : "Robot laptop belum pernah jalan untuk tanggal ini sampai pukul 12.30 WITA; laporan belum terkirim" };
 }

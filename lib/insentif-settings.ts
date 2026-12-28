@@ -189,7 +189,7 @@ export async function tolakLunasTanpaKonstanta(): Promise<NextResponse | null> {
         return null;
     } catch {
         return NextResponse.json(
-            { error: "Konstanta insentif tersimpan gagal dibaca; nominal belum pasti sehingga belum bisa ditandai lunas. Coba lagi nanti.", code: "KONSTANTA_GAGAL_BACA" },
+            { error: "Ketentuan insentif gagal dibaca. Nominalnya belum pasti, jadi belum bisa ditandai lunas. Coba lagi nanti.", code: "KONSTANTA_GAGAL_BACA" },
             { status: 503 },
         );
     }
@@ -222,7 +222,7 @@ async function bacaBarisKonstanta() {
 /** Admin lain sudah menyimpan konstanta sejak editor ini memuatnya (AM-045) → 409, bukan timpa. */
 export class KonstantaBerubahError extends Error {
     constructor() {
-        super("Konstanta sudah diubah admin lain sejak editor dimuat. Muat ulang, lalu ulangi perubahan.");
+        super("Ketentuan insentif sudah diubah admin lain sejak halaman ini dibuka. Muat ulang, lalu ulangi perubahan Anda.");
     }
 }
 

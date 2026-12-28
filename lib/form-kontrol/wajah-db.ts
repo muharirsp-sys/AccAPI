@@ -41,17 +41,17 @@ async function sidikFoto(photoUrl: string, cookie: string | null): Promise<numbe
 }
 
 /** Bandingkan selfie check-in dengan acuan salesman dan catat hasilnya di baris kunjungan. Tidak pernah melempar. */
-export async function periksaWajahCheckin(k: Kunci & { photoUrl: string; cookie: string | null }): Promise<{ status: StatusWajah; skor: number | null }> {
+export async function periksaWajahCheckin(k: Kunci & { photoUrl: string; cookie: string | null; acuanSales: string }): Promise<{ status: StatusWajah; skor: number | null }> {
     let hasil: { status: StatusWajah; skor: number | null } = { status: "tidak_terbaca", skor: null };
     try {
         const sidik = await sidikFoto(k.photoUrl, k.cookie);
-        const [acuan] = await db.select({ sidik: wajahAcuan.sidik }).from(wajahAcuan).where(eq(wajahAcuan.salesCode, k.salesCode)).limit(1);
+        const [acuan] = await db.select({ sidik: wajahAcuan.sidik }).from(wajahAcuan).where(eq(wajahAcuan.salesCode, k.acuanSales)).limit(1);
         hasil = nilaiWajah(sidik, acuan?.sidik ?? null);
         if (hasil.status === "acuan_baru" && sidik) {
-            const baru = await db.insert(wajahAcuan).values({ salesCode: k.salesCode, sidik, fotoUrl: k.photoUrl, sumber: "checkin", dibuatOleh: k.salesCode })
+            const baru = await db.insert(wajahAcuan).values({ salesCode: k.acuanSales, sidik, fotoUrl: k.photoUrl, sumber: "checkin", dibuatOleh: k.acuanSales })
                 .onConflictDoNothing().returning({ salesCode: wajahAcuan.salesCode });
             if (baru.length === 0) { // acuan baru saja dibuat check-in lain yang serentak: bandingkan dengannya
-                const [lain] = await db.select({ sidik: wajahAcuan.sidik }).from(wajahAcuan).where(eq(wajahAcuan.salesCode, k.salesCode)).limit(1);
+                const [lain] = await db.select({ sidik: wajahAcuan.sidik }).from(wajahAcuan).where(eq(wajahAcuan.salesCode, k.acuanSales)).limit(1);
                 hasil = nilaiWajah(sidik, lain?.sidik ?? null);
             }
         }

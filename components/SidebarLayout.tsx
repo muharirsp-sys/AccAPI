@@ -1,37 +1,44 @@
 /*
- * Tujuan: Shell Fiori ruang kerja: shell bar (logo resmi, cari menu Ctrl K, menu profil), navigasi samping dari izin,
- *   drawer + navigasi bawah ponsel per peran (profil dari ★ grup utama, fallback tebakan izin — S7-3).
+ * Tujuan: Shell Fiori ruang kerja: shell bar (sembunyikan menu samping, logo resmi, cari menu Ctrl K, menu profil), navigasi samping dari
+ *   izin, drawer + navigasi bawah ponsel per peran (profil dari ★ grup utama, fallback tebakan izin — S7-3).
  * Caller: app/(dashboard)/layout.tsx.
- * Dependensi: Better Auth client, RBAC, katalog workspace-navigation, components/fiori (token, SchemeSwitcher), ChatWidget (Bantuan).
- * Main Functions: SidebarLayout, useLocalAuthRole; drawer menutup saat kembali ke desktop.
- * Side Effects: Navigasi, sign-out (gagal = pesan di menu profil, tanpa pindah halaman), membuka chat bantuan;
- *   preferensi mode/kerapatan lewat SchemeSwitcher.
+ * Dependensi: Better Auth client, RBAC, katalog workspace-navigation, components/fiori (token, SchemeSwitcher, NavToggle), components/super-ai (tombol, panel dimuat saat pertama dibuka).
+ * Main Functions: SidebarLayout, useLocalAuthRole, usePermKeys, useUserId; drawer menutup saat kembali ke desktop.
+ * Side Effects: Navigasi, sign-out (gagal = pesan di menu profil, tanpa pindah halaman), membuka panel SuPer AI;
+ *   preferensi mode/kerapatan lewat SchemeSwitcher, menu samping lewat NavToggle.
  */
 "use client";
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { KeyRound, LifeBuoy, LoaderCircle, LogOut, Menu, Search, X } from "lucide-react";
+import { ClipboardList, KeyRound, Lightbulb, LoaderCircle, LogOut, Menu, MessageCircleQuestionMark, Search, X } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import { canAccessPathWithKeys } from "@/lib/rbac";
 import { HOME_ITEM, activeNavigationItem, navigationForPermissions, profileFor, roleShortcuts, type WorkspaceGroup, type WorkspaceItem } from "@/config/workspace-navigation";
 import { fioriClass } from "@/components/fiori/Scope";
 import { MessageStrip } from "@/components/fiori/core";
-import { SchemeSwitcher } from "@/components/fiori/interactive";
+import { NavToggle, SchemeSwitcher } from "@/components/fiori/interactive";
 import Dialog from "@/components/ui/Dialog";
-import { OPEN_HELP_EVENT } from "@/components/ChatWidget";
+import { BUKA_SUPER_AI, bukaSuperAi, type BukaSuperAi } from "@/components/super-ai/buka";
+import { TombolSuperAi } from "@/components/super-ai/Tombol";
 import AccessDenied from "@/components/AccessDenied";
+
+// Dimuat saat pertama dibuka, bukan bersama halaman (owner Q906).
+const PanelSuperAi = dynamic(() => import("@/components/super-ai/Panel"), { ssr: false });
 
 const LocalAuthRoleContext = createContext<string | null>(null);
 export function useLocalAuthRole() { return useContext(LocalAuthRoleContext); }
 // Kunci izin efektif user (sama dengan sidebar) untuk MENAMPILKAN tombol; backend tetap otoritas (tinjauan S6-0a).
 const PermKeysContext = createContext<ReadonlySet<string>>(new Set());
 export function usePermKeys() { return useContext(PermKeysContext); }
+const UserIdContext = createContext("");
+export function useUserId() { return useContext(UserIdContext); }
 
 /** `primaryGroup` = nama ★ grup utama (getPrimaryGroup); menentukan label peran + navigasi bawah, izin tetap `permKeys`. */
 type ShellProps = { children: React.ReactNode; localAuthRole?: string | null; permKeys: string[]; primaryGroup?: string | null; userName?: string; userId?: string };
 
-export default function SidebarLayout({ children, localAuthRole, permKeys, primaryGroup, userName = "Akun" }: ShellProps) {
+export default function SidebarLayout({ children, localAuthRole, permKeys, primaryGroup, userName = "Akun", userId = "" }: ShellProps) {
     const pathname = usePathname();
     const keys = useMemo(() => new Set(permKeys), [permKeys]);
     const groups = navigationForPermissions(href => canAccessPathWithKeys(href, keys));
@@ -58,6 +65,22 @@ export default function SidebarLayout({ children, localAuthRole, permKeys, prima
         return () => desktop.removeEventListener("change", closeOnDesktop);
     }, []);
 
+    // SuPer AI: satu panel untuk tombol atas, Cari menu, menu profil, dan tombol di halaman. Di /super-ai halamannya sendiri yang menjawab.
+    const [asisten, setAsisten] = useState<{ terbuka: boolean; minta: { teks: string; n: number } | null } | null>(null);
+    const kembaliRef = useRef<HTMLElement | null>(null);
+    const diHalamanAi = pathname === "/super-ai", asistenTampil = Boolean(asisten?.terbuka) && !diHalamanAi;
+    useEffect(() => {
+        const buka = (e: Event) => {
+            if (diHalamanAi) return;
+            const d = (e as CustomEvent<BukaSuperAi>).detail;
+            kembaliRef.current = d.kembali ?? null;
+            setAsisten((a) => ({ terbuka: true, minta: d.tanya ? { teks: d.tanya, n: (a?.minta?.n ?? 0) + 1 } : a?.minta ?? null }));
+        };
+        window.addEventListener(BUKA_SUPER_AI, buka);
+        return () => window.removeEventListener(BUKA_SUPER_AI, buka);
+    }, [diHalamanAi]);
+    const tutupAsisten = () => { setAsisten((a) => a && { ...a, terbuka: false }); (kembaliRef.current ?? avatarRef.current)?.focus(); };
+
     // Keluar: alurnya sama (signOut lalu ke /login); gagal tidak lagi diam-diam pindah halaman karena sesi bisa masih aktif.
     const [keluar, setKeluar] = useState<"diam" | "sibuk" | "gagal">("diam");
     const keluarSesi = async () => {
@@ -78,12 +101,13 @@ export default function SidebarLayout({ children, localAuthRole, permKeys, prima
         <SideNav label={label} home={home} groups={groups} activeHref={active?.href} userName={userName} roleLabel={roleLabel} onNavigate={onNavigate} />
     );
 
-    return <div className="fi-shell">
+    return <div className={`${fioriClass} fi-shell`}>
         <a className={`${fioriClass} fi-skip`} href="#workspace-content">Langsung ke konten</a>
         <header className={`${fioriClass} fi-shellbar`}>
             <button type="button" className="fi-btn fi-btn--icon fi-shell-menubtn" aria-label="Buka menu navigasi" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}>
                 <Menu className="fi-icon" aria-hidden />
             </button>
+            <NavToggle />
             <Link href="/" prefetch={false} className="fi-logo" aria-label="CV. Surya Perkasa, ke Beranda" />
             <span className="fi-apptitle">Ruang Kerja</span>
             <button type="button" className="fi-shell-search" popoverTarget="fi-menu-search" aria-keyshortcuts="Control+K">
@@ -93,6 +117,7 @@ export default function SidebarLayout({ children, localAuthRole, permKeys, prima
                 <button type="button" className="fi-btn fi-btn--icon fi-shell-searchbtn" popoverTarget="fi-menu-search" aria-label="Cari menu">
                     <Search className="fi-icon" aria-hidden />
                 </button>
+                <TombolSuperAi userId={userId} terbuka={asistenTampil} onBuka={(dari) => (asistenTampil ? tutupAsisten() : bukaSuperAi({ kembali: dari }))} />
                 <button ref={avatarRef} type="button" className="fi-btn fi-btn--icon fi-btn--avatar" popoverTarget="fi-menu-profile" aria-label={`Menu profil ${userName}`}>
                     <span className="fi-avatar" aria-hidden>{initials}</span>
                 </button>
@@ -109,8 +134,16 @@ export default function SidebarLayout({ children, localAuthRole, permKeys, prima
                         <KeyRound className="fi-icon" aria-hidden /><b>Sesi Accurate</b><small>Masuk dan pilih database</small>
                     </Link>
                 )}
-                <button type="button" className="fi-menu-item" popoverTarget="fi-menu-profile" popoverTargetAction="hide" onClick={() => window.dispatchEvent(new CustomEvent(OPEN_HELP_EVENT, { detail: { returnFocus: avatarRef.current } }))}>
-                    <LifeBuoy className="fi-icon" aria-hidden /><b>Bantuan</b><small>Asisten dan panduan</small>
+                {/* Cara manual tiap modul (owner 23 Des 2026, Q1142): formulir yang cocok dengan halaman ini. */}
+                <Link href={`/pemulihan?dari=${encodeURIComponent(pathname)}`} prefetch={false} className="fi-menu-item" onClick={() => document.getElementById("fi-menu-profile")?.hidePopover()}>
+                    <ClipboardList className="fi-icon" aria-hidden /><b>Cara manual</b><small>Formulir saat sistem terganggu</small>
+                </Link>
+                {/* Usulan perbaikan dari tiap menu (owner Q854): isiannya langsung terisi menu ini. */}
+                <Link href={`/perbaikan?dari=${encodeURIComponent(pathname)}`} prefetch={false} className="fi-menu-item" onClick={() => document.getElementById("fi-menu-profile")?.hidePopover()}>
+                    <Lightbulb className="fi-icon" aria-hidden /><b>Usulkan perbaikan</b><small>Untuk menu yang sedang dibuka</small>
+                </Link>
+                <button type="button" className="fi-menu-item" popoverTarget="fi-menu-profile" popoverTargetAction="hide" onClick={() => bukaSuperAi({ kembali: avatarRef.current })}>
+                    <MessageCircleQuestionMark className="fi-icon" aria-hidden /><b>SuPer AI</b><small>Tanya tugas, data, dan cara kerja</small>
                 </button>
                 <button type="button" className="fi-menu-item" disabled={keluar === "sibuk"} aria-busy={keluar === "sibuk" || undefined} onClick={keluarSesi}>
                     {keluar === "sibuk" ? <LoaderCircle className="fi-icon fi-spin" aria-hidden /> : <LogOut className="fi-icon" aria-hidden />}
@@ -134,18 +167,21 @@ export default function SidebarLayout({ children, localAuthRole, permKeys, prima
             {drawerOpen && nav("Menu mobile", () => setDrawerOpen(false))}
         </Dialog>
         {/* `data-admin`: Admin = pemegang users.manage (definisi yang sama dengan penjaga "minimal satu admin" di lib/rbac/otorisasi). CSS `.fi-varbox`
-            (catatan "Perilaku hari ini · usulan BL-…", VariantNote) tersembunyi bawaan dan hanya tampil di bawah atribut ini; diputuskan di server
+            ("Catatan Admin", VariantNote) tersembunyi bawaan dan hanya tampil di bawah atribut ini; diputuskan di server
             (SSR) sehingga komponen server maupun klien tak perlu tahu perannya. */}
         <main id="workspace-content" tabIndex={-1} className="fi-shell-main" data-admin={keys.has("users.manage") ? "true" : undefined}>
-            <LocalAuthRoleContext.Provider value={localAuthRole ?? null}><PermKeysContext.Provider value={keys}>{pathDiizinkan ? children : <AccessDenied />}</PermKeysContext.Provider></LocalAuthRoleContext.Provider>
+            <LocalAuthRoleContext.Provider value={localAuthRole ?? null}><PermKeysContext.Provider value={keys}><UserIdContext.Provider value={userId}>{pathDiizinkan ? children : <AccessDenied />}</UserIdContext.Provider></PermKeysContext.Provider></LocalAuthRoleContext.Provider>
         </main>
+        {asisten && <PermKeysContext.Provider value={keys}><PanelSuperAi userId={userId} tampil={asistenTampil} minta={asisten.minta} onTutup={tutupAsisten} /></PermKeysContext.Provider>}
         <nav className={`${fioriClass} fi-bnav`} aria-label="Navigasi utama">
-            {[...home, ...roleShortcuts(keys, items, 3, profile)].map(item => {
-                const Icon = item.icon;
-                return <Link key={item.href} href={item.href} prefetch={false} title={item.name} aria-current={active?.href === item.href ? "page" : undefined}>
-                    <Icon className="fi-icon" aria-hidden /><span>{item.short ?? item.name.split(" ")[0]}</span>
-                </Link>;
-            })}
+            <div className="fi-bnav-tabs">
+                {[...home, ...roleShortcuts(keys, items, 3, profile)].map(item => {
+                    const Icon = item.icon;
+                    return <Link key={item.href} href={item.href} prefetch={false} title={item.name} aria-current={active?.href === item.href ? "page" : undefined}>
+                        <Icon className="fi-icon" aria-hidden /><span>{item.short ?? item.name.split(" ")[0]}</span>
+                    </Link>;
+                })}
+            </div>
             <button type="button" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}><Menu className="fi-icon" aria-hidden /><span>Menu</span></button>
         </nav>
     </div>;
@@ -173,7 +209,7 @@ function SideNav({ label, home, groups, activeHref, userName, roleLabel, onNavig
     </nav>;
 }
 
-/** Cari menu (Ctrl K). Pencarian nomor dokumen lintas modul menyusul lewat tracker AM; sampai itu hanya katalog menu yang sudah tersaring izin. */
+/** Cari menu (Ctrl K): katalog menu yang sudah tersaring izin; pertanyaan dan nomor dokumen diteruskan ke SuPer AI. */
 function MenuSearch({ id, groups, home }: { id: string; groups: WorkspaceGroup[]; home: WorkspaceItem[] }) {
     const [query, setQuery] = useState("");
     const ref = useRef<HTMLDivElement>(null);
@@ -198,13 +234,14 @@ function MenuSearch({ id, groups, home }: { id: string; groups: WorkspaceGroup[]
     }, []);
 
     const close = () => { ref.current?.hidePopover(); setQuery(""); };
+    const tanya = () => { const t = query.trim(); close(); bukaSuperAi(t.length >= 2 ? { tanya: t } : {}); };
     return <div id={id} ref={ref} popover="auto" role="dialog" aria-label="Cari menu" className="fi-menu fi-menu--search"
         onToggle={(event) => { if ((event.nativeEvent as ToggleEvent).newState === "open") inputRef.current?.focus(); else setQuery(""); }}>
         <div className="fi-menu-q">
             <input ref={inputRef} className="fi-input" type="search" aria-label="Cari menu" aria-controls={hits.length ? `${id}-list` : undefined} placeholder="Ketik nama menu" value={query}
                 onChange={event => setQuery(event.target.value)}
                 onKeyDown={event => {
-                    if (event.key === "Enter" && hits[0]) { event.preventDefault(); close(); router.push(hits[0].item.href); }
+                    if (event.key === "Enter" && q) { event.preventDefault(); if (hits[0]) { close(); router.push(hits[0].item.href); } else tanya(); }
                     if (event.key === "ArrowDown") { event.preventDefault(); listRef.current?.querySelector("a")?.focus(); }
                 }} />
         </div>
@@ -223,6 +260,7 @@ function MenuSearch({ id, groups, home }: { id: string; groups: WorkspaceGroup[]
                 })}
             </ul>
         ) : <p className="fi-menu-row fi-small" role="status">Menu “{query.trim()}” tidak ditemukan.</p>}
-        <p className="fi-menu-note">Saat ini mencari nama menu. Pencarian nomor dokumen dan pelanggan menyusul.</p>
+        <hr />
+        <button type="button" className="fi-menu-item" onClick={tanya}><MessageCircleQuestionMark className="fi-icon" aria-hidden /><b>Tanya SuPer AI</b><small>{q ? `“${query.trim()}”` : "Tugas, nomor dokumen, atau cara kerja"}</small></button>
     </div>;
 }

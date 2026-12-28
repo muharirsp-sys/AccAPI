@@ -22,7 +22,7 @@ export async function PATCH(req: NextRequest) {
     try {
         body = (await req.json()) ?? {};
     } catch {
-        return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+        return NextResponse.json({ error: "Data yang dikirim tidak terbaca. Muat ulang halaman, lalu coba lagi." }, { status: 400 });
     }
     const salesCode = typeof body.salesCode === "string" ? body.salesCode.trim() : "";
     const principle = typeof body.principle === "string" ? body.principle.trim() : "";
@@ -32,16 +32,16 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json({ error: "Kode Salesman dan Principal wajib diisi." }, { status: 400 });
     }
     if (!Number.isInteger(bulan) || bulan < 1 || bulan > 12 || !Number.isInteger(tahun) || tahun < 2020 || tahun > 2100) {
-        return NextResponse.json({ error: "Periode tidak valid." }, { status: 400 });
+        return NextResponse.json({ error: "Periode salah." }, { status: 400 });
     }
     // Boolean ketat: "false" (string) yang lolos sebagai truthy akan MENYALAKAN tombolnya.
     if (typeof body.pakaiFile !== "boolean") {
-        return NextResponse.json({ error: "pakaiFile harus true/false." }, { status: 400 });
+        return NextResponse.json({ error: "Pilihan target AO tidak terbaca. Muat ulang halaman, lalu coba lagi." }, { status: 400 });
     }
 
     const scope = await getScopeForUser(gate.session.user.id, { month: bulan, year: tahun }, gate.perms);
     if (scope !== null && !scope.has(salesCode)) {
-        return NextResponse.json({ error: `Baris ${salesCode}: di luar cakupan tim Anda.` }, { status: 403 });
+        return NextResponse.json({ error: `Baris ${salesCode}: tidak termasuk tim Anda.` }, { status: 403 });
     }
 
     const pakaiFile = await toggleDaftar(aoFileKey(bulan, tahun), pasanganKey(salesCode, principle), body.pakaiFile, gate.session.user.id);

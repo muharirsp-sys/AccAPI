@@ -56,16 +56,16 @@ export const PRINCIPAL_DIDUKUNG = "KINO NON FOOD";
 
 export const ALASAN_IZIN = {
     buat: "Akun Anda belum berhak mengunggah, memvalidasi, atau mengonfirmasi order principal (izin buat Order Masuk); minta admin menambahkannya.",
-    ubah: "Akun Anda belum berhak menyiapkan, mengantrekan, atau menghapus batch (izin ubah Order Masuk); minta admin menambahkannya.",
+    ubah: "Akun Anda belum berhak menyiapkan faktur, memasukkannya ke antrean, atau menghapus batch (izin ubah Order Masuk); minta admin menambahkannya.",
     ganti: "Mengganti batch lama menghapusnya, jadi butuh izin ubah Order Masuk (sama dengan Hapus); minta admin menambahkannya.",
 };
 
 export const sebab = (status: number, data: Record<string, unknown> | null, umum: string) => {
-    if (status === 0) return `${umum} Server tidak terjangkau; periksa koneksi lalu coba lagi.`;
+    if (status === 0) return `${umum} Server tidak bisa dihubungi; periksa koneksi lalu coba lagi.`;
     if (status === 401) return `${umum} Sesi login berakhir; masuk ulang lalu coba lagi.`;
     if (status === 403) return `${umum} Akun Anda belum punya izin untuk data ini; minta admin menambahkannya ke grup akses.`;
     const pesan = data && typeof data.error === "string" ? data.error : "";
-    return pesan ? `${umum} ${pesan}` : `${umum} Server gagal memproses permintaan.`;
+    return pesan ? `${umum} ${pesan}` : `${umum} Server sedang bermasalah; coba lagi.`;
 };
 
 /**

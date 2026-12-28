@@ -106,7 +106,7 @@ export async function POST(req: NextRequest) {
         const raw = await req.json();
         body = Array.isArray(raw) ? raw : [raw];
     } catch {
-        return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+        return NextResponse.json({ error: "Data yang dikirim tidak terbaca. Muat ulang halaman, lalu coba lagi." }, { status: 400 });
     }
 
     const now = new Date();
@@ -118,15 +118,15 @@ export async function POST(req: NextRequest) {
     for (const d of body) {
         if (!d.fromSalesCode || !d.prefix || !d.periodMonth || !d.periodYear) continue;
         if (d.decision !== "merge" && d.decision !== "separate") {
-            return NextResponse.json({ error: `Keputusan tidak dikenal: "${d.decision}"` }, { status: 400 });
+            return NextResponse.json({ error: `Pilihan "${d.decision}" tidak dikenal. Muat ulang halaman, lalu coba lagi.` }, { status: 400 });
         }
         const to = d.decision === "merge" ? (d.toSalesCode ?? "").trim() : null;
         if (d.decision === "merge") {
             if (!to) {
-                return NextResponse.json({ error: `${d.fromSalesCode}: tujuan merge wajib diisi` }, { status: 400 });
+                return NextResponse.json({ error: `${d.fromSalesCode}: pilih kode tujuannya dulu.` }, { status: 400 });
             }
             if (to === d.fromSalesCode) {
-                return NextResponse.json({ error: `${d.fromSalesCode}: tujuan merge tidak boleh kode itu sendiri` }, { status: 400 });
+                return NextResponse.json({ error: `${d.fromSalesCode}: kode tujuan tidak boleh sama dengan kode ini.` }, { status: 400 });
             }
         }
         prepared.push({ d, to });

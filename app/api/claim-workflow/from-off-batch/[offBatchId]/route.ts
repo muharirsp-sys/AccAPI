@@ -1,6 +1,12 @@
+/*
+ * Tujuan: Buat klaim dari satu pengajuan OFF yang disetujui OM: satu berkas (No Claim) per item, urut seperti item pengajuannya. Izin: claim_workflow.create.
+ * Caller: halaman OFF Program Control (tim Klaim).
+ * Main Functions: POST { ppnRate?, pphRate?, note? }. Hanya item beban CL; semua DM = 409 SEMUA_BEBAN_DISTRIBUTOR; klaim sudah ada = 409.
+ * Side Effects: INSERT claim_workflow, claim_submission, claim_workflow_item, claim_audit_log dalam satu transaksi.
+ */
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
     claimAuditLog,
@@ -22,7 +28,8 @@ import {
 } from "@/lib/claim-workflow";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { bebanItem } from "@/lib/off-program-control/constants";
-import { recalcWorkflowAggregateFromSubmissions } from "@/lib/claim-workflow/submissions";
+import { nilaiKembar } from "@/lib/off-program-control/helpers";
+import { recalcWorkflowAggregateWithPayments } from "@/lib/claim-workflow/submissions";
 
 type Context = { params: Promise<{ offBatchId: string }> };
 
@@ -66,7 +73,7 @@ function deriveItemScopeLabel(item: {
 export async function POST(request: NextRequest, context: Context) {
     const actor = await requireClaimSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     const gate = await requirePermissionH("claim_workflow.create");
     if (gate.response) return gate.response;
@@ -82,7 +89,7 @@ export async function POST(request: NextRequest, context: Context) {
         const { offBatchId } = await context.params;
         const [batch] = await db.select().from(offBatch).where(eq(offBatch.id, offBatchId));
         if (!batch) {
-            return NextResponse.json({ ok: false, error: "OFF batch not found" }, { status: 404 });
+            return NextResponse.json({ ok: false, error: "Pengajuan OFF tidak ditemukan." }, { status: 404 });
         }
         // Phase R1: Claim Workflow boleh dibuat setelah OFF OM Approved.
         // Tidak perlu menunggu Finance Paid atau Final Completed lagi.
@@ -91,7 +98,7 @@ export async function POST(request: NextRequest, context: Context) {
         if (batch.omStatus !== claimWorkflowOffRequirements.omStatus) {
             return NextResponse.json({
                 ok: false,
-                error: "Claim Workflow hanya dapat dibuat setelah OFF OM Approved.",
+                error: "Klaim baru bisa dibuat setelah pengajuan OFF disetujui OM.",
             }, { status: 409 });
         }
 
@@ -103,7 +110,7 @@ export async function POST(request: NextRequest, context: Context) {
             return NextResponse.json({
                 ok: false,
                 code: "CLAIM_WORKFLOW_ALREADY_EXISTS",
-                error: "Claim Workflow untuk OFF batch ini sudah ada.",
+                error: "Klaim untuk pengajuan OFF ini sudah ada.",
                 workflow: existing,
             }, { status: 409 });
         }
@@ -111,7 +118,8 @@ export async function POST(request: NextRequest, context: Context) {
         const semuaItem = await db
             .select()
             .from(offBatchItem)
-            .where(eq(offBatchItem.batchId, offBatchId));
+            .where(eq(offBatchItem.batchId, offBatchId))
+            .orderBy(asc(offBatchItem.itemNo), asc(offBatchItem.rowNo));
         // Item DM: tetap beban principal, tetapi dananya sudah disimpan di distributor, jadi tidak diklaim (owner 3 & 5 Nov 2026).
         const offItems = semuaItem.filter((item) => bebanItem(item.beban) === "CL");
         if (offItems.length === 0) {
@@ -122,9 +130,11 @@ export async function POST(request: NextRequest, context: Context) {
             }, { status: 409 });
         }
         const now = new Date();
+        // Berkas dan item dibaca menurut created_at; selisih 1 md menjaga urutannya = urutan item pengajuan.
+        const urut = (i: number) => new Date(now.getTime() + i);
         const workflowId = randomUUID();
         const submissionByOffItemId = new Map<string, string>();
-        const submissions = offItems.map((item) => {
+        const submissions = offItems.map((item, i) => {
             const amount = calculateClaimAmount(Number(item.nominal || 0), ppnRate, pphRate);
             const submissionId = randomUUID();
             submissionByOffItemId.set(item.id, submissionId);
@@ -157,11 +167,11 @@ export async function POST(request: NextRequest, context: Context) {
                 closedBy: null,
                 closeNote: null,
                 createdBy: actor.id,
-                createdAt: now,
+                createdAt: urut(i),
                 updatedAt: now,
             };
         });
-        const items = offItems.map((item) => {
+        const items = offItems.map((item, i) => {
             const amount = calculateClaimAmount(Number(item.nominal || 0), ppnRate, pphRate);
             return {
                 id: randomUUID(),
@@ -175,7 +185,7 @@ export async function POST(request: NextRequest, context: Context) {
                 ...amount,
                 status: claimWorkflowStatuses.draft,
                 note: null,
-                createdAt: now,
+                createdAt: urut(i),
                 updatedAt: now,
             };
         });
@@ -228,7 +238,7 @@ export async function POST(request: NextRequest, context: Context) {
             if (items.length > 0) {
                 await tx.insert(claimWorkflowItem).values(items);
             }
-            await recalcWorkflowAggregateFromSubmissions(tx, workflowId, now);
+            await recalcWorkflowAggregateWithPayments(tx, workflowId, now);
             await tx.insert(claimAuditLog).values({
                 id: randomUUID(),
                 claimWorkflowId: workflowId,
@@ -254,15 +264,14 @@ export async function POST(request: NextRequest, context: Context) {
             },
         }, { status: 201 });
     } catch (error) {
-        const message = error instanceof Error ? error.message.toLowerCase() : "";
-        if (message.includes("unique") || message.includes("claim_workflow.off_batch_id")) {
+        if (nilaiKembar(error)) {
             return NextResponse.json({
                 ok: false,
                 code: "CLAIM_WORKFLOW_ALREADY_EXISTS",
-                error: "Claim Workflow untuk OFF batch ini sudah ada.",
+                error: "Klaim untuk pengajuan OFF ini sudah ada.",
             }, { status: 409 });
         }
         console.error("[CLAIM WORKFLOW CREATE FROM OFF ERROR]", error);
-        return NextResponse.json({ ok: false, error: "Gagal membuat Claim Workflow dari OFF batch." }, { status: 500 });
+        return NextResponse.json({ ok: false, error: "Klaim gagal dibuat dari pengajuan OFF. Coba lagi." }, { status: 500 });
     }
 }

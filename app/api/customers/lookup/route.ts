@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
     const no = (request.nextUrl.searchParams.get("no") ?? "").trim();
     if (!no) return NextResponse.json({ ok: false, error: "Parameter no wajib diisi" }, { status: 400 });
 
-    const scope = await cakupanCabang(String(gate.session?.user?.id ?? ""), gate.perms);
+    const scope = await cakupanCabang(String(gate.session?.user?.id ?? ""), gate.perms, gate.session?.user.role === "salesman");
     if ("galat" in scope) return jawabGalat(scope.galat);
     const [row] = await db.select({
         name: customer.name, area: customer.area,

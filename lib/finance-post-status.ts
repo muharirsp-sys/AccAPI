@@ -23,14 +23,14 @@ export function postStatusNote(status: string, error: string, rawStatus = status
     if (status === "unknown") {
         const rejected = /^Accurate menolak[^:]*:\s*([\s\S]*)$/.exec(error.trim());
         if (rejected) {
-            return `Accurate menolak: ${accurateText(rejected[1])}. Status TIDAK PASTI (belum terbukti tidak tersimpan); cek purchase-payment di Accurate lalu selesaikan.`;
+            return `Accurate menolak: ${accurateText(rejected[1])}. Statusnya tidak pasti: mungkin tetap tersimpan. Cek Pembayaran Pembelian di Accurate lalu selesaikan.`;
         }
         if (rawStatus === "failed") {
-            return `TIDAK PASTI: tercatat "gagal" sebelum pembaruan, tetapi galatnya ambigu (${error || "tanpa pesan"}); cek purchase-payment sebelum posting ulang.`;
+            return `Tidak pasti: dulu tercatat "gagal", tetapi penyebabnya tidak jelas (${error || "tanpa pesan"}). Cek Pembayaran Pembelian di Accurate sebelum posting ulang.`;
         }
-        return `TIDAK PASTI: tanpa jawaban pasti dari Accurate${error ? ` (${error})` : ""}; cek purchase-payment sebelum posting ulang.`;
+        return `Tidak pasti: Accurate tidak memberi jawaban yang jelas${error ? ` (${error})` : ""}. Cek Pembayaran Pembelian di Accurate sebelum posting ulang.`;
     }
-    return status === "failed" ? `Post gagal: ${error}` : "";
+    return status === "failed" ? `Posting gagal: ${error}` : "";
 }
 
 type Conflict = {

@@ -1,6 +1,6 @@
 /*
  * Tujuan: Rute /summary/program: Summary Program On Faktur jalur Mistral (tiga pembaca + penjaga) di dalam FioriScope.
- * Caller: tombol "Summary Program (Mistral)" di /summary. Guard halaman: layout dashboard (prefix /summary = summary.view).
+ * Caller: tombol "Summary Program" di /summary. Guard halaman: layout dashboard (prefix /summary = summary.view).
  * Dependensi: resolveRequestPermissionsH, FioriScope, SummaryProgram (klien).
  * Main Functions: SummaryProgramPage.
  * Side Effects: Membaca session/permission.

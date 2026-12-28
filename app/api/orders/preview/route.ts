@@ -33,23 +33,23 @@ export async function POST(request: NextRequest) {
     const gate = await resolveRequestPermissions(request);
     if (gate.response) return gate.response;
     if (!gate.perms?.has("order.create") && !gate.perms?.has("websales.create")) {
-        return galat(403, "TIDAK_DIIZINKAN", "Akses pratinjau order tidak diizinkan");
+        return galat(403, "TIDAK_DIIZINKAN", "Akun Anda belum punya izin membuat order.");
     }
 
     let body: Body;
     try {
         body = await request.json();
     } catch {
-        return galat(400, "INPUT_TIDAK_VALID", "Format permintaan tidak valid");
+        return galat(400, "INPUT_TIDAK_VALID", "Isian order tidak terbaca. Muat ulang halaman.");
     }
     const channel = String(body.channel ?? "").trim().toUpperCase();
     const orderDate = String(body.order_date ?? "").trim();
     const incoming = Array.isArray(body.lines) ? (body.lines as IncomingLine[]) : [];
     if (!channel || !/^\d{4}-\d{2}-\d{2}$/.test(orderDate)) {
-        return galat(400, "INPUT_TIDAK_VALID", "Channel dan tanggal order (YYYY-MM-DD) wajib diisi");
+        return galat(400, "INPUT_TIDAK_VALID", "Isi channel dan tanggal order dulu.");
     }
     if (incoming.length < 1 || incoming.length > MAX_LINES) {
-        return galat(400, "INPUT_TIDAK_VALID", `Isi 1–${MAX_LINES} baris`);
+        return galat(400, "INPUT_TIDAK_VALID", `Isi 1–${MAX_LINES} baris barang.`);
     }
 
     // Tidak ada default "PCS": item uji hanya punya harga KRT dan PACK, jadi satuan yang
@@ -61,11 +61,11 @@ export async function POST(request: NextRequest) {
         price: line.price === undefined || line.price === null ? "" : String(line.price).trim(),
     }));
     if (wanted.some((line) => !line.code || !line.unit || !/^\d+$/.test(line.quantity) || Number(line.quantity) <= 0)) {
-        return galat(400, "INPUT_TIDAK_VALID", "Setiap baris butuh kode barang, satuan, dan jumlah lebih dari nol");
+        return galat(400, "INPUT_TIDAK_VALID", "Setiap baris perlu kode barang, satuan, dan jumlah lebih dari 0.");
     }
     // Harga dari klien hanya untuk petugas internal (Order Baru); sales tidak pernah menentukan harga — ditolak, bukan diabaikan diam-diam.
     if (!gate.perms.has("order.create") && wanted.some((line) => line.price !== "")) {
-        return galat(400, "INPUT_TIDAK_VALID", "Harga tidak boleh dikirim dari Order Sales; harga dihitung server dari master Accurate.");
+        return galat(400, "INPUT_TIDAK_VALID", "Harga tidak boleh dikirim dari Order Sales. Harga dihitung otomatis dari Accurate.");
     }
 
     const scope = await cakupanCabang(String(gate.session?.user?.id ?? ""), gate.perms);
@@ -104,11 +104,11 @@ export async function POST(request: NextRequest) {
             signal: AbortSignal.timeout(20_000),
         });
     } catch {
-        return galat(502, "LAYANAN_TIDAK_PASTI", "Layanan promo tidak dapat dihubungi");
+        return galat(502, "LAYANAN_TIDAK_PASTI", "Harga dan promo belum bisa dihitung karena server tidak menjawab.");
     }
     const data = await upstream.json().catch(() => ({}));
     if (!upstream.ok) {
-        return NextResponse.json({ ok: false, kode: String(data?.kode || "PRATINJAU_GAGAL"), error: String(data?.detail || data?.error || "Pratinjau gagal") },
+        return NextResponse.json({ ok: false, kode: String(data?.kode || "PRATINJAU_GAGAL"), error: String(data?.detail || data?.error || "Harga dan promo gagal dihitung. Coba lagi.") },
             { status: upstream.status });
     }
     // Barang bonus hasil promo = syarat barang order (butir 7), keputusan SAMA dengan simpan/tarik (/api/orders/harga `bonus`).

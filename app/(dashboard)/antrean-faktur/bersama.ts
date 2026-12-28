@@ -16,6 +16,8 @@ export type Row = {
     orderId: string; soNo: string | null; source: string; customerNo: string; outlet: string; salesman: string;
     orderDate: string; state: State; attempts: number; lastError: string; accurateNumber: string;
     queuedBy: string; createdAt: string; updatedAt: string; ageMinutes: number; overdue: boolean;
+    /** Pemeriksaan kreditnya belum diputus: tidak ikut terkirim. */
+    tahanKredit: boolean;
 };
 
 export type Batch = {
@@ -24,7 +26,7 @@ export type Batch = {
 };
 
 export type Antrean = {
-    escalateAfterMinutes: number; summary: Partial<Record<State, number>>; overdue: number; overdueQueue: number;
+    escalateAfterMinutes: number; summary: Partial<Record<State, number>>; ditahanKredit: number; overdue: number; overdueQueue: number;
     overdueBatches: number; reviewLinesOverdue: number; pendingBatches: Batch[]; rows: Row[];
     /** Jam klien saat jawaban diterima (dipasang loader, bukan server) — dasar "mengirim > 15 menit" tanpa Date.now() di render. */
     diambil: number;
@@ -80,8 +82,8 @@ export function kalimatAccurate(teks: string): string {
     if (http === "401" || http === "403") return "Accurate menolak sesi atau izin; belum terbukti tidak diproses.";
     if (http?.startsWith("5")) return "Server Accurate bermasalah; fakturnya mungkin sudah terbentuk.";
     const nonJson = /^respons non-JSON \((\d+)\)/.exec(t)?.[1];
-    if (nonJson) return "Jawaban bukan dari Accurate (mis. halaman gateway); fakturnya mungkin sudah terbentuk.";
-    if (t.startsWith("respons tanpa amplop")) return "Jawaban tanpa format Accurate (mungkin dari gateway); fakturnya mungkin sudah terbentuk.";
+    if (nonJson) return "Jawaban yang diterima bukan dari Accurate; fakturnya mungkin sudah terbentuk.";
+    if (t.startsWith("respons tanpa amplop")) return "Jawaban yang diterima mungkin bukan dari Accurate; fakturnya mungkin sudah terbentuk.";
     if (t.startsWith("penolakan tanpa daftar pesan")) return "Accurate menolak tanpa pesan yang jelas; fakturnya mungkin sudah terbentuk.";
     if (t.startsWith("sukses tanpa id")) return "Accurate menjawab berhasil tanpa nomor faktur yang sah; periksa di Accurate.";
     if (/timeout|timed out|aborted/i.test(t)) return "Accurate tidak menjawab dalam 60 detik; fakturnya mungkin sudah terbentuk.";

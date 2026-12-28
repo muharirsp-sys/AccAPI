@@ -23,6 +23,7 @@ import { ambil } from "@/lib/rekapan-nota/ui";
 import { BEBAN, bulanWita, persen, rupiah, tgl, type BebanKey } from "@/lib/promo-ui";
 import { KOSONG, sebabHttp } from "@/lib/tampil";
 import { pesanGalat } from "@/lib/claim-workflow-ui";
+import { namaSaja } from "@/lib/nama";
 
 type Golongan = BebanKey;
 type Row = {
@@ -166,7 +167,7 @@ export default function Normalisasi({ permKeys, awal }: { permKeys: string[]; aw
 
     const petunjuk = !golongan ? "Pilih beban dulu."
         : modeOtomatis ? `Otomatis per baris: ${otomatis!.pilihan.size} potongan memakai aturan yang nilainya sama persis (surat ${otomatis!.surat.join(", ")})`
-            + (otomatis!.lewat ? `; ${otomatis!.lewat} dilewati karena tidak ada atau ada lebih dari satu aturan bernilai sama, jadi tetap tak bertuan.` : ".")
+            + (otomatis!.lewat ? `; ${otomatis!.lewat} dilewati karena tidak ada atau ada lebih dari satu aturan bernilai sama, jadi tetap belum dikenali.` : ".")
         : !adaPilihan ? (terpilihGrup.length > 1
             ? `Tidak ada satu surat yang berlaku untuk semua ${terpilihGrup.length} potongan terpilih. Pilih lebih sedikit, atau tambahkan aturannya di Aturan Promo.`
             : "Tidak ada aturan promo yang berlaku untuk potongan ini. Tambahkan aturannya di Aturan Promo bila memang ada dasarnya.")
@@ -192,7 +193,7 @@ export default function Normalisasi({ permKeys, awal }: { permKeys: string[]; aw
         const body = (await res.json().catch(() => ({}))) as { ok?: boolean; disimpan?: number; error?: string };
         if (!res.ok || !body.ok) throw new Error(body.error ?? `Penggolongan belum tersimpan. ${sebabHttp(res.status)}`);
         setDialog(null); setPilih(new Set());
-        setPesan(`${body.disimpan ?? barisKirim.length} potongan digolongkan sebagai ${BEBAN[golongan].label}${dilewati ? `; ${dilewati} dilewati, tetap tak bertuan` : ""}.`);
+        setPesan(`${body.disimpan ?? barisKirim.length} potongan digolongkan sebagai ${BEBAN[golongan].label}${dilewati ? `; ${dilewati} dilewati, tetap belum dikenali` : ""}.`);
         muat();
     }
 
@@ -204,7 +205,7 @@ export default function Normalisasi({ permKeys, awal }: { permKeys: string[]; aw
         const body = (await res.json().catch(() => ({}))) as { ok?: boolean; dicabut?: number; error?: string };
         if (!res.ok || !body.ok) throw new Error(body.error ?? `Penggolongan belum dibatalkan. ${sebabHttp(res.status)}`);
         setDialog(null); setPilih(new Set());
-        setPesan(`${body.dicabut ?? barisTerpilih.length} penggolongan dibatalkan; potongannya kembali tak bertuan.`);
+        setPesan(`${body.dicabut ?? barisTerpilih.length} penggolongan dibatalkan; potongannya kembali menjadi belum dikenali.`);
         muat();
     }
 
@@ -236,10 +237,11 @@ export default function Normalisasi({ permKeys, awal }: { permKeys: string[]; aw
     return (
         <div className="fi-page" style={{ paddingBottom: 0 }}>
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Promo &amp; Klaim</span></li><li><span aria-current="page">Normalisasi Diskon</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Promo &amp; Klaim</span></li><li><span aria-current="page">Normalisasi Diskon</span></li></ol></nav>
                 <h1>Normalisasi Diskon</h1>
                 <p className="fi-small fi-tnum">Faktur {tgl(from)} sampai {tgl(to)}{principal ? `, ${principal}` : ""}.</p>
-                <p>Potongan tak bertuan pada faktur Accurate, termasuk yang terbit lewat web. Satu baris = satu faktur, satu posisi. Golongkan sebagai Klaim principal atau Beban distributor dengan menunjuk aturan promo dasarnya. Faktur di Accurate tidak diubah; bila faktur atau aturannya berubah sesudah diputuskan, keputusannya tidak dipakai lagi dan muncul di Perlu diputuskan ulang.</p>
+                <p>Potongan di faktur Accurate yang belum jelas penanggungnya. Golongkan sebagai Klaim principal atau Beban distributor.</p>
+                <details><summary>Cara menggolongkan</summary><p className="fi-small">Satu baris berarti satu faktur, satu posisi diskon. Tunjuk aturan promo dasarnya. Faktur di Accurate tidak diubah. Bila faktur atau aturannya berubah sesudah diputuskan, barisnya muncul di Perlu diputuskan ulang.</p></details>
             </header>
 
             {pesan && <MessageStrip tone="pos" title={pesan} onClose={() => setPesan(null)} />}
@@ -259,18 +261,18 @@ export default function Normalisasi({ permKeys, awal }: { permKeys: string[]; aw
 
             <div className="fi-page-bar">
                 <div className="fi-segs" role="group" aria-label="Kelompok potongan">
-                    {([["takBertuan", `Tak bertuan ${takBertuan.length}`], ["ulang", `Perlu diputuskan ulang ${ulang.length}`], ["sudah", `Sudah digolongkan ${sudah.length}`]] as const)
+                    {([["takBertuan", `Belum dikenali ${takBertuan.length}`], ["ulang", `Perlu diputuskan ulang ${ulang.length}`], ["sudah", `Sudah digolongkan ${sudah.length}`]] as const)
                         .map(([k, label]) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => { setTab(k); setPilih(new Set()); }}>{label}</button>)}
                 </div>
-                {data.data && <span className="fi-small fi-subtle">Tak bertuan {rupiah(totalTakBertuan)} · <Link href={`/rekap-promo`}>Lihat Rekap Promo</Link></span>}
+                {data.data && <span className="fi-small fi-subtle">Belum dikenali {rupiah(totalTakBertuan)} · <Link href={`/rekap-promo`}>Lihat Rekap Promo</Link></span>}
             </div>
 
-            <ResponsiveTable<Grup> title={tab === "sudah" ? "Sudah digolongkan" : tab === "ulang" ? "Perlu diputuskan ulang" : "Tak bertuan"} count={daftar.length}
+            <ResponsiveTable<Grup> title={tab === "sudah" ? "Sudah digolongkan" : tab === "ulang" ? "Perlu diputuskan ulang" : "Belum dikenali"} count={daftar.length}
                 columns={kolom} rows={daftar} rowKey={(g) => g.key} status={memuatAwal ? "memuat" : data.status} error={data.error ? pesanGalat("Data normalisasi gagal dimuat.", data.error) : undefined} onRetry={muat}
                 selected={bolehUbah ? pilih : undefined} onSelectedChange={bolehUbah ? setPilih : undefined} rowLabel={(g) => `Pilih ${g.invoiceNo} posisi ${g.positions}`}
-                empty={tab === "sudah" ? { title: "Belum ada yang digolongkan pada periode ini" } : tab === "ulang" ? { title: "Tidak ada keputusan lama yang perlu diulang" } : { title: "Tidak ada potongan tak bertuan pada periode ini", message: "Semua potongan punya aturan promo yang berlaku." }}
+                empty={tab === "sudah" ? { title: "Belum ada yang digolongkan pada periode ini" } : tab === "ulang" ? { title: "Tidak ada keputusan lama yang perlu diulang" } : { title: "Tidak ada potongan yang belum dikenali pada periode ini", message: "Semua potongan punya aturan promo yang berlaku." }}
                 mobileItem={(g) => <ListItem doc={bolehUbah ? <label className="fi-check"><input type="checkbox" aria-label={`Pilih ${g.invoiceNo} posisi ${g.positions}`} checked={pilih.has(g.key)} onChange={() => setPilih((s) => { const n = new Set(s); if (n.has(g.key)) n.delete(g.key); else n.add(g.key); return n; })} />{g.invoiceNo}</label> : g.invoiceNo}
-                    amount={rupiah(g.amount)} title={`${g.customerName} · ${posisiLabel(g.positions)}${g.percent ? ` · ${persen(g.percent)}` : ""}`} meta={tab === "sudah" ? undefined : g.reason}
+                    amount={rupiah(g.amount)} title={`${namaSaja(g.customerName)} · ${posisiLabel(g.positions)}${g.percent ? ` · ${persen(g.percent)}` : ""}`} meta={tab === "sudah" || !g.reason ? g.customerNo : `${g.customerNo} · ${g.reason}`}
                     badge={tab === "sudah" && BEBAN[g.bucket as Golongan] ? <StatusBadge tone={BEBAN[g.bucket as Golongan].tone}>{BEBAN[g.bucket as Golongan].label}</StatusBadge> : undefined} />} />
 
             {bolehUbah && terpilihGrup.length > 0 && (
@@ -299,7 +301,7 @@ export default function Normalisasi({ permKeys, awal }: { permKeys: string[]; aw
 
             <ConfirmDialog open={dialog === "batalkan"} onClose={() => setDialog(null)} tag="Normalisasi" tone="negative"
                 title={`Batalkan ${terpilihGrup.length} penggolongan?`} confirmLabel="Batalkan penggolongan" onConfirm={batalkan}
-                facts={[["Potongan", `${barisTerpilih.length} baris · ${rupiah(totalTerpilih)}`], ["Akibat", "Kembali tak bertuan di Rekap Promo sampai digolongkan lagi"]]} />
+                facts={[["Potongan", `${barisTerpilih.length} baris · ${rupiah(totalTerpilih)}`], ["Akibat", "Kembali menjadi belum dikenali di Rekap Promo sampai digolongkan lagi"]]} />
         </div>
     );
 }

@@ -19,7 +19,8 @@ const PETA: PetaOrang = { kodeSalesman: new Map([[1, "S-A"], [2, "S-B"], [3, "S-
 const cair = (id: number, nomor: string, sid: number, sen: number) => ({ id, nomor, tanggal: D, metode: "CASH_OTHER", chequeAmount: sen,
     faktur: [{ fakturId: id * 10, masterSalesmanId: sid, invoicePayment: sen }] });
 const setor = (id: number, kode: string, sen: number) => ({ id, salesmanKode: kode, revisi: 1, tunai: sen, transfer: 0, giro: 0, giroNomor: null,
-    giroJatuhTempo: null, noFormKasir: "FK-1", buktiTransfer: null, catatan: null, dicatatOleh: "u-kasir", dicatatPada: SEKARANG });
+    giroJatuhTempo: null, noFormKasir: "FK-1", buktiTransfer: null, catatan: null, dicatatOleh: "u-kasir", dicatatPada: SEKARANG,
+    rincian: [] });
 const kartu = (id: number, sen: number) => ({ id, nomor: `SR/${id}`, tanggal: D, metode: "CREDIT_CARD", chequeAmount: sen, faktur: [] });
 
 /**
@@ -30,11 +31,11 @@ function muatan(baca: StatusBaca | null): Muatan {
     const pelunasan = baca ? [cair(11, "SR/11", 1, 10_000_000), cair(12, "SR/12", 2, 20_000_000), cair(13, "SR/13", 3, 30_000_000),
         cair(14, "SR/14", 4, 5_000_000), kartu(91, 50_000_000), kartu(92, 7_000_000)] : [];
     const setoran = [setor(1, "S-A", 10_000_000), setor(2, "S-B", 15_000_000)];
-    const catatan = [{ salesmanKode: "S-D", pelunasan: 5_000_000, setoran: 0 }];
+    const catatan = [{ salesmanKode: "S-D", pelunasan: 5_000_000, setoran: 0, laporan: null }];
     const catatanTak = [{ pelunasanId: 92, sisa: 7_000_000 }];
     return {
         tanggal: D, databaseId: baca ? "DB-UJI" : "", events: [], setoran, baca, pelunasan, peta: PETA, namaKode: new Map(),
-        pegawai: [], kodeDikenal: new Set(["S-A", "S-B", "S-C", "S-D"]),
+        pegawai: [], kodeDikenal: new Set(["S-A", "S-B", "S-C", "S-D"]), kasus: [],
         catatan: catatan.map((c, i) => ({ id: i + 1, ...c, penjelasan: "x".repeat(20), tindakLanjut: "setor_susulan", dicatatOleh: "u-kasir", dicatatPada: SEKARANG })),
         catatanTak: catatanTak.map((c, i) => ({ id: i + 1, ...c, penjelasan: "x".repeat(20), dicatatOleh: "u-kasir", dicatatPada: SEKARANG })),
         hasil: rekonsiliasiHari({ tanggal: D, pelunasan, setoran, peta: PETA, catatan, catatanTakTeralokasi: catatanTak }),

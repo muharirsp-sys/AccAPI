@@ -100,8 +100,8 @@ def main():
     # Outlet Indomaret berkategori NKA di master: channel MT akan membuat aturannya tidak pernah berlaku.
     assert nka["rows"][0]["channel_gtmt"] == "ALL", nka["rows"][0]
     assert all("PO pertama" in r["keterangan"] for r in nka["rows"]), nka["rows"]
-    assert any("PO PERTAMA" in w for w in nka["warnings"]), nka["warnings"]
-    assert not any("SEMUA outlet" in w for w in nka["warnings"]), nka["warnings"]
+    assert any("PO pertama" in w for w in nka["warnings"]), nka["warnings"]
+    assert not any("semua outlet" in w for w in nka["warnings"]), nka["warnings"]
 
     check_match_products(nka)
 
@@ -124,7 +124,7 @@ def main():
     small = parse_text(SMALL)
     assert (small["rows"][0]["outlet_mode"], small["rows"][0]["outlet_classes"]) == ("except", "LOYALTY,HYBRID,CONTRACTUAL,MSG")
     assert small["rows"][0]["benefit_type"] == "DISC_PCT" and small["rows"][0]["benefit"] == "1"
-    assert any("LAMPIRAN" in w for w in small["warnings"]), small["warnings"]
+    assert any("menyebut lampiran" in w for w in small["warnings"]), small["warnings"]
 
     # Empat sub-program jadi empat baris; "berlaku kelipatan" milik butirnya sendiri.
     resik = parse_text(RESIK)
@@ -152,12 +152,12 @@ def main():
     # "CONSUMER PROMO" bukan channel. Yang menentukan klaim adalah harga yang dipakai toko, dan
     # surat mencetaknya; channel yang salah membuat aturan diam-diam tidak pernah cocok.
     assert mti["rows"][0]["channel_gtmt"] == "MT", mti["rows"][0]["channel_gtmt"]
-    assert any("LAMPIRAN" in w for w in mti["warnings"]), mti["warnings"]
+    assert any("menyebut lampiran" in w for w in mti["warnings"]), mti["warnings"]
     # Surat melampirkan daftar outlet pesertanya sendiri. Daftar yang belum dimuat berarti
     # belum diketahui siapa yang berhak — BUKAN semua berhak. Programnya ditambatkan ke daftar
     # bernama nomor suratnya, dan gerbang menahannya selama daftar itu kosong.
     assert (mti["rows"][0]["outlet_mode"], mti["rows"][0]["outlet_classes"]) == ("only", "BP2609007909"), mti["rows"][0]
-    assert any("ditahan sampai" in w.lower() for w in mti["warnings"]), mti["warnings"]
+    assert any("belum berlaku sampai" in w for w in mti["warnings"]), mti["warnings"]
 
     # Aturannya TETAP MUAT — nama daftar = nomor suratnya sendiri diterima gerbang — tetapi
     # TIDAK BERLAKU sampai daftar pesertanya diunggah. Potongan yang kurang bisa dibayar
@@ -205,7 +205,7 @@ def main():
              r["periode_start"], r["periode_end"]) for r in farmers["rows"]] == [
         ("__ALL_MASTER__", "DISC_PCT", "0.5", "only", "BP2601000851", "ALL", "2026-01-01", "2026-12-31")], farmers["rows"]
     assert "C-PT0029" in farmers["rows"][0]["keterangan"], farmers["rows"][0]
-    assert not any("bukan channel" in w or "SEMUA outlet" in w for w in farmers["warnings"]), farmers["warnings"]
+    assert not any("bukan channel" in w or "semua outlet" in w for w in farmers["warnings"]), farmers["warnings"]
     check_match_groups()
     print("kino letter check: OK")
 
@@ -336,7 +336,7 @@ def check_end_to_end(msg, resik):
     assert keranjang["discount"] == "200000.00", keranjang
     # Outlet yang dikecualikan tidak dapat apa-apa, dan alasannya tercatat pada hasil.
     ditolak = hitung("9375135", outlet=("LOYALTY",))
-    assert ditolak["discount"] == "0.00" and ditolak["blocked"][0]["reason"] == "outlet termasuk LOYALTY"
+    assert ditolak["discount"] == "0.00" and ditolak["blocked"][0]["reason"] == "outlet termasuk LOYALTY, yang dikecualikan"
     # Daftar outlet belum dimuat = program ditahan, bukan diterapkan ke semua.
     assert hitung("9375135", known=())["discount"] == "0.00"
 

@@ -22,7 +22,7 @@ test("radius: fix 20 m, validasi 100 m; tanpa titik toko = tanpa batas; status t
     assert.equal(statusTitik("aneh"), "validasi");
     if (!luar.dalam) {
         const k = kalimatLuarRadius(luar, 12.4, "check-in");
-        assert.match(k, /check-in Anda ±35 m dari titik toko \(batas 20 m untuk titik fix, ditambah toleransi akurasi GPS ±0 m dari akurasi ±12 m\)/);
+        assert.match(k, /check-in Anda ±35 m dari titik toko\. Batasnya 20 m, ditambah 0 m karena akurasi GPS ponsel ±12 m\./);
         assert.match(k, /ajukan ke IT/);
     }
 });

@@ -1,7 +1,8 @@
 # CLAUDE.md
 
 Project instructions for Claude Code. The general working rules live in `AGENTS.md` (read it too);
-the implemented UI conventions live in `docs/UI_DESIGN_SYSTEM.md`.
+the implemented UI conventions live in `docs/UI_DESIGN_SYSTEM.md`. The current look is "Kaca Tenang"
+(`AGENTS.md` › Rupa yang berlaku); every new or in-progress screen follows it.
 
 ## UI/UX Rule
 

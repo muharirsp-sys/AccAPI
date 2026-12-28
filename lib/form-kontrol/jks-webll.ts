@@ -103,8 +103,8 @@ export function bacaJksWebLl(rows: readonly BarisMentah[], peta: PetaJks) {
         const pola = polaDariMinggu(["M1", "M2", "M3", "M4"].map((k) => centang(r[k])));
         const frek = Number(teks(r["FREKUENSI"]).replace(/^F/i, ""));
         const pesan = !kode ? "Kode outlet kosong."
-            : !salesCode ? `Salesman "${salesBerkas}" belum dipetakan ke kode sales.`
-            : !principle ? `Principal "${principalBerkas}" belum dipetakan.`
+            : !salesCode ? `Salesman "${salesBerkas}" belum dihubungkan ke kode sales.`
+            : !principle ? `Principal "${principalBerkas}" belum dihubungkan.`
             : !hari ? `Hari "${teks(r["HARI"])}" tidak dikenal (Senin–Sabtu).`
             : !pola ? "Centang minggu M1–M4 tidak dikenal (harus satu minggu, M1+M3, M2+M4, tiga minggu, atau semua)."
             : ![1, 2, 3, 4, 8].includes(frek) ? `Frekuensi "${teks(r["FREKUENSI"])}" tidak dikenal (F1, F2, F3, F4, F8).` : null;

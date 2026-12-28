@@ -121,7 +121,7 @@ export default function PrincipleManagementPage() {
     );
     const kolom: Column<Baris>[] = [
         { key: "nama", header: "Principal", cell: (p) => p.name },
-        { key: "berkas", header: "Berkas master", cell: (p) => <span className="fi-mono">{p.filename}</span> },
+        { key: "berkas", header: "Berkas master", cell: (p) => p.filename },
         { key: "oleh", header: "Diunggah oleh", secondary: true, cell: (p) => p.uploaded_by || "Sistem" },
         { key: "tanggal", header: "Tanggal", secondary: true, cell: (p) => <span className="fi-tnum">{tanggalWita(p.created_at)}</span> },
         { key: "aksi", header: "Tindakan", cell: tombolHapus },
@@ -132,7 +132,7 @@ export default function PrincipleManagementPage() {
         <FioriScope>
             <div className="fi-page">
                 <header className="fi-page-head">
-                    <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Pengaturan</span></li><li><span aria-current="page">Master Principal</span></li></ol></nav>
+                    <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Pengaturan</span></li><li><span aria-current="page">Master Principal</span></li></ol></nav>
                     <h1>Master Principal</h1>
                     <p>Unggah dan kelola master Excel rujukan per principal. Summary Promo memakainya untuk membaca surat dan menyusun kode barang.</p>
                 </header>
@@ -158,7 +158,7 @@ export default function PrincipleManagementPage() {
                     <Section title="Master principal aktif" subtitle={status === "siap" ? `${baris.length} master` : undefined}>
                         <ResponsiveTable<Baris> title="Master principal aktif" columns={kolom} rows={baris} rowKey={(p) => p.id} status={status} error={galatMuat ?? undefined} onRetry={fetchPrinciples}
                             empty={{ title: "Belum ada master principal", message: "Unggah berkas Excel master pertama lewat formulir di samping." }}
-                            mobileItem={(p) => <ListItem doc={p.filename} title={p.name} meta={`${p.uploaded_by || "Sistem"} · ${tanggalWita(p.created_at)}`} badge={tombolHapus(p)} />} />
+                            mobileItem={(p) => <ListItem nama={p.name} title={p.filename} meta={`${p.uploaded_by || "Sistem"} · ${tanggalWita(p.created_at)}`} badge={tombolHapus(p)} />} />
                     </Section>
                 </div>
 

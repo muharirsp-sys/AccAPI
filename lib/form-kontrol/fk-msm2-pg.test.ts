@@ -12,6 +12,7 @@ import { Pool } from "pg";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { kunjunganLuarRute } from "../../db/schema.ts";
 import { DAY_TO_HARI } from "./constants.ts";
+import { pasangKunjungan } from "./uji-skema.ts";
 
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const pgSkip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
@@ -75,7 +76,7 @@ async function jawab(res: Response): Promise<J> { return { status: res.status, b
 
 const tambah = async (u: string, customerNo: string, o: { salesCode?: string; principle?: string; date?: string } = {}) =>
     jawab(await sebagai(u, () => m.luar.POST(req("/api/form-kontrol/luar-rute", "POST",
-        { salesCode: o.salesCode ?? "M-SLA", principle: o.principle ?? "PRINCIPLE A", date: o.date ?? HARI_INI, customerNo }))));
+        { salesCode: o.salesCode ?? "M-SLA", principle: o.principle ?? "PRINCIPLE A", date: o.date ?? HARI_INI, customerNo, alasan: "TOKO_MINTA" }))));
 const konfirmasi = async (u: string, id: string, isi: Record<string, unknown>, salesCode = "M-SLA") =>
     jawab(await sebagai(u, () => m.konf.POST(req("/api/form-kontrol/luar-rute/konfirmasi", "POST", { id, salesCode, ...isi }))));
 const daftar = async (u: string, date = HARI_INI, salesCode = "M-SLA") =>
@@ -101,11 +102,13 @@ before(async () => {
     // Kolom O1 + tabel FK-MSM2 = migrasi repo (bukan bentuk DB evaluasi yang bisa tertinggal).
     await pool.query(await berkas("../../db/migrations/0033_order_cabang.sql"));
     await pool.query(await berkas("../../db/migrations/0034_kunjungan_luar_rute.sql"));
+    await pool.query(await berkas("../../db/migrations/0049_luar_rute_alasan.sql"));
     // Supervisor Review (SR-1): sales_profile.no_hp — Drizzle memilih semua kolom sales_profile.
     await pool.query(await berkas("../../db/migrations/0036_supervisor_review.sql"));
     // JKS Web-LL + Item Super (owner 13 Nov 2026): kolom baru jks_master/sales_profile + tabel item super — Drizzle memilih semua kolom.
     await pool.query(await berkas("../../db/migrations/0041_jks_item_super.sql"));
     await pool.query(await berkas("../../db/migrations/0042_gps_kunjungan.sql"));
+    await pasangKunjungan(pool);
     const p = pool;
     await p.query(`INSERT INTO "user" (id, name, email, "emailVerified", role, "createdAt", "updatedAt") VALUES
         ('u-sla', 'Sales A', 'sla@uji.test', true, 'staff', now(), now()),
@@ -509,7 +512,7 @@ test("paritas lintas tahun = acuan owner (12 Okt 2026 genap, selang-seling): rut
     await pool.query(`INSERT INTO jks_master (id, sales_code, sales_name, cust_code, cust_name, hari_kunjungan, minggu_pattern, principle, channel,
         visit_frequency, is_active, created_at, updated_at) VALUES ('j9', 'M-SLA', 'SALES A', 'C-100009', 'PELANGGAN I', 'SENIN', 'ganjil', 'PRINCIPLE A', 'MT', 2, true, now(), now())`);
     try {
-        const tambahPada = (tanggal: string) => m.lr.tambahLuarRute({ salesCode: "M-SLA", principle: "PRINCIPLE A", tanggal, aktorId: "u-sla", aktorNama: "Sales A",
+        const tambahPada = (tanggal: string) => m.lr.tambahLuarRute({ salesCode: "M-SLA", principle: "PRINCIPLE A", tanggal, aktorId: "u-sla", aktorNama: "Sales A", alasan: "TOKO_MINTA", alasanCatatan: null,
             pelanggan: { id: 9, customerNo: "C-100009-CBA", name: "PELANGGAN I", alamat: null } });
         const ruteC9 = async (tanggal: string) => (await m.fk.getTodayRoute("M-SLA", "PRINCIPLE A", tanggal))
             .filter((r) => r.custCode.startsWith("C-100009")).map((r) => [r.custCode, r.luarRute]);
@@ -794,7 +797,11 @@ test("FK-MSM3 R-4: kalimat 409 menyebut nama toko; saran 'tambahkan lewat Kunjun
     const spv = String((await tulisPada("u-spva", "C-100004", HARI_INI)).body.error);
     assert.match(spv, /Hanya salesman pemilik rute yang bisa menambahkannya/);
     assert.doesNotMatch(spv, /Tambahkan dulu/);
-    const lampau = String((await tulisPada("u-sla", "C-999998", KEMARIN)).body.error);
+    // Sejak 16 Nov 2026 akun salesman ditolak lebih dulu karena tanggalnya; SPV (boleh mengoreksi hari lampau) tetap mendapat kalimat luar rute.
+    const mundur = await tulisPada("u-sla", "C-999998", KEMARIN);
+    assert.deepEqual(kodeJ(mundur), [409, "TANGGAL_BUKAN_HARI_INI"]);
+    assert.match(String(mundur.body.error), /hanya boleh mengisi kunjungan hari ini/);
+    const lampau = String((await tulisPada("u-spva", "C-999998", KEMARIN)).body.error);
     assert.match(lampau, /hanya bisa ditambah pada hari kunjungannya sendiri/);
     assert.doesNotMatch(lampau, /Tambahkan dulu/);
     // Kode tanpa nama di JKS mana pun: "Toko <kode>".
@@ -852,7 +859,8 @@ test("PG FK-MSM2: DDL dua kali idempoten + VERIFIKASI (+ sabotase hak/CHECK); mi
     assert.deepEqual(kc, ka, "0034 = migrate-pg");
     // = Drizzle (db/schema.ts): nama, tipe, wajib, ada bawaan; nama CHECK + indeks.
     const cfg = getTableConfig(kunjunganLuarRute);
-    assert.deepEqual(cfg.columns.map((x) => ({ c: x.name, tipe: x.getSQLType().replace("timestamp with time zone", "timestamptz"), wajib: x.notNull, bawaan: x.hasDefault })),
+    // 0049 (owner 19 Des 2026) menambah alasan + alasan_catatan lewat entri migrate-pg tersendiri; di sini dibandingkan kolom 0034 saja.
+    assert.deepEqual(cfg.columns.filter((x) => !["alasan", "alasan_catatan"].includes(x.name)).map((x) => ({ c: x.name, tipe: x.getSQLType().replace("timestamp with time zone", "timestamptz"), wajib: x.notNull, bawaan: x.hasDefault })),
         ka.kol.map((x) => ({ c: x.c, tipe: String(x.tipe).replace("timestamp with time zone", "timestamptz"), wajib: x.wajib, bawaan: x.bawaan !== null })));
     assert.deepEqual(cfg.checks.map((x) => x.name).sort(), ka.cek.map((x) => x.conname).filter((n) => n.endsWith("_pkey") === false).sort());
     assert.deepEqual(cfg.indexes.map((x) => x.config.name).sort(), ka.idx.map((x) => x.indexname).filter((n) => !n.endsWith("_pkey")).sort());

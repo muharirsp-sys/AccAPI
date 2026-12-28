@@ -21,7 +21,9 @@ const DDL = `
     CREATE TABLE sales_profile (id text PRIMARY KEY, user_id text NOT NULL, sales_code text NOT NULL UNIQUE, accurate_linked boolean NOT NULL DEFAULT false);
     CREATE TABLE accurate_employee (id bigint PRIMARY KEY, number text NOT NULL DEFAULT '', branch_id bigint, salesman boolean NOT NULL DEFAULT false,
         suspended boolean NOT NULL DEFAULT false);
-    CREATE TABLE branch (id bigint PRIMARY KEY, name text NOT NULL);
+    CREATE TABLE branch (id bigint PRIMARY KEY, name text NOT NULL, suspended boolean);
+    -- Pilot JKS (PR #347): cakupanCabang membaca peran akun ("user".role) dan branch.suspended.
+    CREATE TABLE "user" (id text PRIMARY KEY, role text);
     CREATE TABLE customer (id bigint PRIMARY KEY, "customerNo" text NOT NULL, name text NOT NULL, branch_id bigint, branch_name text,
         suspended boolean NOT NULL DEFAULT false);
     CREATE TABLE item (id bigint PRIMARY KEY, no text NOT NULL, name text NOT NULL, branch_id bigint, suspended boolean NOT NULL DEFAULT false, char_field2 text);
@@ -50,7 +52,7 @@ before(async () => {
     pool = new Pool({ connectionString: u.toString(), max: 2 });
     await pool.query(DDL);
     todayWita = (await import("./insentif-payment-date.ts")).todayWita;
-    await pool.query(`INSERT INTO branch VALUES (50, 'CABANG A'), (90, 'CABANG B')`);
+    await pool.query(`INSERT INTO branch (id, name) VALUES (50, 'CABANG A'), (90, 'CABANG B')`);
     await pool.query(`INSERT INTO group_permission VALUES ('g-admin', 'order.view'), ('g-admin', 'order.create'), ('g-sales', 'websales.view'), ('g-sales', 'websales.create')`);
     await pool.query(`INSERT INTO user_group (user_id, group_id) VALUES ('u-admin', 'g-admin'), ('u-sa', 'g-sales')`);
     await pool.query(`INSERT INTO accurate_employee VALUES (1, 'M-SLA', 50, true, false)`);

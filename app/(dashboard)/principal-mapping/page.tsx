@@ -29,10 +29,10 @@ type Row = {
 type ImportEntry = { kind: Kind; label: string; sheet: string; count: number; issues: string[] };
 
 const KIND_TABS: { kind: Kind; label: string; hint: string }[] = [
-    { kind: "item", label: "Barang", hint: "Kode barang principal → kode internal, dengan satuan dan ISI per karton" },
-    { kind: "customer", label: "Pelanggan", hint: "Kode outlet principal → kode pelanggan internal (tanpa akhiran cabang)" },
-    { kind: "salesman", label: "Salesman", hint: "ID salesman principal → kode internal" },
-    { kind: "brand", label: "Merek surat", hint: "Nama merek seperti tertulis di surat promo → pola nama pada master barang, mis. MEREK A 2IN1 → MEREK A LOTION" },
+    { kind: "item", label: "Barang", hint: "Kode barang principal dan kode internalnya, beserta satuan dan isi per karton" },
+    { kind: "customer", label: "Pelanggan", hint: "Kode outlet principal dan kode pelanggan internalnya, tanpa akhiran cabang" },
+    { kind: "salesman", label: "Salesman", hint: "ID salesman principal dan kode internalnya" },
+    { kind: "brand", label: "Merek surat", hint: "Nama merek di surat promo dan nama yang dicari di master barang. Contoh: MEREK A 2IN1 menjadi MEREK A LOTION" },
 ];
 
 const PAGE = 50;
@@ -172,7 +172,7 @@ export default function PrincipalMappingPage() {
             URL.revokeObjectURL(url);
             setPesan(jumlah
                 ? `${jumlah} baris mapping ${nama} diunduh (barang, pelanggan, salesman, merek surat).`
-                : `Belum ada mapping untuk ${nama}. Berkas berisi judul kolom saja, bisa dipakai sebagai templat impor.`);
+                : `Belum ada mapping untuk ${nama}. Berkas berisi judul kolom saja, bisa dipakai sebagai template impor.`);
         } catch (error) {
             setGalatUnduh(error instanceof Error ? error.message : sebabHttp(0));
         } finally {
@@ -205,9 +205,9 @@ export default function PrincipalMappingPage() {
         <FioriScope>
             <div className="fi-page">
                 <header className="fi-page-head">
-                    <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Pengaturan</span></li><li><span aria-current="page">Mapping Principal</span></li></ol></nav>
+                    <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Pengaturan</span></li><li><span aria-current="page">Mapping Principal</span></li></ol></nav>
                     <h1>Mapping Principal</h1>
-                    <p>Terjemahan kode di sistem principal menjadi kode internal kita. Dipakai saat laporan principal diunggah dan dicocokkan dengan Accurate.</p>
+                    <p>Pasangan kode di sistem principal dengan kode internal kita, untuk mencocokkan laporan principal dengan Accurate.</p>
                 </header>
 
                 {pesan && <MessageStrip tone="pos" title={pesan} onClose={() => setPesan(null)} />}

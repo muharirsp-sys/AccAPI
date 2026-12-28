@@ -51,7 +51,7 @@ test("temuan selisih harga menyebut kategori + cabang asal harga; cabang lain da
     // 24 Nov 2026 TOP MODE (cabang KINO NON FOOD): harga MT KINO NON FOOD belum ada di cache -> jatuh ke MT Kantor Pusat 9.909,91.
     const dari = { source: "tier", category: "MT", branch: "Kantor Pusat", branchId: 50, customerBranch: "KINO NON FOOD", customerBranchId: 1051 };
     const f = checkLine(line({ unit: "BOX", knownUnits: ["BOX"], price: 10900.9, expectedPrice: 9909.91, priceFrom: dari })).findings[0];
-    assert.match(f, /dari harga Accurate 9\.909,91 \(MT cabang Kantor Pusat; cabang pelanggan KINO NON FOOD tidak punya harga ini .*Segarkan harga"\)\.$/);
+    assert.match(f, /dari harga Accurate 9\.909,91 \(MT cabang Kantor Pusat; cabang pelanggan KINO NON FOOD tidak punya harga ini .*Muat ulang harga"\)\.$/);
     const sama = checkLine(line({ price: 13600, priceFrom: { ...dari, branch: "KINO NON FOOD", branchId: 1051 } })).findings[0];
     assert.match(sama, /\(MT cabang KINO NON FOOD\)\.$/);
     assert.match(checkLine(line({ price: 13600, priceFrom: { source: "standard" } })).findings[0], /\(harga standar barang/);
@@ -82,7 +82,7 @@ test("klaim principal tanpa aturan terbit dan diskon tak bertuan ditahan", () =>
     assert.deepEqual(adaAturan.findings, []);
 
     const liar = checkLine(line({ discounts: [{ position: 7, percent: 5 }], reportDiscount: 16216.22 }));
-    assert.match(liar.findings.join(" "), /tak bertuan .* DISC_7/);
+    assert.match(liar.findings.join(" "), /belum dikenali .* DISC_7/);
 });
 
 test("total diskon kami harus sama dengan laporan principal", () => {
@@ -332,7 +332,7 @@ test("potongan tanpa aturan jadi TAK BERTUAN, di posisi mana pun", () => {
     assert.equal(tanpaAturan.status, "review");
     assert.equal(tanpaAturan.split.distributor, 0, "tidak boleh diakui sebagai beban kita");
     assert.equal(tanpaAturan.split.unowned, 6486.49);
-    assert.match(tanpaAturan.findings.join(" "), /tak bertuan/);
+    assert.match(tanpaAturan.findings.join(" "), /belum dikenali/);
 
     // Sisi principal sama saja: tanpa aturan, ia bukan uang yang berhak kita tagih.
     const klaimLiar = checkLine(line({ discounts: [{ position: 4, percent: 2.25 }], reportDiscount: 7297.3 }));
@@ -466,9 +466,9 @@ test("daftar outlet peserta: INCLUDE hanya peserta, EXCLUDE justru sebaliknya", 
     // melapor "CONTRACTUAL,LOYALTY tidak punya anggota" padahal outletnya anggota LOYALTY).
     const msg = { ...duaKecuali, suratProgram: "BP-MSG" };
     assert.equal(sebabDaftar(msg, "C-WIN013-KN", lists),
-        'Outlet ini anggota daftar "LOYALTY", yang DIKECUALIKAN aturan BP-MSG. (Daftar "CONTRACTUAL" belum punya anggota, jadi dilewati.)');
+        'Outlet ini anggota daftar "LOYALTY", yang dikecualikan aturan BP-MSG. (Daftar "CONTRACTUAL" belum punya anggota, jadi dilewati.)');
     assert.equal(sebabDaftar({ ...duaHanya, suratProgram: "BP-B" }, "C-NOV009-KN", lists),
-        'Outlet ini bukan anggota daftar "LOYALTY", yang DISYARATKAN aturan BP-B. (Daftar "CONTRACTUAL" belum punya anggota, jadi dilewati.)');
+        'Outlet ini bukan anggota daftar "LOYALTY", yang disyaratkan aturan BP-B. (Daftar "CONTRACTUAL" belum punya anggota, jadi dilewati.)');
     assert.equal(sebabDaftar({ outletList: "CONTRACTUAL,HYBRID", outletListMode: "EXCLUDE", suratProgram: "BP-C" }, "C-NOV009-KN", lists),
         'Aturan BP-C menunjuk daftar "CONTRACTUAL" dan "HYBRID" yang tidak punya anggota pada tanggal ini.');
 
@@ -726,7 +726,7 @@ test("ambang PCS dinilai dari belanja SE-SO, bukan per baris", () => {
     const kurang = purchaseByGroup([{ itemCode: "K1041101030010", quantity: 12, gross: 100_000 }], rules);
     const hasil = triggerReached(rules[0], kurang.get(kunci));
     assert.equal(hasil.ok, false);
-    assert.match((hasil as { reason: string }).reason, /12 PCS, belum mencapai ambang 30 PCS/);
+    assert.match((hasil as { reason: string }).reason, /12 PCS, belum mencapai batas beli 30 PCS/);
 });
 
 test("ambang dijumlah per KELOMPOK, karena suratnya berkata MIX VARIANT", () => {
@@ -769,7 +769,7 @@ test("ambang RUPIAH dinilai TERMASUK PPN, mengikuti bukti program MSG", () => {
     // DPP 800.000 -> dengan PPN 888.000, belum.
     const kurang = triggerReached(rule, { qty: 0, value: 800_000 });
     assert.equal(kurang.ok, false);
-    assert.match((kurang as { reason: string }).reason, /belum mencapai ambang Rp 1.000.000/);
+    assert.match((kurang as { reason: string }).reason, /belum mencapai batas beli Rp 1.000.000/);
 });
 
 test("ambang bersatuan KRT TIDAK ditebak, dan tidak dianggap terpenuhi", () => {
@@ -778,7 +778,7 @@ test("ambang bersatuan KRT TIDAK ditebak, dan tidak dianggap terpenuhi", () => {
     const rule = aturanAmbang({ triggerQty: 5, triggerUnit: "KRT" });
     const hasil = triggerReached(rule, { qty: 10_000, value: 99_000_000 });
     assert.equal(hasil.ok, false, "belanja sebesar apa pun tidak boleh mengesahkan ambang yang tidak terbaca");
-    assert.match((hasil as { reason: string }).reason, /Tulis ambangnya dalam satuan terkecil/);
+    assert.match((hasil as { reason: string }).reason, /Tulis batas belinya dalam satuan terkecil/);
 });
 
 test("ambang nol atau kosong berarti tanpa syarat beli — bentuk 105 aturan produksi", () => {
@@ -866,7 +866,7 @@ test("aturan yang menunjuk DUA daftar menggabungkannya, dan gagal tertutup bila 
     // Peringatannya harus menyebut akibat yang BENAR: daftarnya dilewati, bukan barisnya ditahan.
     const peringatan = daftarKosong([rule], sebagian);
     assert.equal(peringatan.length, 1);
-    assert.ok(peringatan[0].includes("CONTRACTUAL") && peringatan[0].includes("BERJALAN TANPA"), peringatan[0]);
+    assert.ok(peringatan[0].includes("CONTRACTUAL") && peringatan[0].includes("tetap berlaku tanpa daftar itu"), peringatan[0]);
     const ditahan = daftarKosong([rule], outletListsOn([], "2026-09-15"));
     assert.ok(ditahan[0].includes("barisnya ditahan"), ditahan[0]);
 

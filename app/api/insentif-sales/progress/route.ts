@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
         const raw = await req.json();
         body = Array.isArray(raw) ? raw : [raw];
     } catch {
-        return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+        return NextResponse.json({ error: "Data yang dikirim tidak terbaca. Muat ulang halaman, lalu coba lagi." }, { status: 400 });
     }
 
     const valid = body.filter((p) => p.salesCode && p.date && p.periodMonth && p.periodYear);
@@ -97,7 +97,7 @@ export async function POST(req: NextRequest) {
         ] as const) {
             if (!Number.isFinite(Number(p[field]))) {
                 return NextResponse.json(
-                    { error: `Baris ${p.salesCode}/${p.principle} ${p.date}: ${label} tidak valid (${String(p[field])}).` },
+                    { error: `Baris ${p.salesCode}/${p.principle} ${p.date}: ${label} salah (${String(p[field])}).` },
                     { status: 400 },
                 );
             }
@@ -136,7 +136,7 @@ export async function POST(req: NextRequest) {
             return NextResponse.json(
                 {
                     error: `Tanggal ${p.date} tidak cocok dengan periode ${p.periodMonth}/${p.periodYear} `
-                        + `(baris ${p.salesCode}/${p.principle}). Cek pemilih PERIODE sebelum mengunggah.`,
+                        + `(baris ${p.salesCode}/${p.principle}). Periksa pilihan Periode sebelum mengunggah.`,
                 },
                 { status: 400 },
             );
@@ -158,7 +158,7 @@ export async function POST(req: NextRequest) {
             const luar = valid.find((x) => !scope.has(x.salesCode));
             if (luar) {
                 return NextResponse.json(
-                    { error: `Baris ${luar.salesCode}: di luar cakupan tim Anda.` },
+                    { error: `Baris ${luar.salesCode}: tidak termasuk tim Anda.` },
                     { status: 403 },
                 );
             }
@@ -263,7 +263,7 @@ export async function DELETE(req: NextRequest) {
     if (!Number.isInteger(month) || month < 1 || month > 12
         || !Number.isInteger(year) || year < 2020 || year > 2100) {
         return NextResponse.json(
-            { error: "Periode tidak valid. Kirim ?month=1-12&year=2020-2100." },
+            { error: "Periode salah. Bulan 1–12, tahun 2020–2100." },
             { status: 400 },
         );
     }

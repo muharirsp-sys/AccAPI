@@ -48,10 +48,10 @@ export async function ambilLokasiKunjungan(): Promise<{ coords: GeoCoords } | { 
 
 /** Kunjungan (owner 14 Nov 2026: GPS wajib saat check-in & check-out): kalimat per galat, diakhiri "Coba lagi" milik FotoBukti. */
 export const PESAN_GPS_KUNJUNGAN: Record<GalatLokasi, string> = {
-    ditolak: "Izin lokasi ditolak. Ketuk ikon gembok/info di bilah alamat peramban → Izin situs → Lokasi → Izinkan, pastikan GPS ponsel menyala, lalu tekan Coba lagi.",
+    ditolak: "Izin lokasi ditolak. Ketuk ikon gembok/info di samping alamat web → Izin situs → Lokasi → Izinkan, pastikan GPS ponsel menyala, lalu tekan Coba lagi.",
     tidak_tersedia: "Lokasi belum terbaca. Nyalakan GPS/Lokasi ponsel (mode akurasi tinggi), pindah ke tempat terbuka, lalu tekan Coba lagi.",
-    waktu_habis: "Lokasi terlalu lama terbaca. Pastikan GPS menyala, lalu tekan Coba lagi di tempat terbuka.",
-    tidak_didukung: "Peramban ini tidak bisa membaca lokasi. Pakai Chrome atau Edge terbaru di ponsel.",
+    waktu_habis: "Lokasi belum terbaca juga. Pastikan GPS menyala, pindah ke tempat terbuka, lalu tekan Coba lagi.",
+    tidak_didukung: "Browser ini tidak bisa membaca lokasi. Buka lewat Chrome atau Edge terbaru di ponsel.",
 };
 
 /**

@@ -18,7 +18,7 @@ import { canAccessPathWithKeys } from "../lib/rbac";
 // ponytail: next/font/google kosong di luar kompilator Next, padahal Scope.tsx memanggilnya saat dimuat → stub di cache require
 // SEBELUM SidebarLayout dimuat. Plafon: konteks router diambil dari jalur internal next/dist; bila Next memindahkannya, uji ini
 // gagal dimuat (bukan lulus diam-diam) — perbarui jalurnya.
-require.cache[require.resolve("next/font/google")] = { exports: { Plus_Jakarta_Sans: () => ({ variable: "" }), Geist_Mono: () => ({ variable: "" }) } } as never;
+require.cache[require.resolve("next/font/google")] = { exports: { Inter: () => ({ variable: "" }), Geist_Mono: () => ({ variable: "" }) } } as never;
 
 /** Render shell pada URL `pathname` dengan kunci `permKeys` — seperti sesudah navigasi klien atau pemasangan ulang, tanpa layout server. */
 async function shell(pathname: string, permKeys: string[], primaryGroup?: string | null) {
@@ -31,9 +31,9 @@ async function shell(pathname: string, permKeys: string[], primaryGroup?: string
 /** Isi <main> saja: pesan gagal tetap pendek. */
 const isiMain = (html: string) => html.slice(html.indexOf("<main"), html.indexOf("</main>"));
 
-test("all existing modules appear exactly once across six groups", () => {
+test("all existing modules appear exactly once across eight groups", () => {
     const items = WORKSPACE_GROUPS.flatMap(group => group.items);
-    assert.equal(WORKSPACE_GROUPS.length, 6);
+    assert.equal(WORKSPACE_GROUPS.length, 8); // kelompok Kantor sejak Urusan Umum (Q468)
     // 25 sejak Validator Diskon dihapus (19 Sep 2026): menunya memakan Excel unggahan manual
     // dan tidak pernah membaca `promo_rule`, jadi ia tak pernah memeriksa aturan yang berlaku.
     // 26 sejak Normalisasi Diskon (24 Sep 2026). 27 sejak Penerima laporan (Fiori S3, 7 Okt 2026).
@@ -45,7 +45,31 @@ test("all existing modules appear exactly once across six groups", () => {
     // 33 sejak Pantau Pengajuan (3 Nov 2026): salesman melihat progres pengajuan OPC principalnya (off_program_control.pantau_sales).
     // 34 sejak Tagihan Kunjungan (16 Nov 2026): Incaso melihat toko dikunjungi tetapi tidak tertagih / tidak order.
     // 35 sejak Robot Heinz (30 Nov 2026): akun Dome robot + antrean Dome yang dibaca robot (prefix /principal-order = order.view).
-    assert.equal(items.length, 35);
+    // 36 sejak Kasus Kasir (P0.4 3C, 22 Des 2026): selisih Kasir bernomor, ditindak Admin Incaso / Finance.
+    // 37 sejak Giro (P0.4 4A, 22 Des 2026): daftar giro per lembar, pembaca sama dengan Kasus Kasir.
+    // 38 sejak Cara Manual (P0.5, 23 Des 2026): formulir manual dan Pusat Pemulihan, terbuka untuk semua akun.
+    // 39 sejak Persetujuan Promo (Q795): pengajuan promo diperiksa SM lalu Accounting.
+    // 41 sejak Kamus KPI (P0.6): arti resmi indikator untuk semua akun.
+    // 42 sejak Pusat Barang (P1.2): mapping, barang baru, kemasan, ganti nama, dan katalog.
+    // 43 sejak SuPer AI (P1.3): percakapan lengkap, ingatan, SOP, dan pemakaian.
+    // 44 sejak Pelanggan 360 (P1.6): riwayat satu toko, tindak lanjut, dan kelompok toko. 45 sejak Penutupan Hari (P0.4 4B).
+    // 50 sejak Pemeriksaan Kredit (Q1062). 49 sejak Stok (Q168, Q1065); sebelumnya 48 dengan Pengiriman, Jalan Hari Ini, dan Retur dan SRB.
+    // 51 sejak Keluhan Pelanggan (Q1080): dicatat Sales di kunjungan dan kantor, dikerjakan lewat Kasus antarbagian.
+    // 53 sejak Materi Jualan (Q61): jawaban resmi untuk keberatan toko.
+    // 54 sejak Toko NKA (Q1154): kantor pusat, gudang pusat, dan outlet tiap jaringan toko.
+    // 55 sejak Isi Gudang (Q148): letak, tanggal kedaluwarsa, barang bermasalah, hitung stok, dan pindah gudang.
+    // 56 sejak Pembelian (Q442): saran beli, pesanan ke principal, harga beli, dan target.
+    // 57 sejak Kas dan Bank (Q109, Q304): posisi uang, arus kas, mutasi bank, dan modal kerja.
+    // 59 sejak Dana Marketing (Q241) dan Profil Principal (Q248).
+    // 60 sejak Manajemen (Q267): laba, perkiraan penjualan, anggaran, dan keputusan.
+    // 62 sejak Tutup Buku dan Pemeriksaan (Q552-Q633).
+    // 64 sejak Halaman Saya dan Karyawan (Q343-Q371), dalam kelompok sendiri.
+    // 65 sejak Gaji (Q372-Q404).
+    // 68 sejak Penilaian Kinerja, Rekrutmen, dan Pelatihan (Q385-Q436).
+    // 69 sejak Urusan Umum (Q468-Q534), 71 sejak Pemasok dan Dokumen (Q478-Q491, Q734-Q742).
+    // 73 sejak Pusat Persetujuan (Q794-Q803) dan Rapat (Q764-Q773).
+    // 75 sejak Usulan Perbaikan (Q854-Q863) dan Pekerjaan Otomatis (Q834-Q843).
+    assert.equal(items.length, 75);
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "settings")?.items.find(item => item.href === "/data-principal")?.name, "Data Principal");
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "operations")?.items.find(item => item.href === "/supervisor-review")?.name, "Supervisor Review");
     assert.ok(items.some(item => item.href === "/pelunasan"));

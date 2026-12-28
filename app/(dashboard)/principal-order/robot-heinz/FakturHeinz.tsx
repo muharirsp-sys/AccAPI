@@ -3,14 +3,17 @@
  * Tujuan: Bagian "Faktur ke Accurate" di layar Robot Heinz. Robot yang bekerja (ekspor invoice Dome -> Antrean Faktur -> Accurate,
  *   lib/heinz-robot); layar ini hanya menampilkan hasil + galatnya (seperti Kino: yang ditolak/tidak pasti dibuka di Antrean Faktur)
  *   dan pengaturan sekali: akun Accurate robot, pemetaan Heinz.xlsx, saklar kirim otomatis.
- * Caller: RobotHeinz.tsx. Dependensi: /api/principal-order/heinz, components/fiori.
+ * Caller: RobotHeinz.tsx. Dependensi: /api/principal-order/heinz, components/fiori, ../bersama (tulis), ./kabar.
  * Main Functions: FakturHeinz. Side Effects: POST pengaturan; "Kirim 1 faktur (uji)" / "Jalankan sekarang" menjalankan satu putaran.
+ *   "Aktifkan kirim otomatis" dan "Kirim 1 faktur (uji)" membuat robot MENULIS FAKTUR DI ACCURATE, jadi lewat dialog konfirmasi.
  */
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { Play, Send } from "lucide-react";
 import { Button, KeyValues, ListItem, MessageStrip, ResponsiveTable, Section } from "@/components/fiori/core";
-import { useLoad, type Load } from "@/components/fiori/interactive";
+import { ConfirmDialog, useLoad, type Load } from "@/components/fiori/interactive";
+import { tulis } from "../bersama";
+import { kabarGagal, type Kabar } from "./kabar";
 
 type Tahan = { invoiceNo: string; soNo: string; reason: string };
 type Putaran = { waktu: string; diekspor: number; diantrekan: number; terkirim: number; tidakPasti: number; ditolak: number;
@@ -25,67 +28,58 @@ const API = "/api/principal-order/heinz";
 const angka = (n: number) => n.toLocaleString("id-ID");
 const jam = (iso?: string) => iso ? `${new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Makassar", dateStyle: "medium", timeStyle: "short" })} WITA` : "-";
 const ringkas = (p: Putaran) => p.berhenti ? `Berhenti: ${p.berhenti}` : [
-    `ekspor ${p.diekspor}`, `antre ${p.diantrekan}`, `terkirim ${p.terkirim}`,
+    `diambil ${p.diekspor}`, `masuk antrean ${p.diantrekan}`, `terkirim ${p.terkirim}`,
     p.ditolak ? `ditolak ${p.ditolak}` : "", p.tidakPasti ? `tidak pasti ${p.tidakPasti}` : "",
-    p.ditahan.length ? `ditahan ${p.ditahan.length}` : "", p.galat.length ? `galat ${p.galat.length}` : "",
+    p.ditahan.length ? `ditahan ${p.ditahan.length}` : "", p.galat.length ? `gagal ${p.galat.length}` : "",
 ].filter(Boolean).join(" · ");
 
 async function muat(): Promise<Load<Data>> {
     try {
         const r = await fetch(API, { cache: "no-store" });
         const j = await r.json().catch(() => ({}));
-        return r.ok && j.ok ? { status: "siap", data: j as Data } : { status: "galat", error: j.error || `HTTP ${r.status}` };
+        return r.ok && j.ok ? { status: "siap", data: j as Data } : { status: "galat", error: j.error || `Server sedang bermasalah (HTTP ${r.status}). Coba lagi.` };
     } catch {
         return { status: "galat", error: "Server tidak dapat dihubungi" };
-    }
-}
-
-async function kirim(body: FormData | Record<string, unknown>): Promise<string | null> {
-    try {
-        const r = await fetch(API, body instanceof FormData ? { method: "POST", body }
-            : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-        const j = await r.json().catch(() => ({}));
-        return r.ok && j.ok ? null : (j.error || `HTTP ${r.status}`);
-    } catch {
-        return "Server tidak dapat dihubungi";
     }
 }
 
 export default function FakturHeinz({ bolehAntre }: { bolehAntre: boolean }) {
     const [data, muatUlang] = useLoad(muat);
     const [sibuk, setSibuk] = useState<string | null>(null);
-    const [galat, setGalat] = useState<string | null>(null);
+    const [galat, setGalat] = useState<Kabar | null>(null);
+    const [dialog, setDialog] = useState<"aktif" | "uji" | null>(null);
     const pilihPeta = useRef<HTMLInputElement>(null);
     const d = data.data;
     const t = d?.terakhir;
 
     const aksi = async (nama: string, body: FormData | Record<string, unknown>) => {
         setSibuk(nama); setGalat(null);
-        const pesan = await kirim(body);
+        try { await tulis(API, { body, gagal: "Permintaan ditolak robot faktur" }); } catch (e) { setGalat(kabarGagal(e)); }
         setSibuk(null);
-        if (pesan) setGalat(pesan);
         muatUlang();
     };
+    /** Dialog tetap sibuk sampai robot menjawab, lalu ditutup; hasilnya (juga yang belum pasti) tampil di atas tombol. */
+    const dariDialog = async (nama: string, body: Record<string, unknown>) => { await aksi(nama, body); setDialog(null); };
     const peta = (file: File | null) => {
         if (!file) return;
         const form = new FormData();
         form.append("file", file);
         void aksi("peta", form);
     };
-    const tombol = (nama: string, label: string, body: Record<string, unknown>, primer = false) => (
-        <Button variant={primer ? "primary" : "secondary"} busy={sibuk === nama} disabledReason={sibuk ? "Robot sedang bekerja" : undefined}
+    const tombol = (nama: string, label: string, laku: () => void, primer = false) => (
+        <Button variant={primer ? "primary" : "secondary"} busy={sibuk === nama} disabled={Boolean(sibuk)} disabledReason={sibuk ? "Robot sedang bekerja" : undefined}
             icon={nama === "uji" || nama === "jalankan" ? <Play className="fi-icon" aria-hidden /> : nama === "aktif" ? <Send className="fi-icon" aria-hidden /> : undefined}
-            onClick={() => void aksi(nama, body)}>{label}</Button>
+            onClick={laku}>{label}</Button>
     );
 
     return (
-        <Section title="Faktur ke Accurate" subtitle={`robot mengekspor invoice Dome sejak ${d?.mulai ?? "-"} dan mengirimnya ke Accurate`}
-            actions={bolehAntre && d?.akun ? (d.akun.aktif ? tombol("jalankan", "Jalankan sekarang", { aksi: "jalankan" }) : tombol("uji", "Kirim 1 faktur (uji)", { aksi: "jalankan", uji: true }, true)) : undefined}>
+        <Section title="Faktur ke Accurate" subtitle={`robot mengambil invoice Dome sejak ${d?.mulai ?? "-"} dan mengirimnya ke Accurate`}
+            actions={bolehAntre && d?.akun ? (d.akun.aktif ? tombol("jalankan", "Jalankan sekarang", () => void aksi("jalankan", { aksi: "jalankan" })) : tombol("uji", "Kirim 1 faktur (uji)", () => setDialog("uji"), true)) : undefined}>
             <div className="fi-sect-in" style={{ display: "grid", gap: "var(--stack)" }}>
-                {galat && <MessageStrip tone="neg" title="Belum berhasil." onClose={() => setGalat(null)}>{galat}</MessageStrip>}
-                {t?.berhenti && <MessageStrip tone="neg" title={`Putaran ${jam(t.waktu)} berhenti.`}>{t.berhenti}</MessageStrip>}
+                {galat && <MessageStrip tone={galat.tone} title={galat.judul} onClose={() => setGalat(null)}>{galat.teks}</MessageStrip>}
+                {t?.berhenti && <MessageStrip tone="neg" title={`Proses ${jam(t.waktu)} berhenti.`}>{t.berhenti}</MessageStrip>}
                 {t && t.galat.length > 0 && (
-                    <MessageStrip tone="neg" title={`Putaran ${jam(t.waktu)}: ${t.galat.length} galat.`}>
+                    <MessageStrip tone="neg" title={`Proses ${jam(t.waktu)}: ${t.galat.length} gagal.`}>
                         <ul style={{ paddingLeft: "1rem", listStyle: "disc" }}>{t.galat.map((g) => <li key={g}>{g}</li>)}</ul>
                     </MessageStrip>
                 )}
@@ -99,22 +93,22 @@ export default function FakturHeinz({ bolehAntre }: { bolehAntre: boolean }) {
                         <ul style={{ paddingLeft: "1rem", listStyle: "disc" }}>
                             {t.ditahan.map((x) => <li key={`${x.invoiceNo}-${x.reason}`}><span className="fi-mono">{x.invoiceNo} · {x.soNo || "-"}</span>: {x.reason}</li>)}
                         </ul>
-                        Robot mencoba lagi tiap putaran; perbaiki sebabnya (mis. perbarui Heinz.xlsx di bawah).
+                        Robot mencoba lagi di tiap proses; perbaiki sebabnya (misalnya perbarui Heinz.xlsx di bawah).
                     </MessageStrip>
                 )}
                 <KeyValues align="start" items={[
                     ["Akun Accurate robot", d?.akun ? `${d.akun.nama} · kirim otomatis ${d.akun.aktif ? "aktif" : "belum aktif"}` : "belum dihubungkan"],
-                    ["Pemetaan", d?.peta ? `${angka(d.peta.barang)} barang · ${angka(d.peta.pelanggan)} pelanggan · ${angka(d.peta.sales)} sales (${d.peta.berkas}, ${jam(d.peta.diperbarui)})` : "belum dimuat"],
-                    ["Putaran terakhir", t ? `${jam(t.waktu)} · ${ringkas(t)}` : "belum pernah"],
+                    ["Mapping", d?.peta ? `${angka(d.peta.barang)} barang · ${angka(d.peta.pelanggan)} pelanggan · ${angka(d.peta.sales)} sales (${d.peta.berkas}, ${jam(d.peta.diperbarui)})` : "belum dimuat"],
+                    ["Proses terakhir", t ? `${jam(t.waktu)} · ${ringkas(t)}` : "belum pernah"],
                 ]} />
                 {bolehAntre && (
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-                        {tombol("hubungkan", d?.akun ? "Ganti ke akun Accurate saya" : "Hubungkan akun Accurate saya", { aksi: "hubungkan" }, !d?.akun)}
-                        {d?.akun && (d.akun.aktif ? tombol("mati", "Hentikan kirim otomatis", { aksi: "otomatis", aktif: false })
-                            : tombol("aktif", "Aktifkan kirim otomatis", { aksi: "otomatis", aktif: true }))}
-                        <Button variant="tertiary" busy={sibuk === "peta"} disabledReason={sibuk ? "Robot sedang bekerja" : undefined}
+                        {tombol("hubungkan", d?.akun ? "Ganti ke akun Accurate saya" : "Hubungkan akun Accurate saya", () => void aksi("hubungkan", { aksi: "hubungkan" }), !d?.akun)}
+                        {d?.akun && (d.akun.aktif ? tombol("mati", "Hentikan kirim otomatis", () => void aksi("mati", { aksi: "otomatis", aktif: false }))
+                            : tombol("aktif", "Aktifkan kirim otomatis", () => setDialog("aktif")))}
+                        <Button variant="tertiary" busy={sibuk === "peta"} disabled={Boolean(sibuk)} disabledReason={sibuk ? "Robot sedang bekerja" : undefined}
                             onClick={() => pilihPeta.current?.click()}>
-                            {d?.peta ? "Perbarui pemetaan (Heinz.xlsx)" : "Muat pemetaan (Heinz.xlsx)"}
+                            {d?.peta ? "Perbarui mapping (Heinz.xlsx)" : "Muat mapping (Heinz.xlsx)"}
                         </Button>
                         <input ref={pilihPeta} type="file" accept=".xlsx" hidden aria-label="Pilih Heinz.xlsx"
                             onChange={(e) => { peta(e.target.files?.[0] ?? null); e.target.value = ""; }} />
@@ -125,7 +119,7 @@ export default function FakturHeinz({ bolehAntre }: { bolehAntre: boolean }) {
                 )}
                 {t?.faktur && t.faktur.length > 0 && (
                     <ResponsiveTable<NonNullable<Putaran["faktur"]>[number]>
-                        title={`Faktur putaran ${jam(t.waktu)}`} count={t.faktur.length}
+                        title={`Faktur proses ${jam(t.waktu)}`} count={t.faktur.length}
                         columns={[
                             { key: "invoice", header: "Invoice Dome", cell: (r) => <span className="fi-mono">{r.orderId.replace(/^HEINZ:/, "")}</span> },
                             { key: "status", header: "Status", cell: (r) => r.state },
@@ -147,6 +141,21 @@ export default function FakturHeinz({ bolehAntre }: { bolehAntre: boolean }) {
                     empty={{ title: "Robot faktur belum pernah berjalan", message: "Berjalan tiap 10 menit (07.00 sampai 21.00 WITA) sesudah akun Accurate dihubungkan." }}
                 />
             </div>
+            <ConfirmDialog open={dialog === "aktif"} onClose={() => setDialog(null)} tag="Accurate" title="Aktifkan kirim otomatis ke Accurate?" confirmLabel="Aktifkan" factsAlign="start"
+                facts={[
+                    ["Yang terjadi", "Robot menulis faktur Heinz ke Accurate sendiri tiap 10 menit, pukul 07.00 sampai 21.00 WITA"],
+                    ["Akun Accurate", d?.akun?.nama ?? "-"],
+                    ["Menghentikan", "Tekan Hentikan kirim otomatis. Faktur yang sudah masuk Accurate tetap ada"],
+                ]}
+                onConfirm={() => dariDialog("aktif", { aksi: "otomatis", aktif: true })} />
+            <ConfirmDialog open={dialog === "uji"} onClose={() => setDialog(null)} tag="Accurate" title="Kirim 1 faktur ke Accurate sekarang?" confirmLabel="Kirim 1 faktur" factsAlign="start"
+                facts={[
+                    ["Yang terjadi", "Robot mengambil invoice baru dari Dome, lalu menulis 1 faktur Heinz ke Accurate"],
+                    ["Fakturnya", "Faktur sungguhan. Bila salah, harus dibatalkan di Accurate"],
+                    ["Akun Accurate", d?.akun?.nama ?? "-"],
+                    ["Lama", "Bisa beberapa menit. Jangan tutup halaman"],
+                ]}
+                onConfirm={() => dariDialog("uji", { aksi: "jalankan", uji: true })} />
         </Section>
     );
 }

@@ -3,7 +3,7 @@
  *   > 0, bukti Transfer WAJIB (unggah jpg/png/pdf, magic bytes, ≤ 5 MB) atau bukti revisi sebelumnya, Giro wajib nomor BG + jatuh tempo.
  * Caller: K2b dialog `setoran` di /kasir. Kontrak: docs/handover/KASIR-KONTRAK.md §8.4.
  * Dependensi: lib/kasir/hari (uraiSetoran, catatSetoran), lib/kasir/bukti (jenisBukti, simpanBukti, hapusBukti), lib/rbac/resolve (kasir.catat).
- * Main Functions: POST JSON | multipart (data + bukti; badan ≤ 6 MB dibaca bertahap, juga chunked) -> 200 { orang, revisi[], buktiUrl } |
+ * Main Functions: POST JSON | multipart (data + bukti; badan ≤ 6 MB dibaca bertahap, juga chunked) -> 200 { orang, revisi[], buktiUrl, sudahAda? } |
  *   400 INPUT_SALAH | 413 BADAN_TERLALU_BESAR | 409 SETORAN_BERUBAH /
  *   HARI_TERKUNCI | 500 GALAT_INTERNAL | 502 TIDAK_PASTI.
  * Side Effects: tulis berkas bukti (data/uploads/kasir-bukti, SEBELUM transaksi; dihapus bila galat pasti) + INSERT kasir_setoran
@@ -33,12 +33,12 @@ async function badan(request: NextRequest): Promise<{ raw: unknown; berkas: File
         try { return { raw: JSON.parse(new TextDecoder().decode(isi)), berkas: null }; } catch { return { raw: null, berkas: null }; }
     }
     const fd = await new Response(isi as BodyInit, { headers: { "content-type": jenis } }).formData().catch(() => null);
-    if (!fd) throw new GalatKasir(400, "INPUT_SALAH", "Badan multipart tidak terbaca.", { field: "badan" });
+    if (!fd) throw new GalatKasir(400, "INPUT_SALAH", "Setoran tidak terbaca. Coba simpan lagi.", { field: "badan" });
     const data = fd.get("data");
     let raw: unknown = null;
     try { raw = typeof data === "string" ? JSON.parse(data) : null; } catch { raw = null; }
     const b = fd.get("bukti");
-    if (b !== null && !(b instanceof File)) throw salahBukti("Bagian bukti harus berkas.");
+    if (b !== null && !(b instanceof File)) throw salahBukti("Bukti harus berupa foto atau PDF.");
     return { raw, berkas: b && b.size > 0 ? b : null };
 }
 
@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
             if (berkas.size > MAKS_BUKTI_BYTES) throw salahBukti("Berkas bukti maksimal 5 MB.");
             const isi = new Uint8Array(await berkas.arrayBuffer());
             const jenis = jenisBukti(isi);
-            if (!jenis) throw salahBukti("Bukti transfer harus foto JPG/PNG atau PDF (isi berkas diperiksa, bukan nama berkas).");
+            if (!jenis) throw salahBukti("Bukti transfer harus foto JPG/PNG atau PDF.");
             // Gambar di-encode ulang (EXIF/GPS & polyglot terbuang, ≤ 2000 px, JPEG); PDF apa adanya.
             const n = await normalkanBukti(isi, jenis).catch((e: unknown) => {
                 if (e instanceof BuktiRusak) throw salahBukti("Gambar bukti rusak atau tidak terbaca. Unggah ulang foto/PDF bukti.");
@@ -62,6 +62,7 @@ export async function POST(request: NextRequest) {
             buktiBaru = await simpanBukti(n.isi, n.jenis);
         }
         const h = await catatSetoran({ ...isian, buktiBaru }, gate.session.user.id, bawaanHari);
+        if (buktiBaru && "sudahAda" in h) await hapusBukti(buktiBaru); // kiriman ulang: bukti yang pertama sudah terikat
         return NextResponse.json({ ok: true, ...h });
     } catch (e) {
         // Galat PASTI (sebelum commit) -> berkas belum terikat ke baris mana pun: hapus. TIDAK_PASTI -> biarkan (baris mungkin tersimpan).

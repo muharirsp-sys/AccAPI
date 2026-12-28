@@ -36,10 +36,10 @@ async function fetchOrder(request: NextRequest, id: string): Promise<{ order?: I
             signal: AbortSignal.timeout(20_000),
         });
     } catch {
-        return { error: "Backend order tidak dapat dihubungi", status: 502 };
+        return { error: "Server order tidak menjawab. Coba lagi sebentar lagi.", status: 502 };
     }
     const body = await upstream.json().catch(() => ({}));
-    if (!upstream.ok) return { error: String(body?.detail || "Order tidak dapat dibaca"), status: upstream.status };
+    if (!upstream.ok) return { error: String(body?.detail || "Order gagal dibaca. Coba lagi."), status: upstream.status };
     return { order: body.order as InvoiceOrder };
 }
 
@@ -47,7 +47,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     const gate = await resolveRequestPermissions(request);
     if (gate.response) return gate.response;
     if (!gate.perms?.has("order.edit")) {
-        return NextResponse.json({ ok: false, error: "Hanya petugas yang boleh menyiapkan faktur" }, { status: 403 });
+        return NextResponse.json({ ok: false, error: "Akun Anda belum punya izin menyiapkan faktur." }, { status: 403 });
     }
     const { id } = await context.params;
     const body = await request.json().catch(() => ({})) as { queue?: unknown; salesman?: unknown };
@@ -98,7 +98,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     } catch (error) {
         // Payload gagal dibuat = ada yang tidak pasti (satuan, pelanggan, angka belum beku).
         // Ini penolakan yang benar, bukan galat server.
-        return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "Payload faktur gagal dibuat" }, { status: 409 });
+        return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "Isi faktur gagal disiapkan." }, { status: 409 });
     }
 
     if (!wantQueue) {
@@ -126,7 +126,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     if (hasil.blocked.length) return NextResponse.json({ ok: false, error: hasil.blocked[0].reason }, { status: 409 });
     if (hasil.posted.length) {
         return NextResponse.json({ ok: true, queued: false, posted: hasil.posted[0],
-            pesan: `Faktur ${hasil.posted[0].number || hasil.posted[0].accurateId} sudah ada di Accurate. Ditandai terposting, tidak dikirim.` });
+            pesan: `Faktur ${hasil.posted[0].number || hasil.posted[0].accurateId} sudah ada di Accurate. Order ditandai sudah diposting dan tidak dikirim lagi.` });
     }
     if (!hasil.queued.length) return NextResponse.json({ ok: false, error: "Order ini sudah ada di antrean faktur" }, { status: 409 });
     return NextResponse.json({ ok: true, queued: true, payload, salesman: salesmanInfo });
@@ -136,7 +136,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
     const gate = await resolveRequestPermissions(request);
     if (gate.response) return gate.response;
     if (!gate.perms?.has("order.view")) {
-        return NextResponse.json({ ok: false, error: "Akses order tidak diizinkan" }, { status: 403 });
+        return NextResponse.json({ ok: false, error: "Akun Anda belum punya izin melihat order." }, { status: 403 });
     }
     const { id } = await context.params;
     const [row] = await db.select({

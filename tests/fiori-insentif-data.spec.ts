@@ -89,7 +89,7 @@ async function mockApi(page: Page, opsi: Opsi = {}) {
                 return route.abort("failed");
             }
             if (body.konstanta && body.konstantaVersi !== server.versi) {
-                return route.fulfill(json({ error: "Konstanta sudah diubah admin lain sejak editor dimuat. Muat ulang, lalu ulangi perubahan.", code: "KONSTANTA_BERUBAH" }, 409));
+                return route.fulfill(json({ error: "Ketentuan insentif sudah diubah admin lain sejak halaman ini dibuka. Muat ulang, lalu ulangi perubahan Anda.", code: "KONSTANTA_BERUBAH" }, 409));
             }
             if (body.gtAoMode) server.gtAoMode = body.gtAoMode;
             if (body.konstanta) { server.konstanta = body.konstanta; server.versi = new Date(Date.parse(VERSI_BARU) + 60_000 * simpanKe++).toISOString(); }
@@ -165,8 +165,8 @@ test("Data periode: Kosong di langkah 1, lalu Draf dengan panduan 14 kolom sesua
     await expect(main.getByText("GT, TT, atau MT; kosong = TT")).toBeVisible();
     await expect(main.getByText(/NESTLE|UNILEVER|Template downloaded/)).toHaveCount(0);
     // Unduh templat gagal (mock 403) → pesan di halaman, bukan halaman galat yang tersimpan sebagai .xlsx.
-    await main.getByRole("button", { name: "Unduh templat" }).click();
-    await expect(main.getByRole("alert").filter({ hasText: "Templat gagal diunduh." })).toContainText("Forbidden");
+    await main.getByRole("button", { name: "Unduh template" }).click();
+    await expect(main.getByRole("alert").filter({ hasText: "Template gagal diunduh." })).toContainText("Forbidden");
     await expect(lanjut).toBeDisabled();
     await expect(main.locator(".fi-ftb")).toContainText("Pilih berkas dulu");
     await page.screenshot({ path: "test-results/data/data-draf.png", fullPage: true });
@@ -188,7 +188,7 @@ test("Data periode: pratinjau progres sebelum menulis, Terapkan lewat dialog, pa
         ["", "", "KINO NON FOOD", "KINO NON FOOD", 46271, 300000, 300000, 1, 1, 1, "INV-3", ""],
         ["MKS-09", "Yusuf Amir", "VINDA", "VINDA", 46271, 800000, 880000, 1, 1, 1, "VD-1", "MARTEN"],
     ]));
-    await expect(page.locator(".fi-draft")).toContainText("Draf belum diterapkan");
+    await expect(page.locator(".fi-draft")).toContainText("Berkas belum disimpan");
     await main.getByRole("button", { name: "Lanjut" }).click();
 
     await expect(main.getByRole("list", { name: "Langkah unggah data" }).locator('[aria-current="step"]')).toContainText("Pratinjau");
@@ -203,11 +203,11 @@ test("Data periode: pratinjau progres sebelum menulis, Terapkan lewat dialog, pa
     await expect(main.getByRole("table", { name: "SPV tidak sinkron" })).toContainText("Sinta Dewi");
     expect(tulis).toHaveLength(0); // pratinjau tidak menulis apa pun
 
-    await main.getByRole("button", { name: "Terapkan progres…" }).click();
-    const dialog = page.getByRole("dialog", { name: "Terapkan progres September 2026?" });
+    await main.getByRole("button", { name: "Simpan progres…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Simpan progres September 2026?" });
     await expect(dialog).toContainText("3 baris harian");
-    await dialog.getByRole("button", { name: "Terapkan" }).click();
-    await expect(main.getByText("Progres September 2026 diterapkan.")).toBeVisible();
+    await dialog.getByRole("button", { name: "Simpan progres" }).click();
+    await expect(main.getByText("Progres September 2026 tersimpan.")).toBeVisible();
     await expect(dialog).toBeHidden();
 
     const post = tulis.find((r) => r.method() === "POST" && r.url().endsWith("/api/insentif-sales/progress"));
@@ -240,14 +240,14 @@ test("Data periode: Galat — server menolak target, tidak ada yang ditulis dan 
     await expect(main.locator(".fi-kc", { hasText: "Mengganti" }).locator("b")).toHaveText("1");
     await expect(main.getByText("1 baris target tersimpan tidak ada di berkas.")).toBeVisible(); // MKS-09 VINDA tetap, tidak dihapus
 
-    await main.getByRole("button", { name: "Terapkan target…" }).click();
-    const dialog = page.getByRole("dialog", { name: "Terapkan target Oktober 2026?" });
-    await dialog.getByRole("button", { name: "Terapkan" }).click();
-    await expect(dialog.getByRole("alert")).toContainText("Tidak ada baris yang ditulis.");
+    await main.getByRole("button", { name: "Simpan target…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Simpan target Oktober 2026?" });
+    await dialog.getByRole("button", { name: "Simpan target" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("Tidak ada baris yang disimpan.");
     await dialog.getByRole("button", { name: "Batal" }).click();
-    await expect(main.getByRole("alert").filter({ hasText: "Impor ditolak; tidak ada baris yang ditulis." })).toContainText("GX");
-    await expect(main.getByRole("button", { name: "Terapkan target…" })).toBeDisabled();
-    await expect(main.getByText("Target Oktober 2026 diterapkan.")).toHaveCount(0);
+    await expect(main.getByRole("alert").filter({ hasText: "Berkas ditolak, tidak ada baris yang disimpan." })).toContainText("GX");
+    await expect(main.getByRole("button", { name: "Simpan target…" })).toBeDisabled();
+    await expect(main.getByText("Target Oktober 2026 tersimpan.")).toHaveCount(0);
 
     expect(tulis.map((r) => `${r.method()} ${new URL(r.url()).pathname}`)).toEqual(["POST /api/insentif-sales/targets"]);
     const body = tulis[0].postDataJSON() as Array<Record<string, unknown>>;
@@ -262,7 +262,7 @@ test("Data periode (d): satu sel angka target tidak valid → seluruh impor bata
     await page.goto("/insentif-sales/data-periode?month=10&year=2026", NAV);
     const main = page.locator("main");
     await main.getByRole("button", { name: "Target bulanan" }).click({ timeout: 60_000 });
-    await expect(main.getByText(/kosong atau "-" dibaca 0.*teks lain yang bukan angka membatalkan seluruh impor/)).toBeVisible();
+    await expect(main.getByText(/kosong atau "-" dibaca 0.*teks lain yang bukan angka, seluruh berkas ditolak/)).toBeVisible();
     // AM-017: sel terisi tapi bukan angka ("N/A") dulu terbaca 0 → target 0 → nominal salah. "-" = tanda nol akuntansi (owner 9 Okt).
     await main.locator('input[type="file"]').setInputFiles(xlsx("Target_Okt.xlsx", [
         ["Kode Salesman", "Nama Salesman", "Principal", "Cabang", "Channel", "SPV", "SM", "Target Value (Rp)", "Target EC", "Target AO", "Target IA", "SPLM Value", "Tipe Sales", "Status Insentif"],
@@ -270,8 +270,8 @@ test("Data periode (d): satu sel angka target tidak valid → seluruh impor bata
         ["S-B", "SALES B", "PRINCIPLE B", "CABANG A", "GT", "SPV A", "SM A", 250000000, "N/A", 240, 400, "", "Exclusive", "Distributor"],
     ]));
     await main.getByRole("button", { name: "Lanjut" }).click();
-    await expect(main.getByRole("alert").filter({ hasText: "Berkas tidak bisa diterapkan." })).toContainText("1 baris berisi angka target tidak valid (mis. S-B)");
-    await expect(main.getByRole("button", { name: "Terapkan target…" })).toBeDisabled();
+    await expect(main.getByRole("alert").filter({ hasText: "Berkas tidak bisa disimpan." })).toContainText("1 baris berisi angka target yang salah (mis. S-B)");
+    await expect(main.getByRole("button", { name: "Simpan target…" })).toBeDisabled();
     await page.screenshot({ path: "test-results/data/data-target-invalid.png", fullPage: true });
     expect(tulis).toHaveLength(0);
 });
@@ -291,8 +291,8 @@ test("Data periode (d): angka progres terisi tapi tidak valid → seluruh impor 
         ["S-C", "SALES C", "PRINCIPLE A", "CABANG A", 46271, "(533.000.000)", 0, 0, 0, 0],
     ]));
     await main.getByRole("button", { name: "Lanjut" }).click();
-    await expect(main.getByRole("alert").filter({ hasText: "Berkas tidak bisa diterapkan." })).toContainText("2 baris berisi angka tidak valid (mis. S-B, S-C)");
-    await expect(main.getByRole("button", { name: "Terapkan progres…" })).toBeDisabled();
+    await expect(main.getByRole("alert").filter({ hasText: "Berkas tidak bisa disimpan." })).toContainText("2 baris berisi angka yang salah (mis. S-B, S-C)");
+    await expect(main.getByRole("button", { name: "Simpan progres…" })).toBeDisabled();
     expect(tulis).toHaveLength(0);
 });
 
@@ -345,7 +345,7 @@ test("Hapus realisasi (owner 8 Okt): alasan wajib ≥ 5 karakter, DELETE membawa
     const dlg = page.getByRole("dialog", { name: "Hapus realisasi September 2026?" });
     const tombol = dlg.getByRole("button", { name: "Hapus realisasi" });
     const alasan = dlg.getByLabel("Alasan hapus realisasi");
-    await expect(dlg).toContainText("Alasan, nama Anda, dan jumlah baris tercatat");
+    await expect(dlg).toContainText("Alasan, nama Anda, dan jumlah baris yang dihapus tercatat");
     await expect(tombol).toBeDisabled();
     await alasan.fill("  abc  "); // 3 karakter setelah dipangkas = ditolak server → tombol tetap nonaktif
     await expect(tombol).toBeDisabled();
@@ -389,17 +389,17 @@ test("Pengaturan: Default — anchor bar, konstanta, hierarki, akun belum ditaut
     const main = page.locator("main");
     await expect(main.getByRole("heading", { level: 1, name: "Pengaturan" })).toBeVisible(NAV);
     const anchors = main.getByRole("navigation", { name: "Bagian halaman" });
-    for (const a of ["Konstanta", "Penyebut AO", "Cabang NILAI_JUAL", "SM dalam skema", "Hierarki", "Akun belum ditautkan", "Riwayat"]) {
+    for (const a of ["Ketentuan insentif", "Target AO GT/TT", "Cabang NILAI_JUAL", "SM yang ikut insentif", "Struktur tim", "Akun belum terhubung", "Riwayat"]) {
         await expect(anchors.getByRole("link", { name: a, exact: true })).toBeVisible();
     }
-    await expect(main.getByRole("textbox", { name: "Pool 1 principle" })).toHaveValue("1.000.000"); // rupiah berformat ribuan (No 122)
-    await expect(main.getByRole("group", { name: "Penyebut AO GT/TT" }).getByRole("button", { name: "240 (tetap)" })).toHaveAttribute("aria-pressed", "true");
-    await expect(main.getByRole("textbox", { name: "Cabang beracuan NILAI_JUAL" })).toHaveValue("VINDA\nABC");
-    await expect(main.getByRole("table", { name: "Klaim salesman tertunda" })).toContainText("MARTEN");
-    await expect(main.getByRole("table", { name: "Akun belum ditautkan" }).locator("tbody tr")).toHaveCount(2);
-    await expect(main.getByRole("table", { name: "Akun tertaut" })).toContainText("MKS-07");
+    await expect(main.getByRole("textbox", { name: "Dana insentif 1 principal" })).toHaveValue("1.000.000"); // rupiah berformat ribuan (No 122)
+    await expect(main.getByRole("group", { name: "Target AO GT/TT" }).getByRole("button", { name: "240 outlet untuk semua" })).toHaveAttribute("aria-pressed", "true");
+    await expect(main.getByRole("textbox", { name: "Cabang yang memakai NILAI_JUAL" })).toHaveValue("VINDA\nABC");
+    await expect(main.getByRole("table", { name: "Permintaan pindah salesman" })).toContainText("MARTEN");
+    await expect(main.getByRole("table", { name: "Akun belum terhubung" }).locator("tbody tr")).toHaveCount(2);
+    await expect(main.getByRole("table", { name: "Akun terhubung" })).toContainText("MKS-07");
     await expect(main.getByRole("button", { name: "Simpan", exact: true })).toBeDisabled();
-    await expect(main.locator(".fi-ftb")).toContainText("Belum ada perubahan konstanta");
+    await expect(main.locator(".fi-ftb")).toContainText("Belum ada perubahan ketentuan");
     // AM-045 sudah ada: versi = waktu simpan terakhir (WITA), bukan catatan usulan lagi. BL-33 (riwayat) tetap usulan.
     await expect(main.locator(".fi-attrs")).toContainText("tersimpan 02/09/2026 14.05 WITA");
     await expect(main.getByRole("complementary", { name: "Usulan AM-045" })).toHaveCount(0);
@@ -412,13 +412,13 @@ test("Pengaturan: GET settings gagal → editor konstanta dikunci, hierarki teta
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/insentif-sales/pengaturan", NAV);
     const main = page.locator("main");
-    await expect(main.getByRole("alert").filter({ hasText: "editor dikunci" }).first()).toBeVisible(NAV);
-    await expect(main.getByRole("textbox", { name: "Pool 1 principle" })).toHaveCount(0);
-    await expect(main.getByRole("button", { name: "Isi dengan bawaan" })).toBeDisabled();
-    await expect(main.getByRole("textbox", { name: "Cabang beracuan NILAI_JUAL" })).toBeDisabled();
+    await expect(main.getByRole("alert").filter({ hasText: "Ketentuan insentif gagal dibaca" }).first()).toBeVisible(NAV);
+    await expect(main.getByRole("textbox", { name: "Dana insentif 1 principal" })).toHaveCount(0);
+    await expect(main.getByRole("button", { name: "Isi dengan angka bawaan" })).toBeDisabled();
+    await expect(main.getByRole("textbox", { name: "Cabang yang memakai NILAI_JUAL" })).toBeDisabled();
     await expect(main.getByRole("button", { name: "Simpan", exact: true })).toBeDisabled();
-    await expect(main.locator(".fi-ftb")).toContainText("Editor konstanta terkunci");
-    await expect(main.getByRole("table", { name: "Hierarki SPV → SM" })).toContainText("MARTEN");
+    await expect(main.locator(".fi-ftb")).toContainText("Ketentuan insentif belum bisa diubah");
+    await expect(main.getByRole("table", { name: "SPV dan SM-nya" })).toContainText("MARTEN");
     expect(tulis).toHaveLength(0);
 });
 
@@ -427,18 +427,18 @@ test("Pengaturan (a): GET 200 dengan konstanta gagal_baca → editor dikunci, an
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/insentif-sales/pengaturan", NAV);
     const main = page.locator("main");
-    await expect(main.getByRole("alert").filter({ hasText: "Konstanta tersimpan gagal dibaca; editor dikunci" }).first()).toBeVisible(NAV);
-    await expect(main.getByRole("textbox", { name: "Pool 1 principle" })).toHaveCount(0);
+    await expect(main.getByRole("alert").filter({ hasText: "Ketentuan insentif gagal dibaca" }).first()).toBeVisible(NAV);
+    await expect(main.getByRole("textbox", { name: "Dana insentif 1 principal" })).toHaveCount(0);
     await expect(main.locator("#konstanta").getByRole("button", { name: "Coba lagi" })).toBeVisible();
-    await expect(main.getByRole("button", { name: "Isi dengan bawaan" })).toBeDisabled();
-    await expect(main.getByRole("button", { name: "Isi dengan bawaan" })).toHaveAttribute("title", /gagal dibaca/);
+    await expect(main.getByRole("button", { name: "Isi dengan angka bawaan" })).toBeDisabled();
+    await expect(main.getByRole("button", { name: "Isi dengan angka bawaan" })).toHaveAttribute("title", /gagal dibaca/);
     await expect(main.getByRole("button", { name: "Simpan", exact: true })).toBeDisabled();
-    await expect(main.locator(".fi-ftb")).toContainText("Editor konstanta terkunci");
+    await expect(main.locator(".fi-ftb")).toContainText("Ketentuan insentif belum bisa diubah");
     await expect(main.locator(".fi-attrs")).toContainText("gagal dibaca");
     // Penyebut AO tidak memakai angka bawaan sebagai label; bagian lain tetap bisa dipakai.
-    await expect(main.getByRole("group", { name: "Penyebut AO GT/TT" }).getByRole("button", { name: "240 (tetap)" })).toHaveCount(0);
-    await expect(main.getByRole("textbox", { name: "Cabang beracuan NILAI_JUAL" })).toBeEnabled();
-    await expect(main.getByRole("table", { name: "Hierarki SPV → SM" })).toContainText("MARTEN");
+    await expect(main.getByRole("group", { name: "Target AO GT/TT" }).getByRole("button", { name: "240 outlet untuk semua" })).toHaveCount(0);
+    await expect(main.getByRole("textbox", { name: "Cabang yang memakai NILAI_JUAL" })).toBeEnabled();
+    await expect(main.getByRole("table", { name: "SPV dan SM-nya" })).toContainText("MARTEN");
     await page.screenshot({ path: "test-results/data/atur-gagal-baca.png", fullPage: true });
     expect(tulis).toHaveLength(0);
 });
@@ -449,21 +449,21 @@ test("Pengaturan (b): PATCH 409 → dialog konflik, draf basi tidak terkirim lag
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/insentif-sales/pengaturan", NAV);
     const main = page.locator("main");
-    await main.getByRole("textbox", { name: "Pool 1 principle" }).fill("1100000", NAV);
+    await main.getByRole("textbox", { name: "Dana insentif 1 principal" }).fill("1100000", NAV);
     await main.getByRole("button", { name: "Simpan 1 perubahan…" }).click();
-    await page.getByRole("dialog", { name: "Simpan 1 perubahan konstanta?" }).getByRole("button", { name: "Simpan", exact: true }).click();
+    await page.getByRole("dialog", { name: "Simpan 1 perubahan ketentuan insentif?" }).getByRole("button", { name: "Simpan", exact: true }).click();
 
-    const konflik = page.getByRole("dialog", { name: "Konstanta sudah diubah admin lain" });
-    await expect(konflik).toContainText("sejak editor dimuat");
+    const konflik = page.getByRole("dialog", { name: "Ketentuan insentif sudah diubah admin lain" });
+    await expect(konflik).toContainText("sejak halaman ini dibuka");
     await expect(konflik).toContainText("1 angka, belum disimpan");
     await page.screenshot({ path: "test-results/data/atur-konflik.png" });
     await konflik.locator("footer").getByRole("button", { name: "Tutup" }).click();
     // Draf basi masih terlihat tetapi Simpan terkunci sampai dimuat ulang.
     await expect(main.getByRole("button", { name: "Simpan 1 perubahan…" })).toBeDisabled();
-    await expect(main.locator(".fi-ftb")).toContainText("Konstanta sudah diubah admin lain");
+    await expect(main.locator(".fi-ftb")).toContainText("Ketentuan insentif sudah diubah admin lain");
     const getSebelum = opsi.getSettings ?? 0;
-    await main.getByRole("status").filter({ hasText: "Konstanta sudah diubah admin lain" }).getByRole("button", { name: "Muat ulang" }).click();
-    await expect(main.getByRole("textbox", { name: "Pool 1 principle" })).toHaveValue("1.250.000");
+    await main.getByRole("status").filter({ hasText: "Ketentuan insentif sudah diubah admin lain" }).getByRole("button", { name: "Muat ulang" }).click();
+    await expect(main.getByRole("textbox", { name: "Dana insentif 1 principal" })).toHaveValue("1.250.000");
     expect(opsi.getSettings).toBeGreaterThan(getSebelum);
     await expect(page.locator(".fi-draft")).toHaveCount(0);
     await expect(main.locator(".fi-attrs")).toContainText("tersimpan 09/10/2026 10.20 WITA");
@@ -476,15 +476,15 @@ test("Pengaturan (skenario 1): draf dari versi lama tetap membawa versi DASAR wa
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/insentif-sales/pengaturan", NAV);
     const main = page.locator("main");
-    await main.getByRole("textbox", { name: "Pool 1 principle" }).fill("1100000", NAV); // draf dari versi 02/09
+    await main.getByRole("textbox", { name: "Dana insentif 1 principal" }).fill("1100000", NAV); // draf dari versi 02/09
     // Admin lain menyimpan mix2; lalu admin ini mengganti penyebut AO — jawabannya membawa versi & angka admin lain.
     opsi.adminLainSebelumPatch = true;
-    await main.getByRole("group", { name: "Penyebut AO GT/TT" }).getByRole("button", { name: "Target AO dari berkas" }).click();
-    await page.getByRole("dialog", { name: /Ubah penyebut AO GT\/TT ke Target AO/ }).getByRole("button", { name: "Ubah penyebut AO" }).click();
+    await main.getByRole("group", { name: "Target AO GT/TT" }).getByRole("button", { name: "Target AO di berkas" }).click();
+    await page.getByRole("dialog", { name: /Ubah target AO GT\/TT menjadi Target AO di berkas/ }).getByRole("button", { name: "Ubah target AO" }).click();
     await expect(main.locator(".fi-attrs")).toContainText("tersimpan 09/10/2026 10.20 WITA");
     await main.locator(".fi-ftb").getByRole("button", { name: /^Simpan \d+ perubahan…$/ }).click();
-    await page.getByRole("dialog", { name: /^Simpan \d+ perubahan konstanta\?$/ }).getByRole("button", { name: "Simpan", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "Konstanta sudah diubah admin lain" })).toBeVisible();
+    await page.getByRole("dialog", { name: /^Simpan \d+ perubahan ketentuan insentif\?$/ }).getByRole("button", { name: "Simpan", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Ketentuan insentif sudah diubah admin lain" })).toBeVisible();
     const patchKonst = tulis.filter((r) => r.method() === "PATCH" && "konstanta" in (r.postDataJSON() as object));
     expect(patchKonst).toHaveLength(1);
     expect((patchKonst[0].postDataJSON() as { konstantaVersi: unknown }).konstantaVersi).toBe(VERSI);
@@ -497,22 +497,22 @@ test("Pengaturan (skenario 2): PATCH konstanta tanpa jawaban → hasilnya belum 
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/insentif-sales/pengaturan", NAV);
     const main = page.locator("main");
-    await main.getByRole("textbox", { name: "Pool 1 principle" }).fill("1100000", NAV);
+    await main.getByRole("textbox", { name: "Dana insentif 1 principal" }).fill("1100000", NAV);
     await main.getByRole("button", { name: "Simpan 1 perubahan…" }).click();
     // Judul dialog ikut berubah setelah muat ulang (angka admin lain menambah selisih), jadi dicari dengan pola.
-    const simpan = page.getByRole("dialog", { name: /^Simpan \d+ perubahan konstanta\?$/ });
+    const simpan = page.getByRole("dialog", { name: /^Simpan \d+ perubahan ketentuan insentif\?$/ });
     await simpan.getByRole("button", { name: "Simpan", exact: true }).click();
-    await expect(simpan.getByRole("alert")).toContainText("Hasilnya belum pasti");
+    await expect(simpan.getByRole("alert")).toContainText("Belum pasti tersimpan");
     await expect(simpan.getByRole("alert")).not.toContainText("Failed to fetch");
     await expect.poll(() => opsi.getSettings ?? 0).toBeGreaterThan(1);
     await simpan.getByRole("button", { name: "Batal" }).click();
     // Setelah dimuat ulang: draf tetap terlihat untuk diperiksa, tetapi dasarnya tetap versi lama — bukan versi hasil muat ulang.
-    await expect(main.getByRole("textbox", { name: "Pool 1 principle" })).toHaveValue("1.100.000");
+    await expect(main.getByRole("textbox", { name: "Dana insentif 1 principal" })).toHaveValue("1.100.000");
     await expect(main.locator(".fi-attrs")).toContainText("tersimpan 09/10/2026 10.20 WITA");
     expect(tulis.filter((r) => r.method() === "PATCH")).toHaveLength(1);
     await main.locator(".fi-ftb").getByRole("button", { name: /^Simpan \d+ perubahan…$/ }).click();
-    await page.getByRole("dialog", { name: /^Simpan \d+ perubahan konstanta\?$/ }).getByRole("button", { name: "Simpan", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "Konstanta sudah diubah admin lain" })).toBeVisible();
+    await page.getByRole("dialog", { name: /^Simpan \d+ perubahan ketentuan insentif\?$/ }).getByRole("button", { name: "Simpan", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Ketentuan insentif sudah diubah admin lain" })).toBeVisible();
     const patch = tulis.filter((r) => r.method() === "PATCH");
     expect(patch).toHaveLength(2);
     expect((patch[1].postDataJSON() as { konstantaVersi: unknown }).konstantaVersi).toBe(VERSI);
@@ -525,22 +525,22 @@ test("Pengaturan: PATCH konstanta tertulis tetapi jawabannya hilang → muat ula
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/insentif-sales/pengaturan", NAV);
     const main = page.locator("main");
-    const pool = main.getByRole("textbox", { name: "Pool 1 principle" });
+    const pool = main.getByRole("textbox", { name: "Dana insentif 1 principal" });
     await pool.fill("1100000", NAV);
     await main.getByRole("button", { name: "Simpan 1 perubahan…" }).click();
     // Judul dialog ikut berubah saat setelan dimuat ulang (selisih jadi 0), jadi dicari dengan pola.
-    const simpan = page.getByRole("dialog", { name: /^Simpan \d+ perubahan konstanta\?$/ });
+    const simpan = page.getByRole("dialog", { name: /^Simpan \d+ perubahan ketentuan insentif\?$/ });
     await simpan.getByRole("button", { name: "Simpan", exact: true }).click();
-    await expect(simpan.getByRole("alert")).toContainText("Hasilnya belum pasti");
+    await expect(simpan.getByRole("alert")).toContainText("Belum pasti tersimpan");
     await simpan.getByRole("button", { name: "Batal" }).click();
     // Setelah dimuat ulang angka tersimpan = draf (permintaan tadi ternyata tertulis): tidak ada perubahan tersisa.
     await expect(main.locator(".fi-attrs")).toContainText("tersimpan 09/10/2026 10.30 WITA");
-    await expect(main.locator(".fi-ftb")).toContainText("Belum ada perubahan konstanta");
+    await expect(main.locator(".fi-ftb")).toContainText("Belum ada perubahan ketentuan");
     await pool.fill("1200000");
     await main.getByRole("button", { name: "Simpan 1 perubahan…" }).click();
-    await page.getByRole("dialog", { name: "Simpan 1 perubahan konstanta?" }).getByRole("button", { name: "Simpan", exact: true }).click();
-    await expect(main.getByText(/Konstanta tersimpan \(1 angka berubah\)/)).toBeVisible();
-    await expect(page.getByRole("dialog", { name: "Konstanta sudah diubah admin lain" })).toHaveCount(0);
+    await page.getByRole("dialog", { name: "Simpan 1 perubahan ketentuan insentif?" }).getByRole("button", { name: "Simpan", exact: true }).click();
+    await expect(main.getByText(/Ketentuan insentif tersimpan \(1 angka berubah\)/)).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Ketentuan insentif sudah diubah admin lain" })).toHaveCount(0);
     const patch = tulis.filter((r) => r.method() === "PATCH");
     expect(patch).toHaveLength(2);
     expect((patch[1].postDataJSON() as { konstantaVersi: unknown }).konstantaVersi).toBe(VERSI_BARU);
@@ -552,45 +552,45 @@ test("Pengaturan: simpan konstanta lewat dialog (payload diperiksa) dan tautkan 
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/insentif-sales/pengaturan", NAV);
     const main = page.locator("main");
-    const pool = main.getByRole("textbox", { name: "Pool 1 principle" });
+    const pool = main.getByRole("textbox", { name: "Dana insentif 1 principal" });
     // No 122: teks tidak sah ditolak dengan pesan dan menahan Simpan (tidak jadi 0); "1.100.000" bernilai sama dengan "1100000".
     await expect(pool).toHaveValue("1.000.000", NAV);
     await pool.focus();
     await expect(pool).toHaveValue("1000000"); // tinjauan K3 S-1: saat fokus angka polos, ribuan sesudah blur
     await pool.fill("1.100.000,555");
     await expect(main.getByText("Maksimal 2 angka di belakang koma.")).toBeVisible();
-    await expect(main.locator(".fi-ftb")).toContainText("1 isian rupiah belum sah; perbaiki dulu");
+    await expect(main.locator(".fi-ftb")).toContainText("1 isian rupiah salah. Perbaiki dulu");
     await pool.fill("1.000.00"); // sisa sunting "1.000.000": ditolak, bukan Rp 1.000
     await expect(main.getByText("Titik hanya pemisah ribuan", { exact: false })).toBeVisible();
-    await expect(main.locator(".fi-ftb")).toContainText("1 isian rupiah belum sah; perbaiki dulu");
+    await expect(main.locator(".fi-ftb")).toContainText("1 isian rupiah salah. Perbaiki dulu");
     await pool.fill("1.100.000");
-    await expect(page.locator(".fi-draft")).toContainText("Draf belum disimpan");
-    await expect(main.locator(".fi-ftb")).toContainText("1 konstanta diubah, belum disimpan");
+    await expect(page.locator(".fi-draft")).toContainText("Perubahan belum disimpan");
+    await expect(main.locator(".fi-ftb")).toContainText("1 ketentuan diubah, belum disimpan");
     await main.getByRole("button", { name: "Simpan 1 perubahan…" }).click();
-    const simpan = page.getByRole("dialog", { name: "Simpan 1 perubahan konstanta?" });
+    const simpan = page.getByRole("dialog", { name: "Simpan 1 perubahan ketentuan insentif?" });
     await expect(simpan).toContainText("Rp 1.000.000 → Rp 1.100.000");
     await simpan.getByRole("button", { name: "Simpan", exact: true }).click();
-    await expect(main.getByText(/Konstanta tersimpan \(1 angka berubah\)/)).toBeVisible();
+    await expect(main.getByText(/Ketentuan insentif tersimpan \(1 angka berubah\)/)).toBeVisible();
     await expect(page.locator(".fi-draft")).toHaveCount(0);
     const patch = tulis.find((r) => r.method() === "PATCH");
     // (c) AM-045: PATCH konstanta membawa versi yang dimuat GET; route menolak 400 tanpa versi.
     expect(patch!.postDataJSON()).toEqual({ konstanta: { ...KONSTANTA, gt: { ...KONSTANTA.gt, pool1: 1_100_000 } }, konstantaVersi: VERSI });
     // Versi berikutnya diambil dari jawaban PATCH, bukan versi lama (kalau tidak, simpan kedua selalu 409).
     await expect(main.locator(".fi-attrs")).toContainText("tersimpan 09/10/2026 10.30 WITA");
-    await main.getByRole("textbox", { name: "Pool 1 principle" }).fill("1200000");
+    await main.getByRole("textbox", { name: "Dana insentif 1 principal" }).fill("1200000");
     await main.getByRole("button", { name: "Simpan 1 perubahan…" }).click();
-    await page.getByRole("dialog", { name: "Simpan 1 perubahan konstanta?" }).getByRole("button", { name: "Simpan", exact: true }).click();
+    await page.getByRole("dialog", { name: "Simpan 1 perubahan ketentuan insentif?" }).getByRole("button", { name: "Simpan", exact: true }).click();
     await expect(page.locator(".fi-draft")).toHaveCount(0);
     const patch2 = tulis.filter((r) => r.method() === "PATCH")[1];
     expect(patch2.postDataJSON()).toMatchObject({ konstantaVersi: VERSI_BARU });
 
-    await main.getByRole("table", { name: "Akun belum ditautkan" }).getByRole("row", { name: /Bayu Saputra/ }).getByRole("button", { name: "Tautkan…" }).click();
-    const tautkan = page.getByRole("dialog", { name: "Tautkan akun Bayu Saputra?" });
-    await expect(tautkan.getByRole("button", { name: "Tautkan" })).toBeDisabled();
+    await main.getByRole("table", { name: "Akun belum terhubung" }).getByRole("row", { name: /Bayu Saputra/ }).getByRole("button", { name: "Hubungkan…" }).click();
+    const tautkan = page.getByRole("dialog", { name: "Hubungkan akun Bayu Saputra?" });
+    await expect(tautkan.getByRole("button", { name: "Hubungkan" })).toBeDisabled();
     await tautkan.getByLabel("Peran").selectOption("sales");
     await tautkan.getByLabel("Identitas").fill("MKS-12");
-    await tautkan.getByRole("button", { name: "Tautkan" }).click();
-    await expect(main.getByText(/Bayu Saputra ditautkan ke Sales MKS-12/)).toBeVisible();
+    await tautkan.getByRole("button", { name: "Hubungkan" }).click();
+    await expect(main.getByText(/Bayu Saputra dihubungkan ke Sales MKS-12/)).toBeVisible();
     const post = tulis.find((r) => r.method() === "POST" && r.url().endsWith("/hierarchy/user-identity"));
     expect(post!.postDataJSON()).toEqual({ userId: "u1", hierarchyRole: "sales", hierarchyName: "MKS-12" });
 });
@@ -600,8 +600,8 @@ test("Pengaturan di ponsel 390 px: tanpa gulir menyamping", async ({ page }) => 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/insentif-sales/pengaturan", NAV);
     const main = page.locator("main");
-    await expect(main.getByRole("textbox", { name: "Pool 1 principle" })).toBeVisible(NAV);
-    await expect(main.getByRole("list", { name: "Akun belum ditautkan" })).toContainText("Bayu Saputra");
+    await expect(main.getByRole("textbox", { name: "Dana insentif 1 principal" })).toBeVisible(NAV);
+    await expect(main.getByRole("list", { name: "Akun belum terhubung" })).toContainText("Bayu Saputra");
     await noOverflow(page);
     await page.screenshot({ path: "test-results/data/atur-ponsel.png", fullPage: true });
 });

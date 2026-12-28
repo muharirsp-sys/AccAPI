@@ -132,7 +132,7 @@ assert.equal(output.principalLines.find((row) => row.invoiceNumber === "10000000
 assert.match(
   output.results.find((row) => row.invoiceNumber === "100000005")
     ?.invalidReason ?? "",
-  /mapping.*(konflik|ambigu)|invalid/i,
+  /mapping.*(bentrok|lebih dari satu)/i,
 );
 assert.match(
   output.results.find((row) => row.invoiceNumber === "210000006")

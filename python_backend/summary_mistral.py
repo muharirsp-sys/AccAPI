@@ -74,7 +74,7 @@ async def _anotasi_router(http, raw, index, teks, prompt, bentuk, bidang):
             return index, {"markdown": teks}, annotation
         msgs += [{"role": "assistant", "content": jawab},
                  {"role": "user", "content": "Output gagal validasi:\n" + "\n".join(err[:40]) + "\nKirim ulang JSON lengkap yang sudah diperbaiki."}]
-    raise ValueError(f"Anotasi halaman {index+1} tidak dapat ditinjau; hasil parsial ditolak")
+    raise ValueError(f"Halaman {index+1} belum terbaca lengkap, jadi tidak ada yang disimpan. Coba lagi.")
 
 
 FOTO = {b"\xff\xd8\xff": "jpeg", b"\x89PNG": "png"}
@@ -93,12 +93,12 @@ def foto_ke_pdf(raw):
         return raw
     jenis = next((nama for tanda, nama in FOTO.items() if raw.startswith(tanda)), None)
     if not jenis:
-        raise ValueError("Berkas bukan PDF, JPG, atau PNG yang valid")
+        raise ValueError("Berkas ini bukan PDF, JPG, atau PNG")
     try:
         with fitz.open(stream=raw, filetype=jenis) as foto:
             return foto.convert_to_pdf()
     except Exception:
-        raise ValueError("Foto surat rusak atau tidak dapat dibaca") from None
+        raise ValueError("Foto surat rusak atau tidak bisa dibaca") from None
 
 
 def page_pdf(raw, index):
@@ -133,7 +133,7 @@ def attach_codes(rows, catalog, warnings):
         if not codes:
             continue
         row["kode_barangs"] = ",".join(codes)
-        warnings.append(f"Baris {row['no']}: kode {row['kode_barangs']} dicocokkan dari nama master; periksa sebelum publikasi.")
+        warnings.append(f"Baris {row['no']}: kode {row['kode_barangs']} dicari dari nama barang di master. Periksa sebelum menerbitkan.")
 
 
 def page_text(page):
@@ -151,23 +151,23 @@ def page_text(page):
 async def extract(raw, master, user, principal, client=None):
     config = status()
     if not raw.startswith(b"%PDF-") or len(raw) > 20 * 1024 * 1024:
-        raise ValueError("Gunakan PDF valid maksimal 20 MB")
+        raise ValueError("Unggah berkas PDF, paling besar 20 MB")
     try:
         with fitz.open(stream=raw, filetype="pdf") as doc:
             count = doc.page_count
             if doc.needs_pass:
-                raise ValueError("PDF terkunci; unggah salinan tanpa kata sandi")
+                raise ValueError("PDF ini memakai kata sandi. Unggah salinan tanpa kata sandi")
     except ValueError:
         raise
     except Exception:
-        raise ValueError("PDF rusak atau tidak dapat dibaca") from None
+        raise ValueError("PDF rusak atau tidak bisa dibaca") from None
     if not 1 <= count <= config["max_pages"]:
-        raise ValueError(f"PDF harus berisi 1–{config['max_pages']} halaman; tidak ada halaman yang dipotong otomatis")
+        raise ValueError(f"PDF harus berisi 1 sampai {config['max_pages']} halaman. Bagi suratnya menjadi beberapa berkas")
     catalog = [{"code": str(item.get("kode_barang", "")).strip(), "name": str(item.get("nama_barang", "")), "group": str(item.get("kelompok", ""))} for item in master.get("items", [])]
     catalog = sorted(catalog, key=lambda item: (item["code"], item["name"]))
     encoded_master = json.dumps(catalog, ensure_ascii=False, sort_keys=True)
     if not catalog or len(encoded_master) > 200000:
-        raise ValueError("Pilih master principal yang sesuai dan berisi paling banyak 200 KB referensi barang")
+        raise ValueError("Master barang kosong atau terlalu besar (paling besar 200 KB). Pilih master principal yang sesuai")
     source_hash = hashlib.sha256(raw).hexdigest()
     master_hash = hashlib.sha256(encoded_master.encode()).hexdigest()
     # PERINTAH "SALIN SAJA" untuk principal yang punya matcher deterministik; sisanya tetap
@@ -225,17 +225,17 @@ async def extract(raw, master, user, principal, client=None):
         async with gate:
             response = await http.post("https://api.mistral.ai/v1/ocr", headers={"Authorization": f"Bearer {api_key}"}, json=payload)
         if response.status_code != 200:
-            raise ValueError(f"Mistral belum berhasil memproses halaman {index+1} (HTTP {response.status_code}). Coba lagi setelah memeriksa konfigurasi/kuota.")
+            raise ValueError(f"Mistral gagal membaca halaman {index+1} (HTTP {response.status_code}). Hubungi Admin untuk memeriksa kuota dan pengaturannya, lalu coba lagi.")
         data = response.json()
         pages = data.get("pages", [])
         if len(pages) != 1 or not isinstance(pages[0].get("markdown"), str):
-            raise ValueError(f"Hasil OCR halaman {index+1} tidak lengkap; draft tidak disimpan")
+            raise ValueError(f"Halaman {index+1} belum terbaca lengkap, jadi tidak ada yang disimpan. Coba lagi.")
         annotation = json.loads(data.get("document_annotation") or "null")
         if not isinstance(annotation, dict) or not isinstance(annotation.get("rows"), list) or len(annotation["rows"]) > 300:
-            raise ValueError(f"Anotasi halaman {index+1} tidak dapat ditinjau; hasil parsial ditolak")
+            raise ValueError(f"Halaman {index+1} belum terbaca lengkap, jadi tidak ada yang disimpan. Coba lagi.")
         for row in annotation["rows"]:
             if not isinstance(row, dict) or any(not isinstance(row.get(field), str) or len(row[field]) > 8000 for field in bidang):
-                raise ValueError(f"Struktur baris halaman {index+1} tidak valid; hasil parsial ditolak")
+                raise ValueError(f"Halaman {index+1} belum terbaca lengkap, jadi tidak ada yang disimpan. Coba lagi.")
         return index, pages[0], annotation
 
     try:
@@ -250,7 +250,7 @@ async def extract(raw, master, user, principal, client=None):
             pages.append({"index": index, "text": page_text(page), "confidence": page.get("confidence_scores")})
             warnings.extend(f"Halaman {index+1}: {str(note)[:400]}" for note in annotation.get("warnings", [])[:20])
             if not annotation["rows"]:
-                warnings.append(f"Halaman {index+1}: tidak ada baris promo yang ditemukan; periksa halaman ini secara manual.")
+                warnings.append(f"Halaman {index+1}: tidak ada baris promo yang ditemukan. Baca sendiri halaman ini, lalu tambahkan barisnya bila ada.")
             for row in annotation["rows"]:
                 # Perintah "salin saja" memang TIDAK meminta kode barang — yang memilih kode
                 # adalah matcher deterministik, bukan model. Jadi pemeriksaan ini hanya berlaku
@@ -258,12 +258,12 @@ async def extract(raw, master, user, principal, client=None):
                 if "kode_barangs" in bidang:
                     selected = {code.strip() for code in row["kode_barangs"].split(",") if code.strip()}
                     if not selected.issubset(codes):
-                        warnings.append(f"Halaman {index+1}: kode di luar master dikosongkan; pilih kode yang benar sebelum publikasi.")
+                        warnings.append(f"Halaman {index+1}: ada kode barang yang tidak ada di master, jadi dikosongkan. Pilih kode yang benar sebelum menerbitkan.")
                         row["kode_barangs"] = ""
                 # Halaman diminta satu per satu, jadi nomor halaman diketahui pasti, bukan dari model.
                 rows.append({**{field: row[field] for field in bidang}, "source_page": index + 1, "id": str(uuid.uuid4()), "no": str(len(rows) + 1)})
         if not 1 <= len(rows) <= 2000:
-            raise ValueError(f"{label} tidak menghasilkan baris promo yang dapat ditinjau dari dokumen ini")
+            raise ValueError(f"{label} tidak menemukan baris promo di surat ini. Periksa apakah suratnya benar, atau ketik barisnya sendiri")
         patches = None
         if editing:
             # Editor QA membaca ulang teks OCR yang sama dan hanya boleh menambal field hasil
@@ -272,10 +272,10 @@ async def extract(raw, master, user, principal, client=None):
             rows, patches = await self_correction.verify_and_correct_rows(source, rows, self_correction.mimo_post, editor,
                                                                           set(bidang) - {"kode_barangs", "source_quote"})
             if patches is None:
-                warnings.append("Editor QA tidak berjalan; nilai di bawah ini hasil OCR apa adanya.")
+                warnings.append("Koreksi otomatis tidak berjalan. Isi baris di bawah ini masih hasil OCR apa adanya, jadi bandingkan dengan surat.")
             nomor = {row["id"]: row["no"] for row in rows}
-            warnings.extend(f"Baris {nomor[p['id']]}: {p['field']} diubah editor QA dari \"{p['from']}\" menjadi \"{p['to']}\" "
-                            f"(kutipan surat: \"{str(p['alasan'])[:160]}\"); periksa sebelum publikasi." for p in patches or [])
+            warnings.extend(f"Baris {nomor[p['id']]}: {p['field']} diubah koreksi otomatis dari \"{p['from']}\" menjadi \"{p['to']}\" "
+                            f"(kutipan surat: \"{str(p['alasan'])[:160]}\"). Periksa sebelum menerbitkan." for p in patches or [])
         # `attach_codes` MENEBAK kode dari nama barang. Pada jalur "salin saja" tebakan itu
         # justru yang hendak dihindari — matcher deterministik yang memutuskan, dan tebakan di
         # sini akan mendahuluinya lewat `kode_barangs` yang sudah terisi.
@@ -292,9 +292,9 @@ async def extract(raw, master, user, principal, client=None):
             result = json.loads(db.execute("SELECT value FROM summary_kv WHERE namespace=? AND key=?", ("mistral-v1", key)).fetchone()[0])
         return result
     except httpx.TimeoutException:
-        raise ValueError(f"{label} belum menyelesaikan dokumen dalam batas waktu; tidak ada hasil parsial disimpan. Coba lagi atau pecah surat menjadi lebih sedikit halaman.") from None
+        raise ValueError(f"{label} terlalu lama membaca surat ini, jadi tidak ada yang disimpan. Coba lagi, atau bagi suratnya menjadi beberapa berkas.") from None
     except (httpx.HTTPError, json.JSONDecodeError):
-        raise ValueError(f"Respons {label} gagal atau terputus; tidak ada hasil parsial yang disimpan") from None
+        raise ValueError(f"Sambungan ke {label} terputus, jadi tidak ada yang disimpan. Coba lagi.") from None
     finally:
         if client is None:
             await http.aclose()

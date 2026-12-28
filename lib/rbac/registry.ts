@@ -52,7 +52,10 @@ export const PERMISSION_REGISTRY = {
         // Owner 3 Nov 2026: item Potong Tagihan dicatat Incaso (nomor faktur), bukan Keuangan; salesman memantau pengajuan principalnya.
         "potong_tagihan", "pantau_sales",
     ],
-    claim_workflow: ["view", "create", "edit", "update", "submit", "approve", "export"],
+    // tax_review (owner 6 Nov 2026) = tim Tax memutus berkas klaim ber-PPN/PPh sebelum dokumennya dibuat. KAPABILITAS: centang modul Claim Workflow tidak
+    //   memberinya. Pengelola klaim dan Admin tetap ditolak server walau tercentang (lib/claim-workflow/tax alasanBukanPemeriksa). Grup "Tax" lewat
+    //   docs/handover/RBAC_PRESET_CLAIM_TAX.sql.
+    claim_workflow: ["view", "create", "edit", "update", "submit", "approve", "export", "tax_review"],
     // S7-1b: create_user/edit_user/delete_user/set_role/set_permission DIPENSIUNKAN -> users.manage (KUNCI_PENSIUN).
     users: ["view", "manage"],
     // Modul yang sebelumnya TIDAK terdaftar di RBAC (temuan Fase 3 — page-guard gap):
@@ -89,11 +92,100 @@ export const PERMISSION_REGISTRY = {
     // Kasir ↔ Incaso (K1a BL-59, owner 11 Okt 2026). catat = catat/koreksi setoran + jelaskan selisih; tutup = tutup hari;
     //   buka = buka kembali hari terkunci (alasan tercatat) — kunci KAPABILITAS untuk OM/Admin (CAPABILITY_KEYS). Kasir/Incaso tidak
     //   memegang buka (D-01). Ke grup lewat docs/handover/RBAC_PRESET_KASIR.sql (sesudah RBAC_PRESET_BL37.sql S7-1).
-    kasir: ["view", "catat", "tutup", "buka"],
+    //   tutup_accounting = menyatakan bagian Accounting selesai di Penutupan Hari (P0.4 4B); kapabilitas, dicentang satu per satu.
+    kasir: ["view", "catat", "tutup", "buka", "tutup_accounting"],
     // Supervisor Review (owner 16 Okt 2026; spec docs/superpowers/specs/2026-10-16-supervisor-review-design.md §3.4): ringkasan harian per
     //   salesman + rincian kunjungan + peta, cakupan hierarki (resolveScope). Ke grup SPV/SM/Manager/Admin lewat
     //   docs/handover/RBAC_PRESET_SUPERVISOR_REVIEW.sql (sesudah image).
     supervisor_review: ["view"],
+    // Pusat Pemulihan (owner 23 Des 2026): halaman, formulir kosong, dan gangguan yang berjalan terbuka untuk semua akun. isi = cetak bernomor dan
+    //   catat isi formulir; periksa = putusan hasil (pemeriksa bukan pencatat); kelola = buka, pulihkan, dan tutup gangguan resmi.
+    pemulihan: ["isi", "periksa", "kelola"],
+    // Persetujuan promo (owner Q795A-C): sm = langkah Sales Manager; accounting = langkah terakhir, aturannya langsung masuk gerbang faktur, dan
+    //   melanjutkan program yang dihentikan. Mengajukan = summary.edit. Aturan lengkap: lib/promo-persetujuan.ts.
+    persetujuan_promo: ["sm", "accounting"],
+    // Kasus antarbagian (P1.5, owner Q37-Q53): satu kunci per divisi penanggung jawab; atur = kepala bagian/Manager (semua kasus, petugas dan pengganti,
+    //   pengecualian dokumen, menyalakan pemeriksaan). Aturan lengkap: lib/kasus/aturan.ts periksaAksi.
+    kasus: ["jks", "master", "order", "promo", "incaso", "finance", "distribusi", "sales", "pembelian", "atur"],
+    // Kamus KPI (P0.6, owner Q285-Q294): definisinya terbuka untuk semua akun. lihat = angka rekonsiliasi SELURUH perusahaan; sahkan_finance = definisi nilai uang dan
+    //   menerbitkan laporan; sahkan_sales = definisi distribusi dan aktivitas. Tidak satu pun menyentuh insentif.
+    kpi: ["lihat", "sahkan_finance", "sahkan_sales"],
+    // Pusat Barang (P1.2, owner Q94, Q99, Q160, Q1157): lihat = seluruh halaman; usul = barang sementara, kemasan, dan rencana ganti nama; sahkan = Admin Master (identitas
+    //   barang, mapping); relasi = BD (katalog dan hubungan komersial); gudang = hasil cek fisik kemasan lama; ganti_nama = menulis nama baru ke Accurate.
+    pusat_barang: ["lihat", "usul", "sahkan", "relasi", "gudang", "ganti_nama"],
+    // SuPer AI (P1.3): bertanya terbuka untuk semua akun, datanya mengikuti izin akun itu. kelola = kuota token dan sakelar tiap fitur; panduan = menulis dan mengesahkan SOP,
+    //   memeriksa laporan jawaban.
+    super_ai: ["kelola", "panduan"],
+    // Pelanggan 360 (P1.6, owner Q10, Q63-Q67): lihat = toko di divisi menurut penugasan akun (Sales, SPV, SM); semua_divisi = seluruh divisi dan hasil peluang (BD, Owner,
+    //   Finance); sahkan_toko = petugas yang mengesahkan beberapa kode sebagai satu toko, tanpa melihat nilai transaksinya.
+    pelanggan: ["lihat", "semua_divisi", "sahkan_toko"],
+    // Pengiriman (owner Q174-Q190): lihat = petugas yang memantau; atur = menyusun perjalanan, membetulkan, dan menutup; driver = bukti dari toko untuk perjalanannya sendiri;
+    //   gudang = menghitung barang kembali, nota asli, dan barang retur. Uang COD = kasir.catat, nota asli ke Incaso = pelunasan.kirim (lib/pengiriman/aturan).
+    pengiriman: ["lihat", "atur", "driver", "gudang"],
+    // Stok yang bisa dipesan (owner Q168, Q1064, Q1065): lihat = semua divisi, perkiraan penjualan hilang, dan SO lama; atur = menahan barang dan melepas order yang tidak jadi.
+    //   Tanpa izin ini, Sales dan Admin Order tetap melihat sisa barang di formulir order dan di halaman Stok (lib/stok/aturan IZIN_STOK_HALAMAN).
+    stok: ["lihat", "atur"],
+    // Pemeriksaan kredit (owner Q1025, Q1061-Q1063): lihat = piutang satu toko di SEMUA principal; putus = Credit Control, memutus pengajuan dan memberi pengecualian;
+    //   periksa_bukti = Admin Collection. Memastikan uangnya masuk = kasir.catat, pelunasan.kirim, atau finance.update (lib/kredit/aturan). Tanpa izin ini, Admin Order hanya tahu ada risiko.
+    kredit: ["lihat", "periksa_bukti", "putus"],
+    // Kewajiban program per toko (owner Q1092, Q217, Q1018): lihat = program di divisi tugasnya (SPV, SM); kelola = Admin Promo, membuat program dan pesertanya; periksa = menerima atau
+    //   menolak bukti (bukan yang mengirimnya). Sales mengirim bukti dari kunjungannya tanpa izin tambahan. Aturan lengkap: lib/program-toko/aturan.ts.
+    program_toko: ["lihat", "kelola", "periksa"],
+    // Materi jualan (owner Q61): tulis = menyusun jawaban keberatan toko dari materi principal; sahkan = menerima, menolak, atau mencabut (bukan penulisnya).
+    //   Sales membaca materi principalnya dari layar kunjungan tanpa izin tambahan. Aturan lengkap: lib/keberatan/aturan.ts.
+    materi_jualan: ["tulis", "sahkan"],
+    // Alur toko NKA (owner Q1154): lihat = jaringan toko di divisi tugasnya; kelola = Supervisor NKA dan BD, mengatur jaringan, gudang, outlet, dan urusan kantor pusat; sahkan = memeriksa
+    //   hubungan kode Accurate (bukan yang menghubungkannya); cek = mengecek outlet dari ponsel. Aturan lengkap: lib/nka/aturan.ts.
+    nka: ["lihat", "kelola", "sahkan", "cek"],
+    // Isi gudang (owner Q148-Q173): lihat = stok, tanggal kedaluwarsa, dan riwayat barang (SM, Pembelian, PIC principal); catat = petugas gudang, tidak melihat jumlah stok supaya hitungannya jujur;
+    //   atur = Kepala Gudang: rak, putusan barang bermasalah, selisih LPB, dan jadwal hitung; setuju = Accounting menyetujui selisih stok. Aturan lengkap: lib/gudang/aturan.ts.
+    gudang: ["lihat", "catat", "atur", "setuju"],
+    // Pembelian barang dagangan (owner Q442-Q467): lihat = saran beli, pesanan, dan PO; catat = mencatat pesanan, jawaban principal, dan pasangan LPB; atur = aturan beli, stok pengaman, dan target principal;
+    //   harga = harga beli, nilai pesanan, dan margin (Q464: jangan diberikan ke Sales). Aturan lengkap: lib/pembelian/aturan.ts.
+    pembelian: ["lihat", "catat", "atur", "harga"],
+    // Kas dan Bank (owner Q109-Q112, Q304-Q314): lihat = posisi uang, arus kas, dan modal kerja (manajemen); catat = petugas Finance: konfirmasi saldo, impor rekening koran, pasangan mutasi, biaya rutin;
+    //   atur = Kepala Finance: saldo minimum dan akun yang dihitung. Aturan lengkap: lib/kas/aturan.ts.
+    kas: ["lihat", "catat", "atur"],
+    // Dana Marketing (owner Q241-Q247): lihat = saldo dana tiap principal (manajemen); catat = petugas Promo: sumber dana, dana masuk, pilihan sumber, laporan principal, dan permintaan pindah;
+    //   setuju = OM atau Finance: koreksi, pemindahan yang diminta orang lain, dan izin membayar saat dana kurang. Aturan lengkap: lib/dana/aturan.ts.
+    dana: ["lihat", "catat", "setuju"],
+    // Profil Principal (owner Q248-Q258): lihat = profil, perbandingan, dan bahan rapat tanpa harga beli; angka = untung, utang, harga beli, dan bahan negosiasi (jangan diberikan ke Sales);
+    //   catat = kesepakatan dan janji; atur = Kepala Finance mengesahkan cara membagi biaya. Aturan lengkap: lib/profil-principal/aturan.ts.
+    profil_principal: ["lihat", "angka", "catat", "atur"],
+    // Manajemen (owner Q267-Q284, Q295-Q342): lihat = laba, perkiraan, keputusan, dan simulasi (pimpinan); catat = petugas anggaran, tidak melihat laba; setuju = memutuskan anggaran dan mencatat keputusan;
+    //   atur = batas untung, cara membagi biaya, dan koreksi perkiraan. setuju dan atur ikut melihat laba. Aturan lengkap: lib/manajemen/aturan.ts.
+    manajemen: ["lihat", "catat", "setuju", "atur"],
+    // Tutup Buku (owner Q552-Q586): lihat = saldo akun, pencocokan, dan jurnal; catat = Accounting: penjelasan selisih, pernyataan syarat, pemeriksaan jurnal, rancangan koreksi, dan pengajuan; setuju = Kepala Accounting:
+    //   mengesahkan, mengembalikan, dan membuka lagi; atur = penanggung jawab syarat dan akun perantara. Aturan lengkap: lib/buku/aturan.ts.
+    buku: ["lihat", "catat", "setuju", "atur"],
+    // Pemeriksaan (owner Q587-Q633): lihat = hasil dan laporan (Owner, Direksi); catat = Internal Audit; tanggapi = penanggung jawab bagian, hanya melihat temuan yang ditugaskan kepadanya; rahasia = temuan sensitif;
+    //   atur = batas pemeriksaan otomatis, risiko, dan kewajiban. Bagian yang diperiksa tidak bisa menutup temuannya sendiri. Aturan lengkap: lib/periksa/aturan.ts.
+    periksa: ["lihat", "catat", "tanggapi", "rahasia", "atur"],
+    // Karyawan (owner Q343-Q371, Q438): lihat = daftar, susunan, kehadiran, dan pengajuan tanpa data pribadi; kelola = petugas HRD; pribadi = data pribadi dan dokumen; hadir = petugas kehadiran; aduan = penerima
+    //   pengaduan yang ditunjuk; atur = lokasi kantor, jam kerja, jatah cuti, dan contoh surat. pribadi dan aduan = kunci kapabilitas. Halaman Saya terbuka untuk semua akun. Aturan lengkap: lib/hr/aturan.ts.
+    karyawan: ["lihat", "kelola", "pribadi", "hadir", "aduan", "atur"],
+    // Gaji (owner Q372-Q384, Q395-Q404): lihat = nominal semua orang; kelola = penyusun; periksa = pemeriksa dan yang memasukkan insentif; sahkan = pengesah cara hitung, nilai, dan gaji; unduh = Excel bernominal; bayar = mencatat
+    //   pembayaran. Semuanya kunci kapabilitas. Slip milik sendiri terbuka di Halaman Saya tanpa izin ini. Aturan lengkap: lib/gaji/aturan.ts.
+    gaji: ["lihat", "kelola", "periksa", "sahkan", "unduh", "bayar"],
+    // Penilaian (owner Q385-Q394): lihat = nilai semua orang; kelola = petugas penilaian; sahkan = pengesah susunan ukuran. Atasan menilai timnya dan karyawan menanggapi lewat Halaman Saya tanpa izin ini. Aturan: lib/kinerja/aturan.ts.
+    kinerja: ["lihat", "kelola", "sahkan"],
+    // Rekrutmen (owner Q406-Q414): ajukan = kepala bagian, hanya melihat permintaannya sendiri; kelola = petugas rekrutmen; sahkan = menyetujui permintaan, uraian jabatan, dan kandidat. Aturan: lib/rekrutmen/aturan.ts.
+    rekrutmen: ["ajukan", "kelola", "sahkan"],
+    // Pelatihan (owner Q415-Q431, Q435, Q436): kelola = materi, soal, dan kemampuan; sahkan = materi berlaku. Belajar terbuka untuk semua akun lewat Halaman Saya. Aturan: lib/pelatihan/aturan.ts.
+    pelatihan: ["kelola", "sahkan"],
+    // Urusan Umum (owner Q468-Q534): kelola = petugas umum; setuju = menyetujui pembelian sampai batas nilai; setuju_atas = di atas batas, dan melepas aset; bayar = Finance yang mengganti uang karyawan; atur = batas nilai, target perbaikan,
+    //   dan daftar pemeriksaan kendaraan. Permintaan dan laporan rusak terbuka untuk semua karyawan lewat Halaman Saya. setuju, setuju_atas, dan bayar = kunci kapabilitas. Aturan: lib/umum/aturan.ts.
+    umum: ["kelola", "setuju", "setuju_atas", "bayar", "atur"],
+    // Pemasok (owner Q478-Q491): kelola = mendaftarkan, membetulkan, dan mengusulkan rekening atau penggabungan; sahkan = memutuskan usulan orang lain dan menahan pemasok (kunci kapabilitas). Aturan: lib/pemasok/aturan.ts.
+    pemasok: ["lihat", "kelola", "sahkan"],
+    // Dokumen (owner Q521, Q541, Q542, Q734-Q742): kelola = mencatat, memperbarui, dan meminjamkan; sahkan = menyatakan berlaku; rahasia = membuka dokumen rahasia orang lain. sahkan dan rahasia = kunci kapabilitas. Aturan: lib/dokumen/aturan.ts.
+    dokumen: ["lihat", "kelola", "sahkan", "rahasia"],
+    // Rapat (owner Q764-Q773): buat = menjadwalkan; semua = membaca semua rapat, termasuk direksi, dan memeriksa hasilnya bila ketuanya sudah tidak ada (kunci kapabilitas). Tanpa izin pun tiap akun membuka rapat yang diikutinya. Aturan: lib/rapat/aturan.ts.
+    rapat: ["buat", "semua"],
+    // Pekerjaan Otomatis (owner Q834-Q843): view = keadaan tiap pekerjaan; atur = menetapkan pemilik dan menjeda. Aturan: lib/otomatis/aturan.ts.
+    otomatis: ["view", "atur"],
+    // Usulan Perbaikan (owner Q854-Q863): nilai = menerima, menolak, dan menilai hasil; semua = membaca semua usulan, lama tiap tahap, dan laporan. Tanpa izin pun tiap akun bisa mengusulkan. Aturan: lib/perbaikan/aturan.ts.
+    perbaikan: ["nilai", "semua"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;
@@ -127,19 +219,26 @@ export const KUNCI_PENSIUN: ReadonlySet<string> = new Set([
 /** Kunci kapabilitas yang membuka kiriman ulang ke Accurate (D-14/D-15/D-18), menetapkan nasib faktur
  * tidak pasti (order.resolve_unknown, S6-0d E6), membuka kembali hari Kasir yang terkunci (kasir.buka, K1a), atau membuka DATA PRIBADI
  * KTP semua NOO (form_kontrol.noo_ktp, owner 13 Okt 2026), atau menautkan NOO ke pelanggan Accurate (form_kontrol.noo_tautkan, hanya grup Admin),
- * atau check-in/check-out di luar lokasi toko (form_kontrol.lokasi_bebas, owner 12 Des 2026, hanya grup Admin).
+ * atau check-in/check-out di luar lokasi toko (form_kontrol.lokasi_bebas, owner 12 Des 2026, hanya grup Admin),
+ * atau memutus pajak klaim (claim_workflow.tax_review, owner 6 Nov 2026, hanya grup Tax).
  * UI grup tidak menyalakannya lewat centang modul — harus dicentang satu per satu (AM-057). UI bukan otoritas;
  * backend tetap menegakkan. */
 export const CAPABILITY_KEYS: ReadonlySet<string> = new Set([
     "finance.resolve_unknown", "finance.override_duplicate", "finance.repost_payment", "order.resolve_unknown", "order.robot_dome",
-    "kasir.buka", "form_kontrol.noo_ktp", "form_kontrol.noo_tautkan", "form_kontrol.lokasi_bebas",
+    "kasir.buka", "kasir.tutup_accounting", "form_kontrol.noo_ktp", "form_kontrol.noo_tautkan", "form_kontrol.lokasi_bebas",
+    "claim_workflow.tax_review", "karyawan.pribadi", "karyawan.aduan",
+    "gaji.lihat", "gaji.kelola", "gaji.periksa", "gaji.sahkan", "gaji.unduh", "gaji.bayar",
+    "umum.setuju", "umum.setuju_atas", "umum.bayar",
+    "pemasok.sahkan", "dokumen.sahkan", "dokumen.rahasia", "rapat.semua",
 ]);
 
 const moduleKeys = (mod: PermissionModule) => PERMISSION_REGISTRY[mod].map((a) => `${mod}.${a}`);
 
-/** Status centang modul di UI grup: semua kunci NON-kapabilitas modul aktif. */
+/** Modul yang semua kuncinya kapabilitas (gaji): tidak bisa dinyalakan sekaligus, hanya dicabut sekaligus. */
+export const moduleKhusus = (mod: PermissionModule) => moduleKeys(mod).every((k) => CAPABILITY_KEYS.has(k));
+/** Status centang modul di UI grup: semua kunci NON-kapabilitas modul aktif; modul khusus = ada kunci yang aktif. */
 export function moduleAllOn(current: ReadonlySet<string>, mod: PermissionModule): boolean {
-    return moduleKeys(mod).filter((k) => !CAPABILITY_KEYS.has(k)).every((k) => current.has(k));
+    return moduleKhusus(mod) ? moduleKeys(mod).some((k) => current.has(k)) : moduleKeys(mod).filter((k) => !CAPABILITY_KEYS.has(k)).every((k) => current.has(k));
 }
 
 /** Centang modul di UI grup: sudah `moduleAllOn` -> cabut SEMUA kunci modul (termasuk kapabilitas); selain itu

@@ -254,7 +254,7 @@ const enrichReturDetails = async (accurateFetch: AccurateFetch, returns: Bebas[]
             enriched.push(merged);
         } catch (detailErr) {
             xrayLogs.push(`Detail_${lookupNumber || lookupId}_ERR:${detailErr instanceof Error ? detailErr.message : String(detailErr)}`);
-            enriched.push(retItem);
+            enriched.push(retItem?.primeOwing == null ? { ...retItem, sisaGagalDibaca: true } : retItem);
         }
     }
     return enriched;
@@ -281,7 +281,7 @@ const sisaDariDokumenRjn = async (accurateFetch: AccurateFetch, returns: Bebas[]
             hasil.push(dok ? { ...retItem, primeOwing: dok.primeOwing } : retItem);
         } catch (err) {
             xrayLogs.push(`SisaRJN_${nomor}_ERR:${(err instanceof Error ? err.message : String(err)).substring(0, 120)}`);
-            hasil.push(retItem);
+            hasil.push({ ...retItem, sisaGagalDibaca: true });
         }
     }
     return hasil;

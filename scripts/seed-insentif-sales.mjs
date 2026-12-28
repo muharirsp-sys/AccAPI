@@ -4,7 +4,7 @@
  * Jalankan di VPS:   docker exec <frontend-container> node scripts/seed-insentif-sales.mjs
  * Akan upsert: sales_targets, sales_daily_progress, incentive_tiers (Juni 2026).
  *
- * Pakai @libsql/client (sama dengan init-db.mjs) supaya jalan di container
+ * Pakai @libsql/client supaya jalan di container
  * production yang node_modules-nya standalone bundle (tanpa better-sqlite3).
  */
 
@@ -16,7 +16,7 @@ import { existsSync, readFileSync } from "node:fs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-// Load .env dari cwd supaya DATABASE_URL lokal kepakai (selaras dengan init-db.mjs).
+// Load .env dari cwd supaya DATABASE_URL lokal kepakai.
 function loadEnvFile() {
     const envPath = resolve(process.cwd(), ".env");
     if (!existsSync(envPath)) return;

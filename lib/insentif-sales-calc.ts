@@ -1,7 +1,7 @@
 /*
  * Tujuan: Kalkulasi insentif salesman model konstanta-bobot untuk channel GT.
- *         Hanya menghitung NOMINAL INSENTIF (porsi distributor). Pencapaian/achievement 4-KPI
- *         tetap di lib/insentif-sales.ts (lookupTierFromDb) — modul ini TIDAK menggantikannya.
+ *         Hanya menghitung NOMINAL INSENTIF (porsi distributor). Pencapaian 4-KPI
+ *         tetap dihitung dari lib/insentif-sales.ts (computeMtd*) — modul ini TIDAK menggantikannya.
  * Caller: app/api/insentif-sales/dashboard untuk channel GT/TT.
  * Dependensi: tidak ada (pure functions, tanpa DB / I/O).
  * Main Functions: computeExclusive (1 principle), computeMix (banyak principle), normalizeStatus/Tipe.

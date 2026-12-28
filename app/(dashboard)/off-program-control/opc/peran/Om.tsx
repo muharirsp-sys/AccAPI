@@ -47,7 +47,7 @@ function DetailOm(props: DetailProps) {
     const alasanBatal = alasanUji ?? ctx.izin("om_cancel");
     // Dialog yang masih terbuka sesudah hasil tidak pasti: konfirmasi terkunci selama detail dimuat ulang atau bila batch sudah pindah tahap.
     const kunciDialog = detail.status === "memuat" ? "Menunggu detail batch selesai dimuat ulang."
-        : detail.status === "galat" ? "Detail batch gagal dimuat ulang; status di layar bisa usang. Muat ulang dulu."
+        : detail.status === "galat" ? "Detail batch gagal dimuat ulang, jadi status di layar mungkin sudah lama. Muat ulang dulu."
             : !bisa ? "Batch tidak lagi menunggu keputusan OM." : undefined;
     const n = data.items.length || jumlahItem(b);
     // Ringkasan Pembayaran lama: ringkasan server dulu, bila nol/kosong dihitung dari item.
@@ -68,7 +68,7 @@ function DetailOm(props: DetailProps) {
                     ["Validasi Klaim", labelStatus(b.claimStatus)],
                     ["No Claim", b.noClaim ? <span className="fi-mono">{b.noClaim}</span> : "Belum ada"],
                     ["Deadline klaim", tanggalOpc(b.claimDeadline)],
-                    ["Terkunci untuk SPV", b.locked ? "Ya" : "Tidak"],
+                    ["Dikunci untuk SPV", b.locked ? "Ya" : "Tidak"],
                     ["Total", <span key="t" className="fi-tnum">{rupiah(total)}</span>],
                     ...faktaBayar(bayar),
                 ]} />
@@ -77,7 +77,7 @@ function DetailOm(props: DetailProps) {
                 )}
                 {bisa && (
                     <>
-                        <FormField label="Catatan OM" help="Wajib bila batch dibatalkan; boleh kosong saat menyetujui.">
+                        <FormField label="Catatan OM" help="Wajib bila batch dibatalkan. Boleh kosong saat menyetujui.">
                             {(a) => <textarea {...a} className="fi-input" rows={3} value={catatan} disabled={Boolean(alasanSetuju && alasanBatal)}
                                 placeholder="Tulis alasan bila batch dibatalkan" onChange={(e) => setCatatan(e.target.value)} />}
                         </FormField>
@@ -106,7 +106,7 @@ function DetailOm(props: DetailProps) {
         <>
             <ObjectPageBatch {...props} bagian={bagian} aksi={aksi} pesanFooter={pesanFooter} draf={dirty}
                 // Satu catatan varian per layar (audit No 80), digabung ke catatan Object Page.
-                varian={bisa ? { bl: "D-01, BL-06", isi: "Hari ini satu izin keputusan OM di server membolehkan Setujui dan Batalkan sekaligus; tombol keputusan hanya tampil untuk batch yang disetujui Klaim dan menunggu OM, sedangkan server memeriksa tahapnya dengan aturannya sendiri. Usulan: tiap tombol mengikuti izinnya sendiri (D-01) dan satu aturan transisi dipakai layar dan server." } : undefined}
+                varian={bisa ? { bl: "D-01, BL-06", isi: "Saat ini satu izin OM di server membolehkan Setujui dan Batalkan sekaligus. Tombolnya hanya tampil untuk batch yang disetujui Klaim dan menunggu OM, sedangkan server memakai syaratnya sendiri. Usulan: tiap tombol mengikuti izinnya sendiri (D-01), dan layar serta server memakai syarat yang sama." } : undefined}
                 strip={pesan ? <MessageStrip tone="pos" title={pesan} onClose={() => setPesan(null)} /> : undefined} />
             <ConfirmDialog
                 open={dialog === "omok"}
@@ -134,7 +134,7 @@ function DetailOm(props: DetailProps) {
             <ConfirmDialog
                 open={dialog === "batal"}
                 onClose={() => setDialog(null)}
-                tag="Tidak bisa diulang"
+                tag="Tidak bisa diurungkan"
                 tone="negative"
                 title={`Batalkan ${no}?`}
                 facts={faktaBatch}
@@ -153,7 +153,7 @@ function DetailOm(props: DetailProps) {
                     daftar.muatUlang();
                 }}
             >
-                <MessageStrip tone="neg" title="Pembatalan bersifat akhir.">Batch dikunci dan tidak berlanjut ke pembayaran Keuangan.</MessageStrip>
+                <MessageStrip tone="neg" title="Pembatalan tidak bisa diurungkan.">Batch tidak bisa diubah lagi dan tidak dibayar Keuangan.</MessageStrip>
                 <FormField label="Alasan pembatalan" required help="Teks yang sama dengan Catatan OM di halaman batch.">
                     {(a) => <textarea {...a} className="fi-input" rows={3} value={catatan} placeholder="Mis. program dihentikan principal; surat pencabutan terlampir."
                         onChange={(e) => setCatatan(e.target.value)} />}
@@ -166,7 +166,7 @@ function DetailOm(props: DetailProps) {
 /** LiveQueueSummaryPanel kode lama: predikat disalin apa adanya (tidak semuanya sama persis dengan PREDIKAT antrean). */
 const ANTREAN_LANGSUNG: Array<{ judul: string; ket: string; cocok: (b: BatchOpc) => boolean }> = [
     { judul: "Draf / dikembalikan ke SPV", ket: "Batch masih bisa diubah Supervisor.", cocok: PREDIKAT.spvAntrean },
-    { judul: "Menunggu tinjauan SM", ket: "Menunggu validasi benar/salah data batch.", cocok: PREDIKAT.smAntrean },
+    { judul: "Menunggu tinjauan SM", ket: "Menunggu Sales Manager memeriksa data batch.", cocok: PREDIKAT.smAntrean },
     {
         judul: "Menunggu validasi Klaim", ket: "Klaim mengecek data dan syarat secara manual.",
         cocok: (b) => b.smStatus === "Approved by SM" && !["Approved", "Returned"].includes(b.claimStatus)
@@ -185,8 +185,8 @@ const ANTREAN_LANGSUNG: Array<{ judul: string; ket: string; cocok: (b: BatchOpc)
 function AntreanLangsung({ daftar }: PeranProps) {
     if (!daftar.load.data) return null;
     return (
-        <Section title="Antrean langsung" subtitle="jumlah batch per tahap, dari daftar yang dimuat">
-            <div className="fi-sect-in" role="group" aria-label="Ringkasan antrean langsung" style={{ maxWidth: "36rem" }}>
+        <Section title="Antrean semua tahap" subtitle="jumlah batch per tahap saat ini">
+            <div className="fi-sect-in" role="group" aria-label="Ringkasan antrean semua tahap" style={{ maxWidth: "36rem" }}>
                 <KeyValues items={ANTREAN_LANGSUNG.map((a) => [a.judul, <span key={a.judul} className="fi-tnum">{daftar.batches.filter(a.cocok).length}<span className="fi-sub">{a.ket}</span></span>])} />
             </div>
         </Section>

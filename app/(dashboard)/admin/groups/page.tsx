@@ -16,7 +16,7 @@ export default async function AdminGroupsPage() {
     const { session, perms } = await resolveRequestPermissionsH();
     if (!session || !perms) redirect("/login");
     if (!perms.has("users.manage")) {
-        return <AccessDenied message="Halaman ini butuh izin Kelola user (users.manage)." />;
+        return <AccessDenied message="Halaman ini butuh izin Kelola user. Minta admin menambahkannya ke grup Anda." />;
     }
     return <FioriScope><AksesGrup aktorId={session.user.id} /></FioriScope>;
 }

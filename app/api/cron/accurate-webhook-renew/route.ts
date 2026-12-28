@@ -10,6 +10,7 @@ import { NextResponse } from "next/server";
 import { requireCronSecret } from "@/lib/api-security";
 import { resolveSyncCredentials } from "@/lib/accurate-session";
 import { redactAccurateSecrets } from "@/lib/accurate-redact";
+import { rute } from "@/lib/otomatis/catat";
 
 // ponytail: pass-through respons Accurate apa adanya, tanpa retry/parse. Sekali seminggu,
 // idempoten, dan kalau gagal tinggal panggil lagi. Tambah retry hanya kalau terbukti flaky.
@@ -17,7 +18,7 @@ import { redactAccurateSecrets } from "@/lib/accurate-redact";
 // yaitu tanggal kedaluwarsa BARU. Masa aktif webhook Accurate cuma 7 HARI — karena itu cron-nya
 // HARIAN (0 4 * * *), bukan mingguan: kalau mingguan, satu run gagal = webhook mati sampai
 // minggu berikutnya, dan matinya senyap (sync 4x/hari menutupi gejalanya).
-export async function GET(req: Request) {
+export const GET = rute("webhook", async (req) => {
     const gate = requireCronSecret(req);
     if (gate.response) return gate.response;
 
@@ -34,4 +35,4 @@ export async function GET(req: Request) {
     const safe = redactAccurateSecrets(JSON.stringify(await res.json().catch(() => null)));
     console.log(`[WEBHOOK RENEW] HTTP ${res.status} ${safe.slice(0, 500)}`);
     return NextResponse.json({ ok: res.ok, status: res.status, accurate: JSON.parse(safe) }, { status: res.ok ? 200 : 502 });
-}
+});

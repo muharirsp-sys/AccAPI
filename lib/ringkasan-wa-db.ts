@@ -18,6 +18,7 @@ import { aoControlDaily, appSetting, kunjunganLuarRute, salesmanDailyReport, sal
 import { ruteSemuaSalesman } from "@/lib/form-kontrol/db";
 import { muatFormTagihan } from "@/lib/form-kontrol/nota-db";
 import { kunciNama } from "@/lib/form-kontrol/constants";
+import { terjadwal, tulisHasil } from "@/lib/otomatis/catat";
 import { bacaGrupWa, pukulWita, susunPesanSm, susunPesanSpv, tanggalWita, waktunyaKirim, type BarisSales } from "@/lib/ringkasan-wa";
 
 const K_GRUP = "wa_ringkasan_grup", K_TGL = "wa_ringkasan_tanggal", K_HASIL = "wa_ringkasan_hasil";
@@ -48,7 +49,7 @@ export async function simpanGrupWa(grup: Record<string, { chatId: string; nama: 
     for (const [k, v] of Object.entries(grup)) {
         if (!/^(SPV|SM):.+/.test(k) || !v) continue;
         const chatId = String(v.chatId ?? "").trim();
-        if (!/^[0-9-]+@g\.us$/.test(chatId)) throw new Error(`Grup untuk ${k} tidak sah.`);
+        if (!/^[0-9-]+@g\.us$/.test(chatId)) throw new Error(`Grup untuk ${k} tidak terbaca. Pilih ulang grupnya.`);
         bersih[k] = { chatId, nama: String(v.nama ?? "").slice(0, 120) };
     }
     await tulis(K_GRUP, bersih, oleh);
@@ -69,7 +70,7 @@ export async function muatBarisRingkasan(tanggal: string): Promise<BarisSales[]>
         db.select({ s: aoControlDaily.salesCode,
             dikunjungi: sql<number>`count(*) FILTER (WHERE ${aoControlDaily.checkinAt} IS NOT NULL)::int`,
             order: sql<number>`count(*) FILTER (WHERE ${aoControlDaily.status} IN ('ordered', 'active'))::int`,
-            tidakOrder: sql<number>`count(*) FILTER (WHERE ${aoControlDaily.status} = 'not_order')::int`,
+            tidakOrder: sql<number>`count(*) FILTER (WHERE ${aoControlDaily.status} = 'not_order' AND ${aoControlDaily.tujuan} IS NULL)::int`,
             tertagih: sql<string>`coalesce(sum(${aoControlDaily.tagihNominal}) FILTER (WHERE ${aoControlDaily.tagihStatus} = 'tertagih'), 0)`,
             notaTertagih: sql<number>`coalesce(sum(jsonb_array_length(${aoControlDaily.tagihNota})) FILTER (WHERE ${aoControlDaily.tagihStatus} = 'tertagih'), 0)::int`,
             tidakTertagih: sql<number>`count(*) FILTER (WHERE ${aoControlDaily.tagihStatus} = 'tidak_tertagih')::int` })
@@ -148,21 +149,28 @@ export async function klaimHari(tanggal: string): Promise<boolean> {
     return (r.rows?.length ?? 0) > 0;
 }
 
-/** Penjadwal 16.30 WITA (instrumentation.ts). Tanpa WA_URL = tidak berjalan. Satu interval per proses. */
+/** Penjadwal 16.30 WITA (instrumentation.ts). Tanpa WA_URL hanya mencatat bahwa pengirimannya dimatikan. Satu interval per proses. */
 export function mulaiJadwalRingkasanWa() {
     const g = globalThis as { __jadwalRingkasanWa?: NodeJS.Timeout };
-    if (!waSiap() || g.__jadwalRingkasanWa) return;
-    let sudah = "";
+    if (g.__jadwalRingkasanWa) return;
+    const mati = () => tulisHasil("ringkasan", { mulai: Date.now(), dijeda: true, mati: true });
+    if (!waSiap()) void mati();
+    let sudah = "", kosong = "";
     g.__jadwalRingkasanWa = setInterval(() => {
         const t = waktunyaKirim(new Date());
         if (!t || t === sudah) return;
+        if (!waSiap()) { sudah = t; return void mati(); }
         // Belum ada grup terpetakan = hari TIDAK diklaim (grup yang dipilih sore itu tetap dikirimi pada menit berikutnya).
         void bacaSetelanWa().then(({ grup }) => (Object.keys(grup).length === 0 ? null : klaimHari(t))).then(async (menang) => {
-            if (menang === null) return;
+            // Belum ada grup yang dipilih: dicatat sekali sehari supaya layarnya tidak menyebutnya terlambat.
+            if (menang === null) { if (kosong !== t) { kosong = t; await mati(); } return; }
             sudah = t;
             if (!menang) return;
-            const h = await jalankanRingkasan(t, { pemicu: "jadwal 16.30" });
-            console.log(`[ringkasan-wa] ${t}: terkirim ${h.terkirim.length}, gagal ${h.gagal.length}, lewati ${h.lewati.length}`);
+            await terjadwal("ringkasan", async () => {
+                const h = await jalankanRingkasan(t, { pemicu: "jadwal 16.30" });
+                console.log(`[ringkasan-wa] ${t}: terkirim ${h.terkirim.length}, gagal ${h.gagal.length}, lewati ${h.lewati.length}`);
+                return h.gagal.length ? [`pengiriman pesan (${h.gagal.length} gagal)`] : [];
+            });
         }).catch((e) => console.error("[ringkasan-wa] gagal", e));
     }, 60_000);
     g.__jadwalRingkasanWa.unref?.();

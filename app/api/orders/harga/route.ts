@@ -37,7 +37,7 @@ export async function POST(request: NextRequest) {
         const gate = await resolveRequestPermissions(request);
         if (gate.response) return gate.response;
         if (!gate.perms?.has("websales.create") && !gate.perms?.has("order.create")) {
-            return NextResponse.json({ ok: false, kode: "TIDAK_DIIZINKAN", error: "Akses order tidak diizinkan" }, { status: 403 });
+            return NextResponse.json({ ok: false, kode: "TIDAK_DIIZINKAN", error: "Akun Anda belum punya izin membuat order." }, { status: 403 });
         }
         const scope = await cakupanCabang(String(gate.session?.user?.id ?? ""), gate.perms);
         if ("galat" in scope) return jawabGalat(scope.galat);
@@ -56,11 +56,11 @@ export async function POST(request: NextRequest) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(orderDate) || (lines.length < 1 && bonus.length < 1) || lines.length > MAX_LINES || bonus.length > 50
         || lines.some((l) => !l.code || !l.unit)) {
         return NextResponse.json({ ok: false, kode: "INPUT_TIDAK_VALID",
-            error: `Tanggal order (YYYY-MM-DD) dan 1–${MAX_LINES} baris berkode barang + satuan wajib diisi` }, { status: 400 });
+            error: `Isi tanggal order dan 1–${MAX_LINES} baris barang lengkap dengan satuannya.` }, { status: 400 });
     }
     if (!bolehHargaPetugas && lines.some((l) => l.price !== "")) {
         return NextResponse.json({ ok: false, kode: "INPUT_TIDAK_VALID",
-            error: "Harga tidak boleh dikirim dari Order Sales; harga dihitung server dari master Accurate." }, { status: 400 });
+            error: "Harga tidak boleh dikirim dari Order Sales. Harga dihitung otomatis dari Accurate." }, { status: 400 });
     }
     const cek = await periksaOrder({ customerNo: String(body?.customer_no ?? ""), orderDate, lines, cakupan, bonus });
     if (!cek.ok) return jawabGalat(cek);

@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 import kuota_beli  # noqa: E402
 import order_cabang  # noqa: E402
 import outlet_channel  # noqa: E402
+from uji_promo import semua_disetujui  # noqa: E402
 from routers import orders  # noqa: E402
 from summary_rules import Program, calculate, compile_programs  # noqa: E402
 from summary_store import connect, create_draft  # noqa: E402
@@ -176,6 +177,7 @@ def publish(**lain):
 
 def cek_alur():
     outlet_channel.verify = lambda customer_no, channel: channel
+    orders.aturan_dipakai = lambda order_date=None: semua_disetujui(orders, order_date)
     order_cabang.periksa = lambda customer_no, order_date, lines, cookie=None: [{**line, "price": "1000", "sumber_harga": "master"}
                                                                               for line in lines]
     order_cabang.periksa_bonus = lambda *args, **kwargs: None

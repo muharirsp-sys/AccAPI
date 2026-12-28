@@ -3,7 +3,8 @@
  *   zona Accurate write — butuh review manusia). Attempt diklaim di Postgres SEBELUM kirim.
  * Caller: app/(dashboard)/finance/posting.ts (postingPurchasePayment).
  * Dependensi: lib/accurate-write-attempt, lib/accurate-forward, lib/accurate-session, lib/rbac/resolve.
- * Main Functions: POST {clientRef, expectedDatabaseId, payload:[PurchasePaymentItem]} -> {state, attemptId, accurateId,
+ * Main Functions: POST {clientRef, expectedDatabaseId, payload:[PurchasePaymentItem], lebihBayar?} (lebihBayar = transfer di atas nilai
+ *   cek, disimpan di percobaan untuk /api/finance/jurnal-lebih-bayar) -> {state, attemptId, accurateId,
  *   accurateNumber, ...}; tanpa expectedDatabaseId = 400 {claimed:false}; database sesi ≠ expectedDatabaseId = 409
  *   {code: database_changed, claimed:false, live:null} (S6b A-1, sebelum klaim). Selain itu -> {state, attemptId, accurateId,
  *   accurateNumber, message, response, persisted}; 409 {live, generation, currentGeneration} bila attempt hidup
@@ -21,15 +22,17 @@ import { bacaAccurate, forwardAccurate } from "@/lib/accurate-forward";
 import {
     attemptStatus, latestAttemptsBySubject, normalizePurchasePaymentPayload, periksaTerhadapSisa, PURCHASE_PAYMENT_OPERATION, purchasePaymentSubject, runGuardedWrite,
 } from "@/lib/accurate-write-attempt";
+import { tandaCbd } from "@/lib/finance-ui";
+import { bacaLebihBayar } from "@/lib/jurnal-lebih-bayar";
 
 const ENDPOINT = "/api/purchase-payment/bulk-save.do";
 
 /** Sisa tagihan + pemasok + cabang Faktur Pembelian (purchase-invoice/list.do bersaring nomor, 50 per permintaan; baca-saja, sesi Finance). */
 async function bacaSisaFaktur(target: Parameters<typeof bacaAccurate>[0], nomor: string[]) {
     const baca = bacaAccurate(target);
-    const out: Array<{ number: string; sisa: number; vendorNo: string; branchId: number }> = [];
+    const out: Array<{ number: string; sisa: number; vendorNo: string; branchId: number; cbd: string }> = [];
     for (let i = 0; i < nomor.length; i += 50) {
-        const payload: Record<string, unknown> = { fields: "id,number,primeOwing,vendor,branch", "sp.pageSize": 100, "filter.number.op": "EQUAL" };
+        const payload: Record<string, unknown> = { fields: "id,number,primeOwing,vendor,branch,description", "sp.pageSize": 100, "filter.number.op": "EQUAL" };
         nomor.slice(i, i + 50).forEach((n, k) => { payload[`filter.number.val[${k}]`] = n; });
         const j = await baca("/api/purchase-invoice/list.do", "GET", payload);
         if (!j?.s || !Array.isArray(j.d)) throw new Error("jawaban list.do tidak sah");
@@ -37,7 +40,7 @@ async function bacaSisaFaktur(target: Parameters<typeof bacaAccurate>[0], nomor:
             const sisa = typeof x.primeOwing === "number" ? x.primeOwing : Number.NaN;
             if (!Number.isFinite(sisa)) throw new Error(`sisa ${String(x.number)} tak terbaca`);
             out.push({ number: String(x.number ?? ""), sisa, vendorNo: String((x.vendor as { vendorNo?: unknown } | undefined)?.vendorNo ?? ""),
-                branchId: Number((x.branch as { id?: unknown } | undefined)?.id) || 0 });
+                branchId: Number((x.branch as { id?: unknown } | undefined)?.id) || 0, cbd: tandaCbd(x.description) });
         }
     }
     return out;
@@ -52,12 +55,14 @@ export async function POST(request: Request) {
     if (gate.response) return gate.response;
     const kurang = ["finance.post_accurate", "finance.upload_proof", "finance.transfer"].filter((k) => !gate.perms!.has(k));
     if (kurang.length) {
-        return NextResponse.json({ error: `Forbidden: butuh permission ${kurang.join(", ")}`, claimed: false }, { status: 403 });
+        return NextResponse.json({ error: `Akun Anda belum punya izin ini: ${kurang.join(", ")}.`, claimed: false }, { status: 403 });
     }
 
-    const body = await request.json().catch(() => null) as { clientRef?: unknown; payload?: unknown; expectedDatabaseId?: unknown } | null;
+    const body = await request.json().catch(() => null) as { clientRef?: unknown; payload?: unknown; expectedDatabaseId?: unknown; lebihBayar?: unknown } | null;
     const normalized = normalizePurchasePaymentPayload(body?.payload);
     if ("error" in normalized) return NextResponse.json({ error: normalized.error, claimed: false }, { status: 400 });
+    const lebihBayar = bacaLebihBayar(body?.lebihBayar, normalized.item.detailInvoice.length);
+    if (lebihBayar === undefined) return NextResponse.json({ error: "Kelebihan bayar tidak sah. Muat ulang halaman Finance lalu ulangi. Tidak ada yang dikirim ke Accurate.", claimed: false }, { status: 400 });
     // Tinjauan S6b A-1: database yang DILIHAT Finance di dialog BL-03. Wajib — tanpa itu server tidak tahu database mana yang
     // disetujui (sesi bisa berganti di tab lain antara dialog dan kirim).
     const expectedDatabaseId = typeof body?.expectedDatabaseId === "string" || typeof body?.expectedDatabaseId === "number"
@@ -80,10 +85,10 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Gagal membaca sesi Accurate. Tidak ada yang dikirim ke Accurate.", claimed: false }, { status: 503 });
     }
     if (!session?.sessionHost || !session.sessionId || !session.accessToken || !session.databaseId) {
-        return NextResponse.json({ error: "Sesi Accurate belum lengkap. Login dan open database Accurate dulu.", claimed: false }, { status: 400 });
+        return NextResponse.json({ error: "Sesi Accurate belum lengkap. Masuk dan buka database Accurate dulu.", claimed: false }, { status: 400 });
     }
     if (!isAllowedAccurateHost(session.sessionHost)) {
-        return NextResponse.json({ error: "Session host Accurate tidak diizinkan", claimed: false }, { status: 400 });
+        return NextResponse.json({ error: "Alamat server Accurate di sesi ini tidak dikenali.", claimed: false }, { status: 400 });
     }
     // Dicek di server SEBELUM klaim (cek klien saja menyisakan celah waktu): sesi berganti database sejak dialog = tolak.
     if (String(session.databaseId) !== expectedDatabaseId) {
@@ -100,7 +105,7 @@ export async function POST(request: Request) {
     let tolak: { status: number; error: string } | null = null;
     try {
         const faktur = await bacaSisaFaktur(target, normalized.item.detailInvoice.map((d) => d.invoiceNo));
-        const salah = periksaTerhadapSisa(normalized.item, faktur);
+        const salah = periksaTerhadapSisa(normalized.item, faktur, clientRef);
         if (salah) tolak = { status: 400, error: `${salah}. Tidak ada yang dikirim ke Accurate.` };
     } catch (err) {
         console.error("[finance/purchase-payment] baca sisa faktur gagal:", err);
@@ -128,12 +133,13 @@ export async function POST(request: Request) {
             targetDbId: String(session.databaseId),
             actor: String(gate.session.user.id),
             payload,
+            ...(lebihBayar ? { catatan: { lebih_bayar: lebihBayar } } : {}),
             send: () => forwardAccurate(target, ENDPOINT, "POST", payload),
         });
     } catch (err) {
         // Klaim gagal (DB) = belum ada yang dikirim.
         console.error("[finance/purchase-payment] klaim attempt gagal:", err);
-        return NextResponse.json({ error: "Gagal mencatat attempt sebelum kirim. Tidak ada yang dikirim ke Accurate.", claimed: false }, { status: 503 });
+        return NextResponse.json({ error: "Percobaan posting gagal dicatat. Tidak ada yang dikirim ke Accurate.", claimed: false }, { status: 503 });
     }
 
     if (!result.claimed) {
@@ -142,7 +148,7 @@ export async function POST(request: Request) {
             // dipanggil (runGuardedWrite kembali sebelum kirim) — tidak ada yang diklaim/dikirim oleh permintaan ini (tinjauan B-6).
             return NextResponse.json({
                 code: "reopened_use_repost", claimed: false,
-                error: "Pembayaran untuk faktur ini sudah dibuka ulang untuk posting ulang (repost). Posting biasa ditolak: posting ulang belum tersedia di versi ini.",
+                error: "Pembayaran untuk faktur ini pernah dibuka lagi untuk diposting ulang. Posting ditolak karena aplikasi belum bisa memposting ulang.",
                 live: null, generation: result.generation, currentGeneration: result.currentGeneration,
             }, { status: 409 });
         }
@@ -151,8 +157,8 @@ export async function POST(request: Request) {
         // (review sesi 2 M3); selain itu diperlakukan tidak pasti.
         return NextResponse.json({
             error: live?.state === "posted"
-                ? `Himpunan faktur ini SUDAH diposting (${live.accurateNumber || live.accurateId}).`
-                : "Ada attempt posting yang belum pasti untuk faktur ini. Periksa Accurate lalu selesaikan manual.",
+                ? `Faktur ini sudah diposting (${live.accurateNumber || live.accurateId}).`
+                : "Ada posting faktur ini yang hasilnya belum pasti. Periksa di Accurate lalu selesaikan.",
             live: live && {
                 attemptId: live.id, state: live.state, accurateId: live.accurateId, accurateNumber: live.accurateNumber,
                 targetDbId: live.targetDbId, clientRef: live.clientRef, payloadHash: live.payloadHash,

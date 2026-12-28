@@ -55,6 +55,32 @@ def test_varian_yang_memang_disebut_surat_tidak_dilebarkan_jadi_semua():
     assert r2["gramasi"] == "60ML"
 
 
+def test_varian_yang_disebut_tetapi_tidak_ada_di_master_tidak_jadi_semua():
+    """Dulu diam-diam menjadi ALL VARIANT: promo satu varian jadi promo sekelompok."""
+    catatan = []
+    r = rapikan_baris([{**MENTAH, "kelompok": "RESIK V", "variant": "MANJAKANI GOLD", "surat_program": "S/1"}],
+                      MASTER, "KINO NON FOOD", catatan)[0]
+    assert r["variant"] == "MANJAKANI GOLD"
+    assert len(catatan) == 1 and "S/1" in catatan[0] and "MANJAKANI GOLD" in catatan[0], catatan
+    # Kalimat yang memang berarti "semua" dan baris yang kodenya sudah dipilih pencocok: tanpa catatan.
+    for v in ("", "All Varian", "MIX VARIANT", "SEMUA VARIAN RESIK V", "RESIK V"):
+        assert rapikan_baris([{**MENTAH, "kelompok": "RESIK V", "variant": v}], MASTER, "", catatan)[0]["variant"] == "ALL VARIANT", v
+    assert rapikan_baris([{**MENTAH, "kelompok": "RESIK V", "variant": "L480", "kode_barangs": "K3"}], MASTER, "", catatan)[0]["variant"] == "ALL VARIANT"
+    assert len(catatan) == 1, catatan
+
+
+def test_varian_beda_spasi_atau_tanda_baca_memakai_ejaan_master():
+    master = [{"kode_barang": k, "kelompok": g, "variant": v, "gramasi": ""} for k, g, v in (
+        ("A", "SABUN", "ALOE VERA"), ("B", "SABUN", "ROSE & MILK"), ("C", "SABUN", "LEMON-A"), ("D", "SABUN", "LEMON A"))]
+    def varian(teks, catatan=None):
+        return rapikan_baris([{**MENTAH, "kelompok": "SABUN", "variant": teks}], master, "", catatan)[0]["variant"]
+    assert varian("ALOEVERA") == "ALOE VERA"
+    assert varian("Aloe-Vera & Rose & Milk") == "ALOE VERA,ROSE & MILK"
+    # Dua calon: tidak dipilihkan.
+    catatan = []
+    assert varian("LEMONA", catatan) == "LEMONA" and catatan
+
+
 def test_kelompok_yang_sudah_benar_tidak_disentuh():
     r = rapikan_baris([{**MENTAH, "kelompok": "RESIK V"}], MASTER, "KINO NON FOOD")[0]
     assert r["kelompok"] == "RESIK V"

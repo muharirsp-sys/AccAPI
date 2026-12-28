@@ -8,8 +8,8 @@
  * Main Functions: tokenMati, galat401, TokenAccurateMati, SesiAccurateHabis, PESAN_TOKEN_MATI, PESAN_SESI_HABIS.
  * Side Effects: Tidak ada. Badan 401 TIDAK PERNAH masuk pesan: Accurate menggemakan access token di sana (lib/accurate-redact).
  */
-export const PESAN_TOKEN_MATI = "Token Accurate kedaluwarsa. Masuk ulang Accurate di /sesi-accurate.";
-export const PESAN_SESI_HABIS = "Sesi database Accurate habis. Buka ulang database di /sesi-accurate.";
+export const PESAN_TOKEN_MATI = "Login Accurate sudah kedaluwarsa. Masuk ulang Accurate di halaman Sesi Accurate.";
+export const PESAN_SESI_HABIS = "Database Accurate sudah tertutup. Buka lagi databasenya di halaman Sesi Accurate.";
 
 /** Badan 401 yang membuktikan access token mati. Bentuk kedua = badan 401 webhook-renew.do (11 Okt 2026). */
 export const tokenMati = (badan: string) => /invalid_token|invalid access token/i.test(badan);

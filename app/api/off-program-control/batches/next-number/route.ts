@@ -5,13 +5,13 @@ import { resolveRequestPermissionsH } from "@/lib/rbac/resolve";
 export async function GET(request: Request) {
     const actor = await requireOffSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     const access = await resolveRequestPermissionsH();
     if (access.response) return access.response;
     const perms = access.perms!;
     if (!perms.has("off_program_control.create_batch") && !perms.has("off_program_control.edit_returned_batch")) {
-        return NextResponse.json({ ok: false, error: "Role Anda tidak memiliki akses membuat No Pengajuan OFF." }, { status: 403 });
+        return NextResponse.json({ ok: false, error: "Akun Anda belum punya izin membuat No pengajuan." }, { status: 403 });
     }
 
     const url = new URL(request.url);
@@ -23,7 +23,7 @@ export async function GET(request: Request) {
 
     const principle = getPrincipleByCode(principleCode);
     if (!principle) {
-        return NextResponse.json({ ok: false, error: "Kode principal tidak valid." }, { status: 400 });
+        return NextResponse.json({ ok: false, error: "Kode principal tidak dikenali." }, { status: 400 });
     }
     if (!bulan || !tahun) {
         return NextResponse.json({ ok: false, error: "Bulan dan tahun wajib diisi." }, { status: 400 });
@@ -40,6 +40,6 @@ export async function GET(request: Request) {
         return NextResponse.json({ ok: true, ...nextNumber });
     } catch (error) {
         console.error("[OFF NEXT NUMBER ERROR]", error);
-        return NextResponse.json({ ok: false, error: "Gagal membuat No Pengajuan otomatis." }, { status: 500 });
+        return NextResponse.json({ ok: false, error: "No pengajuan otomatis gagal dibuat." }, { status: 500 });
     }
 }

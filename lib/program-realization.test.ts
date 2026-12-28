@@ -40,6 +40,6 @@ test("faktur salah identitas/SKU/qty/satuan/diskon/bonus tidak dihitung",()=>{
     ]) {const {o,p,actual}=fixture();change(actual);const r=verifyRealization(o,p,actual,"12");assert.equal(r.status,"mismatch");assert.equal(r.discount,null);assert.deepEqual(r.programs,[]);}
 });
 test("SKU bonus belum dipilih dan versi program hilang ditahan",()=>{
-    const o=order();o.result.bonuses![0].code="";assert.throws(()=>buildInvoicePayload(o,options),/Pilih SKU/);
+    const o=order();o.result.bonuses![0].code="";assert.throws(()=>buildInvoicePayload(o,options),/Pilih barang bonus/);
     const {o:good,p,actual}=fixture();delete good.rules;assert.equal(verifyRealization(good,p,actual,"12").status,"mismatch");
 });

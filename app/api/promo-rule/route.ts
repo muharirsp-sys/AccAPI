@@ -21,6 +21,7 @@ import { promoRule } from "@/db/schema";
 import { resolveRequestPermissionsH } from "@/lib/rbac/resolve";
 import { OWNER } from "@/lib/principal-validation";
 import { bersinggungan } from "@/lib/promo-recap";
+import { PESAN_TERKENDALI, suratTerkendali } from "@/lib/promo-persetujuan-db";
 
 export const runtime = "nodejs";
 
@@ -47,18 +48,18 @@ function draftOf(body: Record<string, unknown>, importedBy: string): { row: Draf
     const channel = channelDiisi === "ALL" ? "" : channelDiisi;
 
     if (!text(body.principal)) return { error: "Principal wajib diisi" };
-    if (!text(body.suratProgram)) return { error: "Surat/program wajib diisi: ia yang menjelaskan asal aturannya" };
-    if (!JENIS.has(benefitType)) return { error: `Jenis manfaat harus salah satu dari ${[...JENIS].join(", ")}` };
-    if (!BEBAN.has(benefitBeban)) return { error: "Beban harus PRINCIPAL, DISTRIBUTOR, atau SELLIN" };
+    if (!text(body.suratProgram)) return { error: "Nomor surat atau nama program wajib diisi, supaya asal aturannya jelas" };
+    if (!JENIS.has(benefitType)) return { error: "Pilih jenis manfaat: diskon persen, potongan rupiah, atau bonus barang" };
+    if (!BEBAN.has(benefitBeban)) return { error: "Pilih beban: klaim principal, beban distributor, atau sell-in" };
     if (benefitType !== "BONUS_QTY" && !Number.isFinite(Number(benefitValue))) {
         return { error: `Nilai manfaat "${benefitValue}" bukan angka` };
     }
     if (tierNo < 1) return { error: "Tingkat/posisi minimal 1" };
-    if (!MODE.has(outletListMode)) return { error: "Arah daftar outlet harus INCLUDE atau EXCLUDE" };
+    if (!MODE.has(outletListMode)) return { error: "Pilih arah daftar outlet: hanya peserta daftar, atau semua toko kecuali peserta daftar" };
     // Daftar tanpa arah tidak akan pernah menyaring apa pun, dan arah tanpa daftar akan
     // MENAHAN semuanya. Dua-duanya aturan yang terlihat ada tetapi tidak berkata apa-apa.
     if (Boolean(outletList) !== Boolean(outletListMode)) {
-        return { error: "Isi nama daftar outlet DAN arahnya sekaligus, atau kosongkan keduanya" };
+        return { error: "Isi nama daftar outlet dan arahnya, atau kosongkan keduanya" };
     }
 
     // Baris TARIF: melekat outlet, berlaku semua barang, dan `tierNo` adalah POSISI diskon.
@@ -66,8 +67,8 @@ function draftOf(body: Record<string, unknown>, importedBy: string): { row: Draf
         if (tierNo > 5) return { error: "Posisi diskon hanya 1 sampai 5" };
         const seharusnya = OWNER[tierNo] === "principal" ? "PRINCIPAL" : "DISTRIBUTOR";
         if (benefitBeban !== seharusnya) {
-            return { error: `Posisi ${tierNo} adalah beban ${seharusnya}. Aturan berbeban ${benefitBeban} `
-                + "di posisi itu tidak akan pernah cocok dengan potongan mana pun; ia hanya terlihat ada." };
+            return { error: `Diskon posisi ${tierNo} ditanggung ${seharusnya === "PRINCIPAL" ? "principal" : "distributor"}. `
+                + "Ganti beban atau posisinya, karena aturan ini tidak akan pernah cocok dengan potongan mana pun." };
         }
     }
 
@@ -97,6 +98,13 @@ async function gateOf(perlu: "summary.view" | "summary.edit") {
         return { response: NextResponse.json({ ok: false, error: "Akses aturan promo tidak diizinkan" }, { status: 403 }) };
     }
     return { email: String(gate.session?.user?.email ?? "") };
+}
+
+/** Aturan surat yang sudah disetujui SM dan Accounting tidak berubah lewat pintu ini (Q795B: versi yang dipakai = versi yang disetujui). */
+async function terkendali(ids: number[], suratBaru = "") {
+    const lama = ids.length ? await db.select({ surat: promoRule.suratProgram }).from(promoRule).where(inArray(promoRule.id, ids)) : [];
+    const kena = await suratTerkendali([...lama.map((r) => r.surat), suratBaru]);
+    return kena.size ? NextResponse.json({ ok: false, error: PESAN_TERKENDALI(kena) }, { status: 409 }) : null;
 }
 
 export async function GET(request: NextRequest) {
@@ -157,6 +165,8 @@ export async function POST(request: NextRequest) {
     const draft = draftOf(body as Record<string, unknown>, gate.email!);
     if ("error" in draft) return NextResponse.json({ ok: false, error: draft.error }, { status: 422 });
 
+    const tahan = await terkendali([], draft.row.suratProgram);
+    if (tahan) return tahan;
     try {
         const [row] = await db.insert(promoRule).values(draft.row).returning({ id: promoRule.id });
         return NextResponse.json({ ok: true, id: row.id });
@@ -175,12 +185,18 @@ export async function PATCH(request: NextRequest) {
     if (gate.response) return gate.response;
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;
     const id = Number(body?.id);
-    if (!body || !Number.isFinite(id)) return NextResponse.json({ ok: false, error: "id wajib diisi" }, { status: 400 });
+    if (!body || !Number.isFinite(id)) return NextResponse.json({ ok: false, error: "Pilih aturannya dulu" }, { status: 400 });
 
     const draft = draftOf(body, gate.email!);
     if ("error" in draft) return NextResponse.json({ ok: false, error: draft.error }, { status: 422 });
 
-    const changed = await db.update(promoRule).set({ ...draft.row, importedAt: new Date() })
+    const tahan = await terkendali([id], draft.row.suratProgram);
+    if (tahan) return tahan;
+    // Membetulkan baris surat tidak mengubah asalnya: mesin order mengenali programnya dari situ (masaProgram). Pindah surat atau dijadikan
+    // tarif satu toko = aturan lain, jadi asalnya dilepas. Asal dan programnya tidak pernah diambil dari kiriman layar.
+    const tetap = sql`${promoRule.source} IN ('surat', 'manual') AND ${promoRule.suratProgram} = ${draft.row.suratProgram} AND ${promoRule.customerCode} = ${draft.row.customerCode}`;
+    const changed = await db.update(promoRule).set({ ...draft.row, sourceRef: sql`CASE WHEN ${tetap} THEN ${promoRule.sourceRef} ELSE '' END`,
+        promoGroupId: sql`CASE WHEN ${promoRule.sourceRef} <> '' THEN ${promoRule.promoGroupId} ELSE ${draft.row.promoGroupId} END`, importedAt: new Date() })
         .where(eq(promoRule.id, id)).returning({ id: promoRule.id });
     if (!changed.length) return NextResponse.json({ ok: false, error: "Aturan tidak ditemukan" }, { status: 404 });
     return NextResponse.json({ ok: true, id });
@@ -196,9 +212,11 @@ export async function DELETE(request: NextRequest) {
     const ids = [...new Set([satu, ...(banyak ?? "").split(",")]
         .map((value) => Number(String(value ?? "").trim()))
         .filter((value) => Number.isFinite(value) && value > 0))];
-    if (!ids.length) return NextResponse.json({ ok: false, error: "Sebutkan id aturan yang mau dihapus" }, { status: 400 });
+    if (!ids.length) return NextResponse.json({ ok: false, error: "Pilih aturan yang mau dihapus" }, { status: 400 });
     if (ids.length > 500) return NextResponse.json({ ok: false, error: "Maksimal 500 aturan sekali hapus" }, { status: 413 });
 
+    const tahan = await terkendali(ids);
+    if (tahan) return tahan;
     const gone = await db.delete(promoRule).where(inArray(promoRule.id, ids)).returning({ id: promoRule.id });
     if (!gone.length) return NextResponse.json({ ok: false, error: "Tidak ada aturan yang cocok" }, { status: 404 });
     return NextResponse.json({ ok: true, deleted: gone.length, diminta: ids.length });
@@ -211,11 +229,13 @@ export async function PUT(request: NextRequest) {
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;
     const id = Number(body?.id);
     const kode = String(body?.customerCodes ?? "").split(/[\s,;]+/).map((k) => k.trim().toUpperCase()).filter(Boolean);
-    if (!Number.isFinite(id)) return NextResponse.json({ ok: false, error: "id wajib diisi" }, { status: 400 });
-    if (!kode.length) return NextResponse.json({ ok: false, error: "Sebutkan kode outlet tujuannya" }, { status: 400 });
+    if (!Number.isFinite(id)) return NextResponse.json({ ok: false, error: "Pilih aturannya dulu" }, { status: 400 });
+    if (!kode.length) return NextResponse.json({ ok: false, error: "Isi kode outlet tujuannya" }, { status: 400 });
 
+    const tahan = await terkendali([id]);
+    if (tahan) return tahan;
     const [sumber] = await db.select().from(promoRule).where(eq(promoRule.id, id));
-    if (!sumber) return NextResponse.json({ ok: false, error: "Aturan sumber tidak ditemukan" }, { status: 404 });
+    if (!sumber) return NextResponse.json({ ok: false, error: "Aturan yang mau disalin tidak ditemukan" }, { status: 404 });
 
     // Satu grup outlet berbagi tarif yang sama tetapi TETAP satu baris per kode: gerbang
     // mencocokkan per pelanggan, dan kode anggota grup tidak selalu punya awalan yang sama

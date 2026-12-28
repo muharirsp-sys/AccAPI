@@ -3,7 +3,7 @@
  * Caller: app/(dashboard)/page.tsx.
  * Dependensi: lib/beranda (katalog tile), config/workspace-navigation (profil dari ★ grup utama / izin, katalog menu), lib/rbac,
  *   lib/tampil (KOSONG), components/fiori/core.
- * Main Functions: Beranda. `peringatanAccurate` (admin, dihitung server) = strip merah kredensial Accurate sistem mati.
+ * Main Functions: Beranda. `peringatanAccurate` (admin, dihitung server) = strip merah kredensial Accurate sistem mati; `peringatanKabar` = webhook Accurate diam.
  * Side Effects: GET ke endpoint sumber tile (sekali per sumber per muat, ulang per sumber lewat Coba lagi); tidak menulis data.
  */
 "use client";
@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
-    CalendarDays, CircleCheck, ClipboardCheck, Clock, FileText, Monitor, Package, RefreshCw, Send, ShoppingCart, TriangleAlert, Undo2, Upload, Users, Wallet,
+    CalendarDays, CircleCheck, ClipboardCheck, Clock, FileText, Monitor, Package, RefreshCw, Send, ShoppingCart, TriangleAlert, Truck, Undo2, Upload, Users, Wallet,
     type LucideIcon,
 } from "lucide-react";
 import { canAccessPathWithKeys } from "@/lib/rbac";
@@ -19,17 +19,23 @@ import { ROLE_PROFILES, navigationForPermissions, profileFor, roleShortcuts } fr
 import { SOURCES, TILES, cardFor, linksFor, sourceValid, tilesFor, witaToday, type SourceKey, type SourceLoad, type TileId, type TileValue } from "@/lib/beranda";
 import { MessageStrip, Skeleton, StatusBadge, Tile } from "@/components/fiori/core";
 import { KOSONG } from "@/lib/tampil";
+import dynamic from "next/dynamic";
+
+/** Hanya dimuat untuk profil Sales. */
+const BerandaSales = dynamic(() => import("./BerandaSales"), { ssr: false, loading: () => <Skeleton rows={5} label="Memuat rute hari ini" /> });
 
 const ICONS: Record<string, LucideIcon> = {
     send: Send, file: FileText, alert: TriangleAlert, box: Package, cart: ShoppingCart, clipboard: ClipboardCheck,
-    undo: Undo2, wallet: Wallet, clock: Clock, check: CircleCheck, users: Users, upload: Upload, monitor: Monitor,
+    undo: Undo2, truck: Truck, wallet: Wallet, clock: Clock, check: CircleCheck, users: Users, upload: Upload, monitor: Monitor,
 };
 
 type Load = SourceLoad;
 
-export default function Beranda({ peringatanAccurate, permKeys, primaryGroup, firstName, greeting, dateLabel, previewProfile }: {
+export default function Beranda({ peringatanAccurate, peringatanKabar, permKeys, primaryGroup, firstName, greeting, dateLabel, previewProfile }: {
     /** Kredensial Accurate sistem (cron, webhook, stok live) mati — hanya dikirim untuk admin; null = sehat / tidak terperiksa. */
     peringatanAccurate?: string | null;
+    /** Webhook Accurate diam pada jam kerja — hanya untuk admin; null = wajar. */
+    peringatanKabar?: string | null;
     /** Nama ★ grup utama (S7-3): menentukan profil; null = tebakan dari izin. */
     permKeys: string[]; primaryGroup: string | null; firstName: string; greeting: string; dateLabel: string;
     /** Hanya development: pratinjau Beranda peran lain (?peran=). */
@@ -91,12 +97,16 @@ export default function Beranda({ peringatanAccurate, permKeys, primaryGroup, fi
                 </MessageStrip>
             )}
 
+            {peringatanKabar && <MessageStrip tone="warn" title="Kabar otomatis dari Accurate berhenti.">{peringatanKabar}</MessageStrip>}
+
             {failed.length > 0 && (
                 <MessageStrip tone="neg" title={`${failed.map((k) => SOURCES[k].label).join(", ")} gagal dimuat.`}>
                     Data lain di halaman ini tetap terbaru.{" "}
                     <button type="button" className="fi-btn fi-btn--tertiary" onClick={() => failed.forEach(retry)}>Coba lagi</button>
                 </MessageStrip>
             )}
+
+            {profile?.id === "salesman" && canAccessPathWithKeys("/form-kontrol", keys) && <><span data-lapangan hidden /><BerandaSales /></>}
 
             {tileIds.length > 0 && (
                 <section className="fi-home-blk" aria-labelledby="beranda-tugas">

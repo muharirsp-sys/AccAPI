@@ -73,11 +73,11 @@ def main():
     # Tanggal MULAI tercetak, tanggal AKHIR tidak -> dibiarkan kosong + diperingatkan,
     # bukan dikarang. compile_programs yang akan menahannya.
     assert head["periode_start"] == "2026-05-06" and head["periode_end"] == "", head
-    assert any("tanggal BERAKHIR" in w for w in hasil["warnings"]), hasil["warnings"]
+    assert any("tanggal berakhir" in w for w in hasil["warnings"]), hasil["warnings"]
     # Channel & syarat klaim tidak tercetak -> kosong + peringatan (tidak ditebak).
     assert head["channel_gtmt"] == "", head
     assert any("channel" in w.lower() for w in hasil["warnings"]), hasil["warnings"]
-    assert any("SYARAT KLAIM" in w for w in hasil["warnings"]), hasil["warnings"]
+    assert any("Syarat klaim" in w for w in hasil["warnings"]), hasil["warnings"]
 
     # ATURAN ON PO = ON FAKTUR: surat ini tidak pernah menyebut faktur/PO sama sekali,
     # dan itu TIDAK menahan barisnya.

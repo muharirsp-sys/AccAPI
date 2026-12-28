@@ -20,7 +20,7 @@ export async function POST(request: NextRequest, context: Context) {
     const { id } = await context.params;
 
     const body = await request.json().catch(() => null);
-    if (typeof body?.active !== "boolean") return galat(400, "INPUT_TIDAK_VALID", "active (boolean) wajib diisi.");
+    if (typeof body?.active !== "boolean") return galat(400, "INPUT_TIDAK_VALID", "Pilih aktif atau nonaktif dulu.");
     const active = body.active as boolean;
     const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
     if (reason.length > 200) return galat(400, "INPUT_TIDAK_VALID", "Alasan maksimal 200 karakter.");

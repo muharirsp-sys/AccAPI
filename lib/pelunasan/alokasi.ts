@@ -17,6 +17,7 @@
  *   baris yang uangnya sudah diinput tetapi returnya belum (sisa Accurate = retur yang belum terpakai) dikirim bagian returnya saja.
  *   Baris ber-Saldo yang sisa piutang fakturnya tak terbaca (galat/429) ditahan FAKTUR_TAK_TERBACA, bukan dikirim tanpa cek.
  *   30 Nov 2026: baris yang sudah diinput sales/admin dengan tanggal pelunasan Accurate ≠ tanggal berkas dicatat (`tanggalBeda`), tidak diubah.
+ *   25 Des 2026: retur yang ketemu tetapi sisanya 0 tidak lagi mengurangi uang yang diterima (dulu transfer 70.000 tercatat 40.000).
  *   Urutan alokasi per baris tetap: Potongan → Retur → Uang; batas atas = Total.Trx (atau jumlah kolom) dan sisa piutang Accurate.
  * Caller: lib/pelunasan/parser.ts (parsePelunasan).
  * Main Functions: alokasikan.
@@ -91,6 +92,12 @@ function sisaReturHidup(returMap: Map<string, Bebas>, customerNo: string, desc: 
     if (!retData || retData.number === "NOT_FOUND") return 0;
     return Array.isArray(retData.returns) ? retData.returns.reduce((s: number, d: Bebas) => s + sisaDok(d), 0) : Math.abs(Number(retData.outstanding) || 0);
 }
+/** Retur yang dokumen atau sisanya gagal diketahui: tidak boleh dihitung "sudah sesuai Accurate". */
+function sisaReturGelap(returMap: Map<string, Bebas>, customerNo: string, desc: string, amt: number) {
+    const retData = amt > 0 && desc ? returMap.get(buildReturLookupKey(customerNo.trim(), desc.trim())) : undefined;
+    return retData?.number === "NOT_FOUND" ? retData.tidakTerbaca === true
+        : Array.isArray(retData?.returns) && retData.returns.some((d: Bebas) => d?.primeOwing == null);
+}
 /** Keterangan pelunasan memuat daftar retur berkas, yang di NKA bisa ratusan nomor RJN (±2.600 huruf): dipotong. */
 const ringkasRef = (s: string) => (s.length > 120 ? `${s.slice(0, 117)}…` : s);
 
@@ -118,13 +125,15 @@ function kapasitasRetur(returMap: Map<string, Bebas>, customerNo: string, desc: 
     if (!retData) { r.unresolved = amt; return r; }
     r.number = retData.number;
     if (retData.number === "NOT_FOUND") { r.unresolved = amt; r.tidakTerbaca = retData.tidakTerbaca === true; return r; }
+    // Dokumennya ketemu tetapi sisanya tidak diketahui (bacaan galat, atau RJN-nya tidak ada di daftar): retur manual, bukan "sesuai Accurate".
+    const tanpaSisa = Array.isArray(retData.returns) ? retData.returns.filter((d: Bebas) => d?.primeOwing == null) : [];
+    if (tanpaSisa.length) { r.unresolved = amt; r.tidakTerbaca = tanpaSisa.some((d: Bebas) => d?.sisaGagalDibaca === true); return r; }
     const rawOut = Array.isArray(retData.returns) ? sisaReturHidup(returMap, customerNo, desc) : retData.outstanding;
     if (rawOut == null || isNaN(Number(rawOut))) { r.avail = amt; return r; }
     const retOut = Math.abs(Number(rawOut));
     r.outstanding = retOut;
     if (Math.abs(amt - retOut) <= TOLERANSI_SELISIH) { r.avail = retOut; r.kompensasi = retOut - amt; }
-    else if (retOut < 0.01) r.avail = amt; // ANTI-GHOSTING RETUR: jangan bunuh baris bila API membaca retur sudah lunas
-    else r.avail = Math.min(amt, retOut);
+    else r.avail = Math.min(amt, retOut); // retur habis = 0: tidak mengambil jatah uang yang diterima (25 Des 2026)
     // Sisa retur di Accurate lebih kecil dari nilai di berkas: dilunasi sesuai Accurate (aturan pemilik 28 Nov 2026), kekurangannya dicatat
     // sebagai info di Tinjau, bukan retur manual. Dulu (23NKA, M101032 retur Rp25,6 jt, sisa RJN Rp57 rb) masuk retur manual.
     if (amt - r.avail > TOLERANSI_SELISIH) r.kurang = amt - r.avail;
@@ -272,7 +281,7 @@ export function alokasikan(cleanedData: Bebas[], ctx: {
         if (invNo && accuratePrimeOwing === undefined && hasMeaningfulCellValue(row, "Saldo") && totalBerkas > 0) {
             const sibuk = /429|toleransi|per detik/i.test(String(debugFaktur?.error ?? ""));
             dilewati.push({ row: indeks + 1, reason: "FAKTUR_TAK_TERBACA", invoiceNo: invNo,
-                detail: `Sisa piutang faktur tidak terbaca dari Accurate (${sibuk ? "Accurate sibuk, batas request per detik" : debugFaktur?.lookupSource === "ERROR" ? "galat saat membaca" : "sisa piutang kosong"}); `
+                detail: `Sisa piutang faktur tidak terbaca dari Accurate (${sibuk ? "Accurate sibuk, batas permintaan per detik" : debugFaktur?.lookupSource === "ERROR" ? "gagal saat membaca" : "sisa piutang kosong"}); `
                     + "belum bisa dipastikan sudah diinput atau belum, jadi tidak dikirim. Ulangi pratinjau." });
             return;
         }
@@ -297,7 +306,8 @@ export function alokasikan(cleanedData: Bebas[], ctx: {
                 const srbAda = Math.min(srbAmt, sisaReturHidup(returMap, customerNo, srbDesc));
                 const rjsAda = Math.min(rjsAmt, sisaReturHidup(returMap, customerNo, rjsDesc));
                 // Retur tersisa LEBIH BESAR dari sisa faktur = ada pembayaran lain yang tak jelas → tetap PERLU_CEK.
-                if (sisaRetur > TOLERANSI_SELISIH && sisaRetur <= srbAmt + rjsAmt + TOLERANSI_SELISIH
+                const gelap = sisaReturGelap(returMap, customerNo, srbDesc, srbAmt) || sisaReturGelap(returMap, customerNo, rjsDesc, rjsAmt);
+                if (!gelap && sisaRetur > TOLERANSI_SELISIH && sisaRetur <= srbAmt + rjsAmt + TOLERANSI_SELISIH
                     && srbAda + rjsAda > TOLERANSI_SELISIH && srbAda + rjsAda <= sisaRetur + TOLERANSI_SELISIH) {
                     hanyaRetur = true;
                     const kurang = sisaRetur - srbAda - rjsAda;
@@ -309,7 +319,7 @@ export function alokasikan(cleanedData: Bebas[], ctx: {
                 } else {
                     dilewati.push({ row: indeks + 1, reason: "PERLU_CEK", invoiceNo: invNo,
                         detail: `Sisa piutang Accurate ${rp(accuratePrimeOwing)}; berkas: saldo ${rp(saldo)}, bayar ${rp(totalBerkas)}, sisa ${rp(sesudah)}. `
-                            + `Sudah masuk di Accurate ${rp(saldo - accuratePrimeOwing)}.` });
+                            + `Sudah masuk di Accurate ${rp(saldo - accuratePrimeOwing)}.${gelap ? " Sisa retur di berkas belum terbaca dari Accurate; ulangi pratinjau." : ""}` });
                     return;
                 }
             }
@@ -559,7 +569,10 @@ export function alokasikan(cleanedData: Bebas[], ctx: {
         }
         // Retur ketemu, tetapi sisanya di Accurate kurang / sudah terpakai baris lain: bagian itu tidak dilunasi (sesuai Accurate) dan
         // dicatat sebagai info — bukan retur manual (aturan pemilik 28 Nov 2026).
+        // Bila fakturnya sudah tertutup (retur itu sudah memotong faktur ini di Accurate), yang dicatat hanya sisa faktur yang nyata.
         kurangIkut += srb.kurang + rjs.kurang + kurangRetur.srb + kurangRetur.rjs;
+        const sisaFaktur = accuratePrimeOwing === undefined ? Infinity : Math.max(0, accuratePrimeOwing - terlunasi);
+        if (kurangIkut - sisaFaktur > TOLERANSI_SELISIH) kurangIkut = sisaFaktur;
         if (invNo && kurangIkut > TOLERANSI_SELISIH) {
             returIkutAccurate.push({ row: indeks + 1, invoiceNo: invNo, refs: [srbDesc, rjsDesc].filter(Boolean), kurang: kurangIkut });
         }

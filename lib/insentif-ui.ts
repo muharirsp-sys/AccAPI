@@ -144,11 +144,11 @@ export const formatRatio = (n: number) => n.toLocaleString("id-ID", { maximumFra
  */
 export function sebabNol(r: ApiRow, k: Konstanta): string | null {
     if (r.incentive.total > 0) return null;
-    if (r.statusInsentif === "principle") return "tidak ikut skema";
+    if (r.statusInsentif === "principle") return "tidak ikut insentif";
     if (!(r.target.value > 0)) return "target belum diisi";
-    if (!(r.real.value > 0)) return "penjualan bersih ≤ 0";
-    if (r.channel !== "GT" && r.channel !== "TT" && r.channel !== "MT") return `channel "${r.channel}" tak dikenal`;
-    if ((r.support ?? 0) >= k.gt.pool1) return "ditanggung principle";
+    if (!(r.real.value > 0)) return "penjualan bersih nol atau minus";
+    if (r.channel !== "GT" && r.channel !== "TT" && r.channel !== "MT") return `channel "${r.channel}" tidak dikenal`;
+    if ((r.support ?? 0) >= k.gt.pool1) return "ditanggung principal";
     const pctAoDibayar = r.ambangAo > 0 ? (r.real.ao / r.ambangAo) * 100 : 0;
     const ambangPct = k.gt.ambangBayar * 100;
     if (r.pct.value < ambangPct && pctAoDibayar < ambangPct) return `belum ${formatPctText(ambangPct)}`;

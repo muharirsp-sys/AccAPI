@@ -8,7 +8,8 @@
  *   - Update `claim_workflow_item.claim_submission_id` untuk item
  *     terdaftar.
  *   - Recalc totals untuk submission target dan submission lama
- *     (yang ditinggalkan).
+ *     (yang ditinggalkan), dan lepas PDF keduanya karena isinya berubah.
+ *   - Berkas asal dan tujuan harus Draft / Need Revision (kunci per berkas).
  *   - Recalc cache aggregate `claim_workflow` totals dari sum
  *     submissions.
  *   - Sync `noClaim` submission target ke `off_batch_item.noClaim`
@@ -28,14 +29,14 @@ import {
 } from "@/db/schema";
 import {
     claimAuditScopes,
-    claimWorkflowStatuses,
-    isSubmissionEditableWorkflowStatus,
     recalcSubmissionTotals,
-    recalcWorkflowAggregateFromSubmissions,
+    recalcWorkflowAggregateWithPayments,
     requireClaimSession,
     writeClaimAudit,
     lockClaimWorkflow,
 } from "@/lib/claim-workflow";
+import { hapusBerkasPdf, kosongkanDokumenBerkas } from "@/lib/claim-workflow/berkas-db";
+import { berkasTerbuka } from "@/lib/claim-workflow/tax";
 
 type Context = { params: Promise<{ id: string; submissionId: string }> };
 
@@ -44,13 +45,13 @@ const MAX_ITEMS_PER_REQUEST = 200;
 export async function POST(request: Request, context: Context) {
     const actor = await requireClaimSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     if (actor.role !== "admin" && actor.role !== "claim") {
         return NextResponse.json({
             ok: false,
             code: "CLAIM_SUBMISSION_FORBIDDEN",
-            error: "Hanya role admin atau claim yang dapat memindahkan item antar submission.",
+            error: "Hanya admin atau tim Klaim yang bisa memindahkan item ke berkas lain.",
         }, { status: 403 });
     }
 
@@ -62,7 +63,7 @@ export async function POST(request: Request, context: Context) {
         return NextResponse.json({
             ok: false,
             code: "CLAIM_SUBMISSION_ITEMS_REQUIRED",
-            error: "itemIds wajib berupa array non-empty.",
+            error: "Pilih paling sedikit satu item.",
         }, { status: 400 });
     }
     const itemIds = body.itemIds
@@ -72,7 +73,7 @@ export async function POST(request: Request, context: Context) {
         return NextResponse.json({
             ok: false,
             code: "CLAIM_SUBMISSION_ITEMS_INVALID",
-            error: "itemIds harus berisi string non-empty.",
+            error: "Item yang dipilih tidak dikenali. Muat ulang halaman.",
         }, { status: 400 });
     }
     const uniqueItemIds = Array.from(new Set(itemIds));
@@ -87,27 +88,8 @@ export async function POST(request: Request, context: Context) {
                 .from(claimWorkflow)
                 .where(eq(claimWorkflow.id, id));
             if (!workflow) {
-                return { error: { status: 404, code: "CLAIM_WORKFLOW_NOT_FOUND", message: "Claim Workflow not found" } } as const;
+                return { error: { status: 404, code: "CLAIM_WORKFLOW_NOT_FOUND", message: "Klaim tidak ditemukan." } } as const;
             }
-            if (workflow.status === claimWorkflowStatuses.closed) {
-                return {
-                    error: {
-                        status: 409,
-                        code: "CLAIM_SUBMISSION_WORKFLOW_CLOSED",
-                        message: "Claim Workflow sudah Closed; item tidak dapat dipindah.",
-                    },
-                } as const;
-            }
-            if (!isSubmissionEditableWorkflowStatus(workflow.status)) {
-                return {
-                    error: {
-                        status: 409,
-                        code: "CLAIM_SUBMISSION_WORKFLOW_LOCKED",
-                        message: "Item submission hanya dapat diubah saat workflow Draft atau Need Revision.",
-                    },
-                } as const;
-            }
-
             const [submission] = await tx
                 .select()
                 .from(claimSubmission)
@@ -117,7 +99,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 404,
                         code: "CLAIM_SUBMISSION_NOT_FOUND",
-                        message: "Claim Submission tidak ditemukan untuk workflow ini.",
+                        message: "Berkas klaim tidak ditemukan. Muat ulang halaman.",
                     },
                 } as const;
             }
@@ -137,7 +119,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 404,
                         code: "CLAIM_SUBMISSION_ITEM_NOT_FOUND",
-                        message: "Satu atau lebih item tidak ditemukan.",
+                        message: "Ada item yang tidak ditemukan. Muat ulang halaman.",
                     },
                 } as const;
             }
@@ -147,7 +129,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 409,
                         code: "CLAIM_SUBMISSION_ITEM_WRONG_WORKFLOW",
-                        message: `Item ${wrongWorkflow.id} bukan milik Claim Workflow ini.`,
+                        message: `Ada item yang bukan milik klaim ini. Muat ulang halaman.`,
                     },
                 } as const;
             }
@@ -160,6 +142,19 @@ export async function POST(request: Request, context: Context) {
                         .filter((value): value is string => typeof value === "string" && value !== submissionId),
                 ),
             );
+
+            const terkait = await tx.select({ id: claimSubmission.id, status: claimSubmission.status, noClaim: claimSubmission.noClaim })
+                .from(claimSubmission).where(inArray(claimSubmission.id, [submissionId, ...previousSubmissionIds]));
+            const terkunci = terkait.find((b) => !berkasTerbuka(b.status));
+            if (terkunci) {
+                return {
+                    error: {
+                        status: 409,
+                        code: "CLAIM_SUBMISSION_LOCKED",
+                        message: `Berkas ${terkunci.noClaim || "ini"} sudah ditandai siap atau dikirim, jadi itemnya tidak bisa dipindah.`,
+                    },
+                } as const;
+            }
 
             const now = new Date();
 
@@ -183,7 +178,10 @@ export async function POST(request: Request, context: Context) {
             }
 
             // Recalc workflow cache aggregate dari sum submissions.
-            const aggregate = await recalcWorkflowAggregateFromSubmissions(tx, id, now);
+            const aggregate = await recalcWorkflowAggregateWithPayments(tx, id, now);
+            // Item yang sudah di berkas tujuan tidak mengubah apa pun; dokumennya tetap berlaku.
+            const pdfLama = previousSubmissionIds.length || items.some((row) => !row.claimSubmissionId)
+                ? await kosongkanDokumenBerkas(tx, [submissionId, ...previousSubmissionIds], now) : [];
 
             // Sync noClaim submission target ke off_batch_item untuk
             // item yang baru pindah saja. Bila submission target belum
@@ -221,6 +219,7 @@ export async function POST(request: Request, context: Context) {
                     syncedItemCount,
                     submissionNoClaim: submission.noClaim,
                     workflowAggregate: aggregate,
+                    ...(pdfLama.length ? { invalidatedPdfPaths: pdfLama } : {}),
                 },
             }, tx);
 
@@ -229,6 +228,7 @@ export async function POST(request: Request, context: Context) {
                 syncedItemCount,
                 previousSubmissionIds,
                 aggregate,
+                pdfLama,
             } as const;
         });
 
@@ -238,6 +238,8 @@ export async function POST(request: Request, context: Context) {
                 { status: result.error.status },
             );
         }
+
+        await hapusBerkasPdf(result.pdfLama);
 
         const { id: workflowId, submissionId: submissionParamId } = await context.params;
         const [updatedSubmission] = await db
@@ -274,7 +276,7 @@ export async function POST(request: Request, context: Context) {
         console.error("[CLAIM SUBMISSION ITEMS ASSIGN ERROR]", error);
         return NextResponse.json({
             ok: false,
-            error: "Gagal memindahkan item ke Claim Submission.",
+            error: "Item gagal dipindahkan. Coba lagi.",
         }, { status: 500 });
     }
 }

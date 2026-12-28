@@ -39,7 +39,7 @@ export async function PATCH(req: NextRequest) {
     try {
         body = (await req.json()) ?? {};
     } catch {
-        return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+        return NextResponse.json({ error: "Data yang dikirim tidak terbaca. Muat ulang halaman, lalu coba lagi." }, { status: 400 });
     }
 
     // S6-0c 7b: SEMUA bagian divalidasi dulu, lalu konstanta (CAS, bisa 409) ditulis PERTAMA, baru penyebut AO/daftar. Dulu
@@ -49,7 +49,7 @@ export async function PATCH(req: NextRequest) {
     // Nilai asing DITOLAK, bukan dijatuhkan ke default: "flie" yang salah ketik akan diam-diam
     // memakai ambang 240 dan penggunanya yakin sudah mengubah aturan.
     if ("gtAoMode" in body && mode !== "fixed240" && mode !== "file") {
-        return NextResponse.json({ error: 'gtAoMode harus "fixed240" atau "file".' }, { status: 400 });
+        return NextResponse.json({ error: "Pilihan Target AO GT/TT tidak dikenal. Muat ulang halaman, lalu coba lagi." }, { status: 400 });
     }
     // Daftar sengaja divalidasi sebagai array string murni. Angka atau objek yang lolos akan
     // tersimpan sebagai "[object Object]" dan diam-diam tidak pernah cocok dengan cabang mana
@@ -58,7 +58,7 @@ export async function PATCH(req: NextRequest) {
     for (const [field] of daftar) {
         const nilai = body[field];
         if (!Array.isArray(nilai) || nilai.some((v) => typeof v !== "string")) {
-            return NextResponse.json({ error: `${field} harus berupa array teks.` }, { status: 400 });
+            return NextResponse.json({ error: `${field === "smBerhak" ? "Daftar SM" : "Daftar cabang"} tidak terbaca. Muat ulang halaman, lalu coba lagi.` }, { status: 400 });
         }
     }
     // Konstanta uang: divalidasi dulu dan DITOLAK seluruhnya kalau ada satu angka aneh.
@@ -71,7 +71,7 @@ export async function PATCH(req: NextRequest) {
         if (pesan.length) return NextResponse.json({ error: pesan.join(" ") }, { status: 400 });
         // AM-045: tanpa versi yang dimuat, dua admin saling menimpa diam-diam. null = belum pernah disimpan.
         if (versi !== null && typeof versi !== "string") {
-            return NextResponse.json({ error: "konstantaVersi wajib dikirim (muat ulang editor)." }, { status: 400 });
+            return NextResponse.json({ error: "Halaman ini sudah lama dibuka. Muat ulang, lalu ulangi perubahan Anda." }, { status: 400 });
         }
         try {
             await setKonstanta(body.konstanta, gate.session.user.id, versi);

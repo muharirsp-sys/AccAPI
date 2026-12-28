@@ -91,7 +91,7 @@ def channels_of(customer_nos: Iterable[str]) -> Dict[str, str]:
     if not kode:
         return {}
     if len(kode) > BATAS_KODE:
-        raise ChannelTidakPasti(f"Maksimal {BATAS_KODE} outlet sekali tanya")
+        raise ChannelTidakPasti(f"Paling banyak {BATAS_KODE} outlet sekali periksa")
 
     hasil = {}
     belum = []
@@ -106,7 +106,7 @@ def channels_of(customer_nos: Iterable[str]) -> Dict[str, str]:
 
     secret = os.getenv("CRON_SECRET")
     if not secret:
-        raise ChannelKonfigurasi("CRON_SECRET belum di-set, jadi channel outlet tidak bisa ditanyakan ke Next")
+        raise ChannelKonfigurasi("Pengaturan server belum lengkap (CRON_SECRET), jadi channel outlet tidak bisa diperiksa. Order belum disimpan. Hubungi Admin.")
     try:
         import requests
         response = requests.get(
@@ -116,17 +116,17 @@ def channels_of(customer_nos: Iterable[str]) -> Dict[str, str]:
             timeout=5,
         )
     except Exception as error:  # jaringan, DNS, timeout
-        raise ChannelTidakPasti(f"Tidak bisa menanyakan channel outlet ke Next: {error}") from None
+        raise ChannelTidakPasti(f"Channel outlet tidak bisa diperiksa sekarang: {error}") from None
     if response.status_code in (401, 403):
         LOG.error("Next menolak CRON_SECRET FastAPI di /api/outlet-channel (HTTP %s): samakan CRON_SECRET frontend dan backend",
                   response.status_code)
-        raise ChannelKonfigurasi("Konfigurasi server: Next menolak kunci layanan FastAPI saat menanyakan channel outlet (CRON_SECRET "
-                                 "berbeda). Order TIDAK disimpan; hubungi admin sistem.")
+        raise ChannelKonfigurasi("Pengaturan server salah (CRON_SECRET ditolak), jadi channel outlet tidak bisa diperiksa. "
+                                 "Order belum disimpan. Hubungi Admin.")
     if response.status_code != 200:
-        raise ChannelTidakPasti(f"Next menolak permintaan channel outlet (HTTP {response.status_code})")
+        raise ChannelTidakPasti(f"Channel outlet tidak bisa diperiksa sekarang (HTTP {response.status_code}). Coba lagi.")
     data = response.json()
     if not data.get("ok"):
-        raise ChannelTidakPasti("Next tidak menjawab channel outlet")
+        raise ChannelTidakPasti("Channel outlet tidak bisa diperiksa sekarang. Coba lagi.")
 
     channels = data.get("channels") or {}
     sampai = time.time() + TTL_DETIK
@@ -150,20 +150,20 @@ def verify(customer_no: str, channel_diminta: str) -> str:
     kode = str(customer_no or "").strip()
     diminta = str(channel_diminta or "").strip().upper()
     if not kode:
-        raise ChannelBedaMaster("Kode pelanggan Accurate wajib diisi untuk memastikan channelnya")
+        raise ChannelBedaMaster("Kode pelanggan Accurate wajib diisi supaya channelnya bisa diperiksa")
 
     peta = channels_of([kode])
     if kode not in peta:
         raise ChannelBedaMaster(
-            f"Outlet {kode} tidak ada di master pelanggan Accurate, jadi channelnya tidak bisa dipastikan.")
+            f"Outlet {kode} tidak ada di master pelanggan Accurate, jadi channelnya tidak bisa diperiksa.")
     master = peta[kode]
     if not master:
         raise ChannelBedaMaster(
-            f"Outlet {kode} belum punya kategori (TT/MT) di Accurate, jadi channelnya tidak bisa dipastikan. "
-            "Isi kategorinya di Accurate lebih dulu.")
+            f"Outlet {kode} belum punya kategori (TT/MT) di Accurate, jadi channelnya tidak bisa diperiksa. "
+            "Isi kategorinya di Accurate dulu.")
     if diminta and diminta != master:
         raise ChannelBedaMaster(
             f"Order dikirim sebagai channel {diminta}, tetapi master Accurate menyimpan outlet {kode} "
-            f"sebagai {master}. Promo per channel diputuskan dari master — betulkan channel ordernya, "
+            f"sebagai {master}. Promo mengikuti channel di master. Betulkan channel ordernya, "
             "atau betulkan kategori outletnya di Accurate.")
     return master

@@ -20,10 +20,10 @@ export async function GET(request: NextRequest) {
     const gate = await resolveRequestPermissionsH();
     if (gate.response) return gate.response;
     if (!gate.perms?.has("order.view")) {
-        return NextResponse.json({ ok: false, error: "Akses order tidak diizinkan" }, { status: 403 });
+        return NextResponse.json({ ok: false, error: "Akun Anda belum punya izin melihat order." }, { status: 403 });
     }
     const ids = [...new Set((request.nextUrl.searchParams.get("ids") ?? "").split(",").map((id) => id.trim()).filter(Boolean))];
-    if (ids.length > MAKS) return NextResponse.json({ ok: false, error: `Maksimal ${MAKS} order sekali minta` }, { status: 400 });
+    if (ids.length > MAKS) return NextResponse.json({ ok: false, error: `Paling banyak ${MAKS} order sekali muat.` }, { status: 400 });
     const rows = ids.length
         ? await db.select({
             orderId: invoiceOutbox.orderId, state: invoiceOutbox.state, accurateNumber: invoiceOutbox.accurateNumber,

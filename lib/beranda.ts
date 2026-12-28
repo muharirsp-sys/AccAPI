@@ -6,7 +6,29 @@
  * Side Effects: Tidak ada; fungsi murni atas JSON respons.
  */
 
+import { IZIN_PEJABAT, IZIN_TUGAS } from "@/lib/kasir/tutup-hari";
+import { IZIN_ATUR, IZIN_KASUS } from "@/lib/kasus/aturan";
 import { canAccessPathWithKeys } from "@/lib/rbac";
+import { IZIN_COD, IZIN_KIRIM, IZIN_NOTA_INCASO } from "@/lib/pengiriman/aturan";
+import { IZIN_RETUR } from "@/lib/retur/aturan";
+import { IZIN_GUDANG } from "@/lib/gudang/aturan";
+import { IZIN_BELI } from "@/lib/pembelian/aturan";
+import { IZIN_KAS } from "@/lib/kas/aturan";
+import { IZIN_DANA } from "@/lib/dana/aturan";
+import { IZIN_MANAJEMEN } from "@/lib/manajemen/aturan";
+import { IZIN_BUKU } from "@/lib/buku/aturan";
+import { IZIN_PERIKSA } from "@/lib/periksa/aturan";
+import { IZIN_HR } from "@/lib/hr/aturan";
+import { IZIN_GAJI } from "@/lib/gaji/aturan";
+import { IZIN_KINERJA } from "@/lib/kinerja/aturan";
+import { IZIN_DOKUMEN } from "@/lib/dokumen/aturan";
+import { IZIN_PEMASOK } from "@/lib/pemasok/aturan";
+import { IZIN_OTOMATIS } from "@/lib/otomatis/aturan";
+import { IZIN_PERBAIKAN } from "@/lib/perbaikan/aturan";
+import { IZIN_UMUM } from "@/lib/umum/aturan";
+import { IZIN_LATIH } from "@/lib/pelatihan/aturan";
+import { IZIN_REKRUT } from "@/lib/rekrutmen/aturan";
+import { IZIN_PROFIL } from "@/lib/profil-principal/aturan";
 
 export type Tone = "pos" | "neg" | "warn" | "info" | "neu";
 /**
@@ -24,6 +46,54 @@ export const SOURCES = {
     kanvas: { perm: "rekapan_nota.view", url: (today: string) => `/api/rekapan-nota/kanvas?tanggal=${today}`, label: "Nota kanvas" },
     // ponytail: daftar OPC = 200 pengajuan terbaru (batas endpoint); hitungan di luar 200 itu tidak terlihat. Endpoint hitung khusus bila perlu.
     opc: { perm: "off_program_control.view", url: () => "/api/off-program-control/batches", label: "OFF Program Control" },
+    // Persetujuan promo (owner Q795): sumber sama untuk dua langkah; `giliranSaya` dihitung server per pemakai.
+    promoSm: { perm: "persetujuan_promo.sm", url: () => "/api/promo-rule/pengajuan", label: "Persetujuan promo", valid: (d: unknown) => Array.isArray(obj(d).rows) },
+    promoAccounting: { perm: "persetujuan_promo.accounting", url: () => "/api/promo-rule/pengajuan", label: "Persetujuan promo", valid: (d: unknown) => Array.isArray(obj(d).rows) },
+    // Tugas dari temuan Kinerja Sales (P1.4): yang jatuh tempo milik akun ini atau laporan yang menunggu tinjauannya.
+    tindakanSales: { perm: "form_kontrol.view", url: () => "/api/form-kontrol/tindakan?hitung=1", label: "Tugas dan pendampingan", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    // Kasus antarbagian (P1.5): `perm` = kepala bagian, `anyOf` = petugas divisi mana pun; angkanya dihitung server per akun.
+    kasus: { perm: IZIN_ATUR, anyOf: IZIN_KASUS, url: () => "/api/kasus?jumlah=1", label: "Kasus antar bagian", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    // Penutupan harian bertingkat (P0.4 4B): bagian milik akun ini yang sudah bisa dikerjakan, dan pengajuan yang menunggu putusannya.
+    // Pengiriman (Q174-Q190) dan retur (Q1077-Q1079): angkanya dihitung server menurut izin akun.
+    pengiriman: { perm: IZIN_KIRIM.atur, anyOf: [IZIN_KIRIM.gudang, IZIN_COD, IZIN_NOTA_INCASO], url: () => "/api/pengiriman?jumlah=1", label: "Pengiriman", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    jalan: { perm: IZIN_KIRIM.driver, url: () => "/api/pengiriman?jumlah=1", label: "Pengiriman hari ini", valid: (d: unknown) => typeof obj(d).jalan === "number" },
+    retur: { perm: IZIN_KIRIM.gudang, anyOf: IZIN_RETUR, url: () => "/api/retur?jumlah=1", label: "Retur", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    // Isi gudang (Q148, Q149): pekerjaan akun ini di semua gudang.
+    isiGudang: { perm: IZIN_GUDANG.atur, anyOf: [IZIN_GUDANG.catat, IZIN_GUDANG.setuju], url: () => "/api/gudang?jumlah=1", label: "Isi gudang", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    // Pembelian (Q442-Q467): pesanan yang lewat janji, berbeda, atau belum dikonfirmasi.
+    pembelian: { perm: IZIN_BELI.catat, anyOf: [IZIN_BELI.atur], url: () => "/api/pembelian?jumlah=1", label: "Pembelian", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    // Kas dan Bank (Q109): yang perlu diputuskan hari ini.
+    kas: { perm: IZIN_KAS.catat, anyOf: [IZIN_KAS.atur, IZIN_KAS.lihat], url: () => "/api/kas?jumlah=1", label: "Kas dan Bank", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    // Dana Marketing (Q241-Q247): dana kurang, permintaan pindah, pengajuan tanpa sumber, dan dana yang hampir berakhir. Profil Principal (Q256): janji yang lewat atau jatuh dalam 7 hari.
+    dana: { perm: IZIN_DANA.catat, anyOf: [IZIN_DANA.setuju], url: () => "/api/dana?jumlah=1", label: "Dana Marketing", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    janji: { perm: IZIN_PROFIL.catat, url: () => "/api/profil-principal?jumlah=1", label: "Janji dengan principal", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    // Manajemen (Q272, Q319): anggaran dan keputusan yang menunggu pimpinan.
+    manajemen: { perm: IZIN_MANAJEMEN.setuju, url: () => "/api/manajemen?jumlah=1", label: "Keputusan pimpinan", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    // Tutup Buku (Q579): masa dan usulan yang menunggu pengesahan. Pemeriksaan (Q594): langkah temuan yang menunggu akun ini.
+    tutupBuku: { perm: IZIN_BUKU.setuju, url: () => "/api/tutup-buku?jumlah=1", label: "Tutup Buku", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    temuan: { perm: IZIN_PERIKSA.tanggapi, anyOf: [IZIN_PERIKSA.catat], url: () => "/api/pemeriksaan?jumlah=1", label: "Temuan pemeriksaan", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    // Karyawan (Q343-Q371): yang menunggu HRD. Halaman Saya (Q356): pengajuan tim, pekerjaan, dan pengaduan yang ditujukan ke akun ini; terbuka untuk semua akun.
+    hrd: { perm: IZIN_HR.kelola, url: () => "/api/karyawan?jumlah=1", label: "Karyawan", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    // Gaji (Q374, Q382): usulan, gaji yang menunggu diperiksa atau disahkan, dan pertanyaan slip; angkanya menurut izin akun.
+    gaji: { perm: IZIN_GAJI.kelola, anyOf: [IZIN_GAJI.periksa, IZIN_GAJI.sahkan], url: () => "/api/gaji?jumlah=1", label: "Gaji", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    // Penilaian (Q393), Rekrutmen (Q407, Q409), Pelatihan (Q428): yang menunggu petugas, pengesah, atau kepala bagian yang meminta; angkanya menurut izin akun.
+    kinerja: { perm: IZIN_KINERJA.kelola, anyOf: [IZIN_KINERJA.sahkan], url: () => "/api/penilaian?jumlah=1", label: "Penilaian Kinerja", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    rekrutmen: { perm: IZIN_REKRUT.kelola, anyOf: [IZIN_REKRUT.ajukan, IZIN_REKRUT.sahkan], url: () => "/api/rekrutmen?jumlah=1", label: "Rekrutmen", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    latih: { perm: IZIN_LATIH.kelola, anyOf: [IZIN_LATIH.sahkan], url: () => "/api/pelatihan?jumlah=1", label: "Pelatihan", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    // Urusan Umum (Q468-Q534): permintaan, laporan rusak, pembelian, penggantian uang, dan pelepasan aset yang menunggu izin akun ini.
+    umum: { perm: IZIN_UMUM.kelola, anyOf: [IZIN_UMUM.setuju, IZIN_UMUM.setujuAtas, IZIN_UMUM.bayar], url: () => "/api/umum?jumlah=1", label: "Urusan Umum", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    // Pemasok (Q480-Q482): usulan pemasok baru, rekening, dan penggabungan yang menunggu diperiksa akun ini.
+    pemasok: { perm: IZIN_PEMASOK.sahkan, url: () => "/api/pemasok?jumlah=1", label: "Pemasok", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    // Dokumen (Q542, Q740): yang menunggu disahkan, dan yang masa berlakunya tinggal 60 hari atau sudah lewat.
+    dokumen: { perm: IZIN_DOKUMEN.kelola, anyOf: [IZIN_DOKUMEN.sahkan], url: () => "/api/dokumen?jumlah=1", label: "Dokumen", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    // Pekerjaan Otomatis (Q834-Q843): yang gagal, terlambat, atau belum punya penanggung jawab.
+    otomatis: { perm: IZIN_OTOMATIS.lihat, anyOf: [IZIN_OTOMATIS.atur], url: () => "/api/otomatis?jumlah=1", label: "Pekerjaan Otomatis", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    // Usulan Perbaikan (Q854-Q862): usulan baru dan hasil yang sudah bisa dinilai.
+    perbaikan: { perm: IZIN_PERBAIKAN.nilai, url: () => "/api/perbaikan?jumlah=1", label: "Usulan Perbaikan", valid: (d: unknown) => typeof obj(d).dinilai === "number" },
+    // Pusat Persetujuan (Q794): pengajuan dari semua bagian yang keputusannya milik akun ini, dan pertanyaan yang harus dijawabnya.
+    setuju: { perm: IZIN_HR.kelola, semua: true, url: () => "/api/persetujuan?jumlah=1", label: "Pusat Persetujuan", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    saya: { perm: IZIN_HR.kelola, semua: true, url: () => "/api/saya?jumlah=1", label: "Halaman Saya", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    tutupHari: { perm: IZIN_PEJABAT, anyOf: IZIN_TUGAS, url: () => "/api/tutup-hari?jumlah=1", label: "Penutupan hari", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
     claimOutstanding: { perm: "claim_workflow.view", url: () => "/api/claim-workflow/outstanding", label: "Klaim outstanding" },
     claimPaid: { perm: "claim_workflow.view", url: () => "/api/claim-workflow?status=Paid&limit=200", label: "Klaim lunas" },
     users: { perm: "users.manage", url: () => "/api/admin/users/permissions", label: "User dan Izin" },
@@ -55,6 +125,11 @@ export const sourceValid = (key: SourceKey, data: unknown) => {
     return !("valid" in src) || src.valid(data);
 };
 
+const bolehSumber = (key: SourceKey, permKeys: ReadonlySet<string>) => {
+    const src = SOURCES[key];
+    return "semua" in src || permKeys.has(src.perm) || ("anyOf" in src && src.anyOf.some((k) => permKeys.has(k)));
+};
+
 const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
 const rows = (value: unknown): Row[] => (Array.isArray(value) ? value.filter((v): v is Row => Boolean(v) && typeof v === "object") : []);
 const obj = (value: unknown): Row => (value && typeof value === "object" ? value as Row : {});
@@ -62,7 +137,7 @@ const str = (value: unknown) => (typeof value === "string" ? value : "");
 
 /** Nol = "semua beres" (positif), bukan kosong tanpa makna — kecuali sumbernya terpotong. */
 function count(value: number, unit: string, footer: string, tone: Tone, more = false): TileValue {
-    if (more) return { value, unit, tone: tone === "pos" ? "info" : tone, footer: "Daftar sumber terpotong; buka layarnya untuk semua", more };
+    if (more) return { value, unit, tone: tone === "pos" ? "info" : tone, footer: "Belum semua terhitung; buka layarnya untuk melihat semua", more };
     return value === 0 ? { value, unit, tone: "pos", footer: "Tidak ada yang tertunda" } : { value, unit, tone, footer };
 }
 
@@ -79,12 +154,14 @@ const financeActionable = (b: Row) => b.omStatus === "Approved" && ["Waiting Pay
 
 /** K3: Incaso belum lengkap / sesi sinkron tak ada -> "belum terbaca" (value null), BUKAN nol. */
 const belumTerbaca = (d: Row): TileValue => ({ value: null, unit: "belum terbaca", tone: "neu",
-    footer: obj(d.incaso).sebab === "SESI_SINKRON" ? "Sesi Accurate akun sinkron belum tersedia" : "Incaso belum lengkap; segarkan di Kasir" });
+    footer: obj(d.incaso).sebab === "SESI_SINKRON" ? "Sesi Accurate akun sinkron belum tersedia" : "Incaso belum lengkap; muat ulang di Kasir" });
 const tanggalPendek = (iso: string) => new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
 
 export const rupiahRingkas = (value: number) => value >= 1_000_000
     ? `Rp ${(value / 1_000_000).toLocaleString("id-ID", { maximumFractionDigits: 1 })} jt`
     : `Rp ${value.toLocaleString("id-ID")}`;
+
+const promoMenunggu = (data: unknown): TileValue => count(rows(obj(data).rows).filter((p) => p.giliranSaya === true).length, "pengajuan", "Belum berlaku sampai diputuskan", "warn");
 
 export type TileSpec = { title: string; subtitle: string; href: string; source: SourceKey; icon: string; pick: (data: unknown) => TileValue };
 
@@ -122,6 +199,52 @@ export const TILES = {
     } },
     persetujuanOff: { title: "Persetujuan OFF", subtitle: "Menunggu Sales Manager", href: "/off-program-control?tab=sales", source: "opc", icon: "clipboard", pick: (data) =>
         count(opcBatches(data).filter(smActionable).length, "pengajuan", "Menunggu keputusan Anda", "warn", opcCapped(data)) },
+    promoSm: { title: "Persetujuan promo", subtitle: "Menunggu Sales Manager", href: "/persetujuan-promo", source: "promoSm", icon: "clipboard", pick: promoMenunggu },
+    promoAccounting: { title: "Persetujuan promo", subtitle: "Menunggu Accounting", href: "/persetujuan-promo", source: "promoAccounting", icon: "clipboard", pick: promoMenunggu },
+    kasus: { title: "Kasus antar bagian", subtitle: "Milik Anda atau antrean divisi", href: "/kasus", source: "kasus", icon: "alert", pick: (data) => count(num(obj(data).jumlah), "kasus", "Menunggu tindakan Anda", "warn") },
+    pengiriman: { title: "Pengiriman", subtitle: "Tindak lanjut, barang kembali, nota, dan COD", href: "/pengiriman", source: "pengiriman", icon: "truck", pick: (data) => count(num(obj(data).jumlah), "pekerjaan", "Menunggu Anda", "warn") },
+    jalan: { title: "Jalan hari ini", subtitle: "Nota yang harus diantar", href: "/pengiriman/jalan", source: "jalan", icon: "truck", pick: (data) => count(num(obj(data).jalan), "nota", "Belum diantar", "warn") },
+    retur: { title: "Retur", subtitle: "Putusan, SRB, dan pemeriksaan barang", href: "/retur", source: "retur", icon: "undo", pick: (data) => count(num(obj(data).jumlah), "barang", "Menunggu Anda", "warn") },
+    pembelian: { title: "Pesanan ke principal", subtitle: "Lewat janji, berbeda, atau belum dikonfirmasi", href: "/pembelian", source: "pembelian", icon: "cart", pick: (data) => count(num(obj(data).jumlah), "pesanan", "Perlu ditindak", "warn") },
+    kas: { title: "Kas dan bank", subtitle: "Saldo, kekurangan kas, dan mutasi yang perlu diputuskan", href: "/kas-bank", source: "kas", icon: "wallet", pick: (data) => count(num(obj(data).jumlah), "hal", "Perlu diputuskan", num(obj(data).mendesak) ? "neg" : "warn") },
+    dana: { title: "Dana Marketing", subtitle: "Dana kurang, hampir berakhir, atau belum dipilih sumbernya", href: "/dana-marketing", source: "dana", icon: "wallet", pick: (data) => count(num(obj(data).jumlah), "hal", "Perlu diputuskan", num(obj(data).mendesak) ? "neg" : "warn") },
+    manajemen: { title: "Keputusan pimpinan", subtitle: "Anggaran yang menunggu dan keputusan yang waktunya dievaluasi", href: "/manajemen", source: "manajemen", icon: "clock", pick: (data) => count(num(obj(data).jumlah), "hal", "Perlu diputuskan", num(obj(data).mendesak) ? "neg" : "warn") },
+    tutupBuku: { title: "Tutup buku", subtitle: "Bulan dan usulan jurnal yang menunggu pengesahan", href: "/tutup-buku", source: "tutupBuku", icon: "clipboard", pick: (data) => count(num(obj(data).jumlah), "hal", "Menunggu Anda", num(obj(data).mendesak) ? "neg" : "warn") },
+    hrd: { title: "Urusan karyawan", subtitle: "Pengajuan, pekerjaan yang lewat, dan masa berlaku yang hampir habis", href: "/karyawan?bagian=ajuan", source: "hrd", icon: "users", pick: (data) => {
+        const d = obj(data), rinci = [num(d.ajuan) && `${num(d.ajuan)} pengajuan`, num(d.rangkaian) && `${num(d.rangkaian)} pekerjaan lewat`, num(d.dekat) && `${num(d.dekat)} masa berlaku`].filter(Boolean).join(", ");
+        return count(num(d.jumlah), "hal", rinci || "Menunggu HRD", num(d.mendesak) ? "neg" : "warn");
+    } },
+    gaji: { title: "Gaji", subtitle: "Usulan, pemeriksaan, dan pertanyaan slip", href: "/gaji", source: "gaji", icon: "wallet", pick: (data) => {
+        const d = obj(data), rinci = [num(d.usul) && `${num(d.usul)} usulan`, num(d.periksa) && `${num(d.periksa)} belum diperiksa`, num(d.sahkan) && `${num(d.sahkan)} belum disahkan`, num(d.tanya) && `${num(d.tanya)} pertanyaan`].filter(Boolean).join(", ");
+        return count(num(d.jumlah), "hal", rinci || "Menunggu Anda", "warn");
+    } },
+    kinerja: { title: "Penilaian kinerja", subtitle: "Usulan ukuran, keberatan, dan tanggapan karyawan", href: "/penilaian", source: "kinerja", icon: "clipboard", pick: (data) => {
+        const d = obj(data), rinci = [num(d.usul) && `${num(d.usul)} usulan`, num(d.keberatan) && `${num(d.keberatan)} keberatan`, num(d.tanggapan) && `${num(d.tanggapan)} sudah ditanggapi`].filter(Boolean).join(", ");
+        return count(num(d.jumlah), "hal", rinci || "Menunggu Anda", "warn");
+    } },
+    rekrutmen: { title: "Rekrutmen", subtitle: "Permintaan karyawan dan kandidat yang gilirannya di Anda", href: "/rekrutmen", source: "rekrutmen", icon: "users", pick: (data) => count(num(obj(data).jumlah), "hal", "Menunggu Anda", "warn") },
+    latih: { title: "Pelatihan", subtitle: "Materi yang belum disahkan atau SOP-nya sudah berganti", href: "/pelatihan", source: "latih", icon: "file", pick: (data) => count(num(obj(data).jumlah), "materi", "Perlu ditindak", "warn") },
+    umum: { title: "Urusan Umum", subtitle: "Permintaan, pembelian, perbaikan, dan penggantian uang", href: "/umum", source: "umum", icon: "clipboard", pick: (data) => {
+        const d = obj(data), rinci = [num(d.minta) && `${num(d.minta)} permintaan`, num(d.beli) && `${num(d.beli)} persetujuan`, num(d.rusak) && `${num(d.rusak)} laporan rusak`, num(d.ganti) && `${num(d.ganti)} penggantian uang`, num(d.lepas) && `${num(d.lepas)} pelepasan aset`, num(d.cek) && `${num(d.cek)} pemeriksaan tempat`].filter(Boolean).join(", ");
+        return count(num(d.jumlah), "hal", rinci || "Menunggu Anda", "warn");
+    } },
+    pemasok: { title: "Pemasok", subtitle: "Pemasok baru, rekening, dan penggabungan yang menunggu diperiksa", href: "/pemasok?bagian=usulan", source: "pemasok", icon: "clipboard", pick: (data) => count(num(obj(data).jumlah), "usulan", "Menunggu diperiksa", "warn") },
+    dokumen: { title: "Dokumen", subtitle: "Yang menunggu disahkan dan yang masa berlakunya hampir habis", href: "/dokumen?bagian=perlu", source: "dokumen", icon: "clipboard", pick: (data) => {
+        const d = obj(data), rinci = [num(d.tunggu) && `${num(d.tunggu)} menunggu disahkan`, num(d.habis) && `${num(d.habis)} perlu diperpanjang atau ditinjau`].filter(Boolean).join(", ");
+        return count(num(d.jumlah), "dokumen", rinci || "Menunggu Anda", "warn");
+    } },
+    otomatis: { title: "Pekerjaan otomatis", subtitle: "Pekerjaan terjadwal yang gagal atau terlambat", href: "/otomatis", source: "otomatis", icon: "clock", pick: (data) => { const d = obj(data); return count(num(d.jumlah), "pekerjaan", num(d.gagal) ? `${num(d.gagal)} gagal` : "Perlu dilihat", num(d.gagal) ? "neg" : "warn"); } },
+    perbaikan: { title: "Usulan perbaikan", subtitle: "Usulan baru dan hasil yang bisa dinilai", href: "/perbaikan?bagian=nilai", source: "perbaikan", icon: "clipboard", pick: (data) => {
+        const d = obj(data), rinci = [num(d.dinilai) && `${num(d.dinilai)} usulan baru`, num(d.hasil) && `${num(d.hasil)} hasil`].filter(Boolean).join(", ");
+        return count(num(d.dinilai) + num(d.hasil), "hal", rinci || "Menunggu Anda", "warn");
+    } },
+    setuju: { title: "Pusat Persetujuan", subtitle: "Pengajuan dari semua bagian yang menunggu keputusan Anda", href: "/persetujuan", source: "setuju", icon: "clipboard", pick: (data) => { const d = obj(data); return count(num(d.jumlah), "pengajuan", num(d.perhatian) ? `${num(d.perhatian)} perlu diperhatikan` : "Menunggu Anda", "warn"); } },
+    saya: { title: "Menunggu Anda", subtitle: "Pengajuan tim, pekerjaan, rapat, penilaian, pelatihan wajib, barang, dan dokumen", href: "/saya", source: "saya", icon: "clock", pick: (data) => count(num(obj(data).jumlah), "hal", "Menunggu Anda", "warn") },
+    temuan: { title: "Temuan pemeriksaan", subtitle: "Menunggu penjelasan, perbaikan, atau keputusan Anda", href: "/pemeriksaan?bagian=temuan", source: "temuan", icon: "alert", pick: (data) => count(num(obj(data).jumlah), "temuan", "Menunggu Anda", num(obj(data).mendesak) ? "neg" : "warn") },
+    janji: { title: "Janji dengan principal", subtitle: "Lewat batas waktu atau jatuh dalam 7 hari", href: "/profil-principal?bagian=kesepakatan", source: "janji", icon: "clock", pick: (data) => count(num(obj(data).jumlah), "janji", "Belum selesai", num(obj(data).mendesak) ? "neg" : "warn") },
+    isiGudang: { title: "Isi gudang", subtitle: "Barang datang, rak, barang bermasalah, dan hitung stok", href: "/gudang", source: "isiGudang", icon: "clipboard", pick: (data) => count(num(obj(data).jumlah), "pekerjaan", "Menunggu Anda", "warn") },
+    tutupHari: { title: "Penutupan hari", subtitle: "Hari ini dan 7 hari kerja terakhir", href: "/tutup-hari", source: "tutupHari", icon: "clock", pick: (data) => count(num(obj(data).jumlah), "bagian", "Menunggu Anda", "warn") },
+    tindakanSales: { title: "Tugas dan pendampingan", subtitle: "Jatuh tempo atau menunggu tinjauan Anda", href: "/form-kontrol?tab=tindak-lanjut", source: "tindakanSales", icon: "clipboard", pick: (data) => count(num(obj(data).jumlah), "tindakan", "Dari Kinerja Sales", "warn") },
     dikembalikan: { title: "Dikembalikan ke SPV", subtitle: "Menunggu perbaikan supervisor", href: "/off-program-control?tab=sales", source: "opc", icon: "undo", pick: (data) =>
         count(opcBatches(data).filter((b) => b.status === "Returned by SM").length, "pengajuan", "Belum dikirim ulang", "info", opcCapped(data)) },
     reviewKlaim: { title: "Review klaim OFF", subtitle: "Disetujui SM, belum direview Claim", href: "/off-program-control?tab=claim", source: "opc", icon: "file", pick: (data) =>
@@ -139,12 +262,12 @@ export const TILES = {
         const u = obj(d.uncertain);
         const macet = num(d.processingStale);
         // sendingStale = SENDING ≥ 2 mnt (ambang Selesaikan); staleMinutes hanya untuk kunci PROCESSING (kontrak §6).
-        const footer = [num(u.unknown) && `${num(u.unknown)} tidak pasti`, num(u.sendingStale) && `${num(u.sendingStale)} mengirim macet`,
-            macet && `${macet} proses terhenti > ${num(d.staleMinutes) || 15} mnt (tak terkirim)`].filter(Boolean).join(" · ") || "Jangan unggah ulang; Finance menyelesaikan";
+        const footer = [num(u.unknown) && `${num(u.unknown)} tidak pasti`, num(u.sendingStale) && `${num(u.sendingStale)} kiriman macet`,
+            macet && `${macet} proses terhenti lebih dari ${num(d.staleMinutes) || 15} menit (belum terkirim)`].filter(Boolean).join(" · ") || "Jangan unggah ulang; Finance menyelesaikan";
         return count(num(u.total) + macet, "baris", footer, "warn");
     } },
     pelunasanGagal: { title: "Gagal, boleh diulang", subtitle: "Tidak terkirim ke Accurate", href: "/pelunasan", source: "pelunasan", icon: "undo", pick: (data) =>
-        count(num(obj(data).retryable), "baris", "Perbaiki lalu unggah ulang lewat wizard", "neg") },
+        count(num(obj(data).retryable), "baris", "Perbaiki lalu unggah ulang di Pelunasan", "neg") },
     // K3 (owner 17 Okt): tiga tile profil Kasir. Angka = angka layar /kasir (lib/kasir/ringkasan memakai rumus KPI layar yang sama).
     kasirSelisih: { title: "Selisih belum dijelaskan", subtitle: "Hari ini: orang dan uang tak teralokasi", href: "/kasir", source: "kasir", icon: "alert", pick: (data) => {
         const d = obj(data);
@@ -169,7 +292,7 @@ export const TILES = {
         const lampau = tanggal.some((t) => t !== str(d.tanggal));
         return count(num(hari.jumlah), "hari", `${hariIni ? "Termasuk hari ini · terlama" : "Terlama"} ${tanggal[0] ? tanggalPendek(tanggal[0]) : "-"}${lampau ? " · perlu dibuka OM/Admin" : ""}`, "warn");
     } },
-    userTanpaGrup: { title: "User tanpa grup", subtitle: "Masih memakai akses role lama", href: "/admin/users", source: "users", icon: "users", pick: (data) =>
+    userTanpaGrup: { title: "User tanpa grup", subtitle: "Masih memakai hak akses lama", href: "/admin/users", source: "users", icon: "users", pick: (data) =>
         count(rows(obj(data).users).filter((u) => !u.groupId && !u.banned).length, "user", "Tetapkan grup akses", "info") },
 } satisfies Record<string, TileSpec>;
 export type TileId = keyof typeof TILES;
@@ -178,36 +301,40 @@ export type TileId = keyof typeof TILES;
 // (AM-014/015/047), Webhook & Kotak Tugas (BL-34), Capaian/Insentif (cakupan BL-26), rute & kunjungan salesman (BL-28),
 // Transfer menunggu (FastAPI hanya per tanggal), Outlet tanpa area (kueri hitung baru), Sync Accurate (belum ada endpoint).
 export const PROFILE_TILES: Record<string, TileId[]> = {
-    admin: ["userTanpaGrup"],
-    finance: ["pembayaranOff"],
+    admin: ["otomatis", "kasus", "temuan", "tutupHari", "retur", "perbaikan", "userTanpaGrup"],
+    finance: ["setuju", "kas", "gaji", "umum", "pemasok", "tutupBuku", "temuan", "pembayaranOff", "promoAccounting", "kasus", "tutupHari"],
     salesman: [],
-    sm: ["persetujuanOff", "dikembalikan"],
-    claim: ["reviewKlaim", "outstanding", "siapTutup"],
-    fakturist: ["antrean", "batchTinjau", "selisih"],
-    gudang: ["wave", "exception", "kanvas"],
-    incaso: ["pelunasanTidakPasti", "pelunasanGagal"],
+    sm: ["setuju", "persetujuanOff", "promoSm", "dikembalikan", "tindakanSales", "kasus", "janji", "saya"],
+    hrd: ["hrd", "setuju", "gaji", "rekrutmen", "kinerja", "latih", "saya", "temuan", "kasus"],
+    claim: ["reviewKlaim", "outstanding", "siapTutup", "dana", "kasus"],
+    fakturist: ["antrean", "batchTinjau", "selisih", "kasus", "retur"],
+    gudang: ["wave", "exception", "kanvas", "pengiriman", "retur", "isiGudang", "temuan"],
+    pembelian: ["pembelian", "setuju", "isiGudang", "retur", "kasus", "janji", "temuan"],
+    driver: ["jalan"],
+    incaso: ["pelunasanTidakPasti", "pelunasanGagal", "kasus", "temuan", "tutupHari", "pengiriman"],
     // S7-3: profil dari grup utama; kosong (bukan gabungan) supaya tidak memuat tugas peran lain. Tile Kasir (K3) HANYA di profil kasir:
     // OM/Admin/Finance memegang kasir.view tetapi tidak mendapat tile ini (owner 17 Okt) — tanpa profil pun tidak masuk UNION_ORDER.
-    spv: [],
-    om: [],
-    kasir: ["kasirSelisih", "kasirBelumSetor", "kasirBelumTutup"],
+    spv: ["tindakanSales", "kasus", "saya"],
+    umum: ["umum", "setuju", "dokumen", "pemasok", "saya", "temuan", "kasus"],
+    om: ["setuju", "manajemen", "gaji", "umum", "pemasok", "dokumen", "rekrutmen", "tutupBuku", "temuan", "kasus", "dana", "tutupHari", "pengiriman", "perbaikan", "otomatis", "saya"],
+    kasir: ["kasirSelisih", "kasirBelumSetor", "kasirBelumTutup", "pengiriman"],
 };
 
 /** Tile tanpa angka per peran (pintasan / aplikasi luar). Tanpa `href` = informasi saja (bukan tautan). */
 export type LinkTile = { title: string; subtitle: string; href?: string; icon: string; footer: string };
 export const PROFILE_LINKS: Record<string, LinkTile[]> = {
     incaso: [
-        { title: "Unggah pelunasan", subtitle: "Wizard langkah 1", href: "/pelunasan", icon: "upload", footer: "Format Pelunasan Internal ke Accurate" },
-        { title: "Cek incaso", subtitle: "Aplikasi desktop", icon: "monitor", footer: "AR Incaso Checker di PC Anda; hasilnya Excel lokal, tanpa angka di sini" },
+        { title: "Unggah pelunasan", subtitle: "Langkah 1 di Pelunasan", href: "/pelunasan", icon: "upload", footer: "Format Pelunasan Internal ke Accurate" },
+        { title: "Cek incaso", subtitle: "Aplikasi desktop", icon: "monitor", footer: "Buka AR Incaso Checker di komputer Anda; hasilnya berkas Excel" },
     ],
 };
 export const linksFor = (profileId: string | undefined, permKeys: ReadonlySet<string>) =>
     (profileId ? PROFILE_LINKS[profileId] ?? [] : []).filter((l) => !l.href || canAccessPathWithKeys(l.href, permKeys));
-const UNION_ORDER: TileId[] = ["antrean", "batchTinjau", "selisih", "wave", "exception", "kanvas", "persetujuanOff", "reviewKlaim", "pembayaranOff", "outstanding", "siapTutup", "dikembalikan", "userTanpaGrup"];
+const UNION_ORDER: TileId[] = ["jalan", "kasus", "antrean", "batchTinjau", "selisih", "wave", "exception", "kanvas", "persetujuanOff", "promoSm", "promoAccounting", "reviewKlaim", "pembayaranOff", "outstanding", "siapTutup", "dikembalikan", "pengiriman", "retur", "isiGudang", "pembelian", "manajemen", "tutupBuku", "temuan", "kas", "dana", "janji", "tutupHari", "hrd", "gaji", "rekrutmen", "kinerja", "latih", "umum", "pemasok", "dokumen", "otomatis", "perbaikan", "userTanpaGrup"];
 
 /** Tile peran yang sumber DAN halaman tujuannya boleh dibuka; tanpa profil = gabungan tugas dari izin (maks 6). */
 export function tilesFor(profileId: string | undefined, permKeys: ReadonlySet<string>): TileId[] {
-    const allowed = (id: TileId) => permKeys.has(SOURCES[TILES[id].source].perm) && canAccessPathWithKeys(TILES[id].href, permKeys);
+    const allowed = (id: TileId) => bolehSumber(TILES[id].source, permKeys) && canAccessPathWithKeys(TILES[id].href.split("?")[0], permKeys);
     if (profileId && PROFILE_TILES[profileId]) return PROFILE_TILES[profileId].filter(allowed);
     return UNION_ORDER.filter(allowed).slice(0, 6);
 }
@@ -288,7 +415,7 @@ export const CARDS: Record<string, CardSpec> = {
 
 export function cardFor(profileId: string | undefined, permKeys: ReadonlySet<string>): CardSpec | undefined {
     const card = profileId ? CARDS[profileId] : undefined;
-    return card && permKeys.has(SOURCES[card.source].perm) ? card : undefined;
+    return card && bolehSumber(card.source, permKeys) ? card : undefined;
 }
 
 /** Tanggal hari ini di WITA (YYYY-MM-DD), bukan UTC: 00.00–07.59 WITA masih "kemarin" di UTC. */

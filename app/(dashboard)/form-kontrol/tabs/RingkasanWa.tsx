@@ -12,6 +12,7 @@ import { useCallback, useState } from "react";
 import { Eye, RefreshCw, Save, Send } from "lucide-react";
 import { Button, MessageStrip, Section, Skeleton, StatusBadge } from "@/components/fiori/core";
 import { ConfirmDialog, useLoad, type Load } from "@/components/fiori/interactive";
+import { tanggalWita } from "@/lib/tampil";
 import { ambilFk, tulisFk, useIzinFk } from "../shared";
 
 type Grup = { id: string; nama: string };
@@ -20,12 +21,17 @@ type Hasil = { tanggal: string; pada: string; pemicu: string; terkirim: string[]
 type Data = { siap: boolean; status: string; galat: string | null; grupWa: Grup[]; penerima: Penerima[]; grup: Record<string, { chatId: string; nama: string }>; hasil: Hasil | null };
 
 const KET_STATUS: Record<string, string> = {
-    "BELUM DIPASANG": "Server WA belum dipasang di VPS (WA_URL kosong). Ringkasan tidak dikirim.",
+    "BELUM DIPASANG": "Server WA belum dipasang (untuk IT: WA_URL kosong). Ringkasan tidak dikirim.",
     "TIDAK TERJANGKAU": "Server WA tidak menjawab. Ringkasan tidak terkirim sampai server WA hidup lagi.",
-    SCAN_QR_CODE: "Nomor bot belum ditautkan: pindai kode QR di dasbor server WA dengan WhatsApp nomor bot.",
+    SCAN_QR_CODE: "Nomor bot belum terhubung: pindai kode QR di dasbor server WA dengan WhatsApp nomor bot.",
     STARTING: "Server WA sedang menyala; muat ulang sebentar lagi.",
     FAILED: "Sesi WA gagal; mulai ulang sesi di dasbor server WA.",
     STOPPED: "Sesi WA berhenti; mulai sesi di dasbor server WA.",
+};
+/** Status server WA -> label lencana; nilai mentahnya tetap dipakai kode. */
+const LABEL_STATUS: Record<string, string> = {
+    "BELUM DIPASANG": "Belum dipasang", "TIDAK TERJANGKAU": "Tidak menjawab", SCAN_QR_CODE: "Perlu pindai QR", STARTING: "Sedang menyala",
+    FAILED: "Gagal", STOPPED: "Berhenti", WORKING: "Tersambung", "TIDAK DIKENAL": "Belum diketahui",
 };
 /** Jawaban GET apa pun bentuknya (server lama / galat proxy) tidak boleh merusak tab Hierarki: bagian yang tidak dikenal = kosong. */
 function bacaData(j: Record<string, unknown>): Data {
@@ -49,13 +55,13 @@ export default function RingkasanWa() {
 
     // Saat memuat ulang data lama tetap tampil (useLoad); tanpa data sama sekali = galat atau kerangka.
     const d = load.data;
-    if (!d) return <Section title="Ringkasan WA 16.30">{load.status === "galat" ? <MessageStrip tone="neg" title={load.error ?? "Setelan Ringkasan WA belum berhasil dimuat."} /> : <Skeleton rows={3} />}</Section>;
+    if (!d) return <Section title="Ringkasan WA 16.30"><div className="fi-sect-in">{load.status === "galat" ? <MessageStrip tone="neg" title={load.error ?? "Setelan Ringkasan WA belum berhasil dimuat."} /> : <Skeleton rows={3} />}</div></Section>;
     const pilihan = draf ?? Object.fromEntries(Object.entries(d.grup).map(([k, v]) => [k, v.chatId]));
     const berubah = draf !== null && d.penerima.some((p) => (draf[p.kunci] ?? "") !== (d.grup[p.kunci]?.chatId ?? ""));
     const namaGrup = (id: string) => d.grupWa.find((g) => g.id === id)?.nama ?? Object.values(d.grup).find((g) => g.chatId === id)?.nama ?? id;
     const siapKirim = d.status === "WORKING";
     const nTerpeta = d.penerima.filter((p) => pilihan[p.kunci]).length;
-    const alasanKirim = izin ?? (!siapKirim ? "Server WA belum siap." : nTerpeta === 0 ? "Belum ada grup terpilih." : berubah ? "Simpan pemetaan dulu." : undefined);
+    const alasanKirim = izin ?? (!siapKirim ? "Server WA belum siap." : nTerpeta === 0 ? "Belum ada grup yang dipilih." : berubah ? "Simpan pilihan grup dulu." : undefined);
 
     const jalan = async (nama: string, f: () => Promise<void>) => {
         setSibuk(nama); setInfo(null);
@@ -63,8 +69,8 @@ export default function RingkasanWa() {
     };
     const simpan = () => jalan("simpan", async () => {
         const grup = Object.fromEntries(d.penerima.map((p) => [p.kunci, pilihan[p.kunci] ? { chatId: pilihan[p.kunci], nama: namaGrup(pilihan[p.kunci]) } : null]));
-        await tulisFk("/api/form-kontrol/ringkasan-wa", { method: "PUT", body: { grup }, gagal: "Pemetaan grup belum tersimpan." });
-        setDraf(null); setInfo({ tone: "pos", teks: "Pemetaan grup tersimpan." }); muatUlang();
+        await tulisFk("/api/form-kontrol/ringkasan-wa", { method: "PUT", body: { grup }, gagal: "Pilihan grup belum tersimpan." });
+        setDraf(null); setInfo({ tone: "pos", teks: "Pilihan grup tersimpan." }); muatUlang();
     });
     const pratinjau = (hanya?: string[]) => jalan("pratinjau", async () => {
         const r = await fetch("/api/form-kontrol/ringkasan-wa", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ aksi: "pratinjau", hanya }) });
@@ -81,11 +87,12 @@ export default function RingkasanWa() {
                 <Button icon={<Send className="fi-icon" aria-hidden />} disabled={Boolean(alasanKirim)} disabledReason={alasanKirim}
                     onClick={() => setKirim(true)}>Kirim sekarang</Button>
             </>}>
-            <p className="fi-small">Nomor bot: <StatusBadge tone={siapKirim ? "pos" : "neg"}>{siapKirim ? "Tersambung" : d.status}</StatusBadge>{" "}
+            <div className="fi-sect-in">
+            <p className="fi-small">Nomor bot: <StatusBadge tone={siapKirim ? "pos" : "neg"}>{LABEL_STATUS[d.status] ?? d.status}</StatusBadge>{" "}
                 {!siapKirim && (KET_STATUS[d.status] ?? d.galat ?? "")}</p>
-            <p className="fi-small fi-muted">Masukkan nomor bot ke grup WhatsApp tim, lalu pilih grupnya di bawah. Grup SPV menerima rincian per salesman (kunjungan, order, tagih vs Form Tagihan, laporan sore); grup SM menerima satu baris per SPV.</p>
+            <p className="fi-small fi-muted">Masukkan nomor bot ke grup WhatsApp tim, lalu pilih grupnya. Grup SPV menerima rincian per salesman, grup SM satu baris per SPV.</p>
             {info && <MessageStrip tone={info.tone} title={info.teks} onClose={() => setInfo(null)} />}
-            <table className="fi-table">
+            <div className="overflow-x-auto"><table className="fi-table">
                 <thead><tr><th scope="col">Penerima</th><th scope="col">Grup WhatsApp</th><th scope="col"><span className="sr-only">Aksi</span></th></tr></thead>
                 <tbody>
                     {d.penerima.map((p) => {
@@ -106,24 +113,25 @@ export default function RingkasanWa() {
                         );
                     })}
                 </tbody>
-            </table>
-            {berubah && <Button variant="primary" icon={<Save className="fi-icon" aria-hidden />} busy={sibuk === "simpan"} disabled={Boolean(izin)} disabledReason={izin} onClick={simpan}>Simpan pemetaan grup</Button>}
-            {d.hasil && <p className="fi-small">Terakhir ({d.hasil.pemicu}, {jam(d.hasil.pada)}, ringkasan {d.hasil.tanggal}): terkirim {d.hasil.terkirim.length}
-                {d.hasil.lewati.length > 0 && `, tanpa salesman ${d.hasil.lewati.length}`}{d.hasil.gagal.length > 0 && `, GAGAL ${d.hasil.gagal.length}: ${d.hasil.gagal.map((g) => `${g.kunci} (${g.pesan})`).join("; ")}`}</p>}
+            </table></div>
+            {berubah && <Button variant="primary" className="justify-self-start" icon={<Save className="fi-icon" aria-hidden />} busy={sibuk === "simpan"} disabled={Boolean(izin)} disabledReason={izin} onClick={simpan}>Simpan pilihan grup</Button>}
+            {d.hasil && <p className="fi-small">Terakhir ({d.hasil.pemicu}, {jam(d.hasil.pada)}, ringkasan {tanggalWita(d.hasil.tanggal)}): terkirim {d.hasil.terkirim.length}
+                {d.hasil.lewati.length > 0 && `, tanpa salesman ${d.hasil.lewati.length}`}{d.hasil.gagal.length > 0 && `, gagal ${d.hasil.gagal.length}: ${d.hasil.gagal.map((g) => `${g.kunci} (${g.pesan})`).join("; ")}`}</p>}
             {pesan && (
-                <div className="fi-sect">
-                    <Button variant="tertiary" onClick={() => setPesan(null)}>Tutup pratinjau</Button>
+                <div className="grid gap-3">
+                    <Button className="justify-self-start" onClick={() => setPesan(null)}>Tutup pratinjau</Button>
                     {pesan.map((m) => (
                         <figure key={m.kunci}>
                             <figcaption className="fi-small"><strong>{m.kunci.replace(":", " ")}</strong>{pilihan[m.kunci] ? ` → ${namaGrup(pilihan[m.kunci])}` : " (tidak dikirimi)"}</figcaption>
-                            <pre className="fi-small" style={{ whiteSpace: "pre-wrap" }}>{m.teks ?? "Tidak ada salesman berjadwal hari ini — tidak dikirim."}</pre>
+                            <pre className="fi-small" style={{ whiteSpace: "pre-wrap" }}>{m.teks ?? "Tidak ada salesman berjadwal hari ini, jadi tidak dikirim."}</pre>
                         </figure>
                     ))}
                 </div>
             )}
+            </div>
             <ConfirmDialog open={kirim} onClose={() => setKirim(false)} title="Kirim ringkasan hari ini sekarang?"
-                description="Pesan WhatsApp sungguhan dikirim ke grup terpilih. Pengiriman otomatis 16.30 tetap berjalan (bisa terkirim dua kali bila dikirim manual sebelum 16.30)."
-                facts={[["Grup terpilih", String(nTerpeta)], ["Server WA", d.status]]} confirmLabel="Kirim sekarang" confirmDisabled={izin}
+                description="Pesan WhatsApp langsung dikirim ke grup yang dipilih. Kiriman otomatis 16.30 tetap berjalan, jadi grup bisa menerima dua kali."
+                facts={[["Grup terpilih", String(nTerpeta)], ["Server WA", LABEL_STATUS[d.status] ?? d.status]]} confirmLabel="Kirim sekarang" confirmDisabled={izin}
                 onConfirm={async () => {
                     const r = await fetch("/api/form-kontrol/ringkasan-wa", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ aksi: "kirim" }) });
                     const j = await r.json().catch(() => null) as (Hasil & { error?: string }) | null;

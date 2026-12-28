@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as XLSX from "xlsx";
-import { angkaSel, generateSupportTemplate, parseLocaleNumber, parseSupportExcel, parseTargetExcel } from "./insentif-sales-excel.ts";
+import { angkaSel, bacaLembarProgres, generateSupportTemplate, parseLocaleNumber, parseSupportExcel, parseTargetExcel, tanggalSel } from "./insentif-sales-excel.ts";
 
 // XLSX.write({type:"array"}) mengembalikan ArrayBuffer, meski tipenya di repo ini di-cast
 // sebagai Uint8Array. Terima dua-duanya supaya test menguji parser, bukan cast itu.
@@ -140,4 +140,31 @@ test("sel galat Excel (#DIV/0!, #N/A) di kolom angka ditolak; di kolom teks teta
     XLSX.utils.book_append_sheet(wb2, sup, "S");
     const [s] = parseSupportExcel(toArrayBuffer(XLSX.write(wb2, { bookType: "xlsx", type: "array" }) as Uint8Array), "sales");
     assert.ok(Number.isNaN(s.supportAmount), `support #N/A -> ${s.supportAmount}`);
+});
+
+/** [nomor baris di berkas, kode, tanggal, DPP] sesudah dibaca. */
+const progres = (buf: ArrayBuffer) => bacaLembarProgres(buf).map(({ nomor, isi }) => [nomor, isi.KODE_SALESMAN, tanggalSel(isi.TANGGAL), angkaSel(isi.DPP)]);
+const teks = (s: string) => toArrayBuffer(new TextEncoder().encode(s));
+
+test("laporan CSV dibaca apa adanya: 533.000 tetap lima ratus tiga puluh tiga ribu, tanggal dibaca hari lebih dulu", () => {
+    assert.deepEqual(progres(teks("KODE_SALESMAN,TANGGAL,DPP\n0012,03/12/2026,533.000\nS1,15/12/2026,1.533.000\nS1,2026-12-15,533000\nS1,15-12-2026,533.5\n")), [
+        [2, "0012", "2026-12-03", 533_000], [3, "S1", "2026-12-15", 1_533_000], [4, "S1", "2026-12-15", 533_000], [5, "S1", "2026-12-15", 533.5],
+    ]);
+    assert.deepEqual(progres(teks("KODE_SALESMAN;TANGGAL;DPP\nS1;5/1/2026;533.000,00\n;;\nS1;31/12/26 08:15;-1.234.567,89\n")), [
+        [2, "S1", "2026-01-05", 533_000], [4, "S1", "2026-12-31", -1_234_567.89],
+    ]);
+});
+
+test("laporan .xlsx tidak berubah: sel tanggal, nomor seri, dan angka asli; teks tanggal kini terbaca", () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+        ["KODE_SALESMAN", "TANGGAL", "DPP"], ["S1", new Date(2026, 11, 15), 533.125], ["S1", 46371, 1_533_000], ["S1", "05/12/2026", "533.000"], ["S1", "2026-12-15", "#N/A"],
+    ], { cellDates: true }), "A");
+    assert.deepEqual(progres(XLSX.write(wb, { type: "array", bookType: "xlsx" })), [
+        [2, "S1", "2026-12-15", 533.125], [3, "S1", "2026-12-15", 1_533_000], [4, "S1", "2026-12-05", 533_000], [5, "S1", "2026-12-15", NaN],
+    ]);
+});
+
+test("tanggal yang tidak terbaca = null, bukan tanggal lain", () => {
+    for (const t of ["32/12/2026", "12/15/2026", "31/02/2026", "besok", "15 Desembr"]) assert.equal(tanggalSel(t), null, t);
 });

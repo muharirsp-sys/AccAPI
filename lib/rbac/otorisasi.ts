@@ -74,7 +74,7 @@ export function evaluasiPenjaga(sebelum: ReadonlySet<string>, sesudah: ReadonlyS
         return new GalatOtorisasi(409, "AKSES_SENDIRI", "Anda tidak bisa mencabut akses kelola user milik Anda sendiri.");
     }
     if (sebelum.size > 0 && sesudah.size === 0) {
-        return new GalatOtorisasi(409, "ADMIN_TERAKHIR", "Ditolak: tidak akan tersisa user aktif yang bisa mengelola user (users.manage).");
+        return new GalatOtorisasi(409, "ADMIN_TERAKHIR", "Ditolak: minimal satu user aktif harus tetap bisa mengelola user.");
     }
     return null;
 }
@@ -94,7 +94,7 @@ export async function transaksiOtorisasi<T>(aktorId: string | null, fn: (tx: Tx)
         const sebelum = await adminAktif(tx);
         if (aktorId && !sebelum.has(aktorId)) {
             const [ada] = await tx.select({ id: user.id }).from(user).where(eq(user.id, aktorId)).limit(1);
-            if (ada) throw new GalatOtorisasi(403, "IZIN_BERUBAH", "Izin Anda berubah sejak permintaan dibuat. Muat ulang halaman.");
+            if (ada) throw new GalatOtorisasi(403, "IZIN_BERUBAH", "Izin Anda baru saja berubah. Muat ulang halaman.");
         }
         const hasil = await fn(tx);
         const putusan = evaluasiPenjaga(sebelum, await adminAktif(tx), aktorId);
@@ -116,7 +116,7 @@ export async function anggotaTunggal(tx: Tx, groupId: string, userIds?: readonly
 
 export function tolakGrupTerakhir(users: Array<{ id: string; name: string }>) {
     if (users.length) {
-        throw new GalatOtorisasi(409, "GRUP_TERAKHIR", "Ditolak: user tidak boleh tanpa grup (akan jatuh ke akses role lama). Nonaktifkan user untuk mencabut akses.", { users });
+        throw new GalatOtorisasi(409, "GRUP_TERAKHIR", "Ditolak: user tidak boleh tanpa grup. Nonaktifkan user untuk mencabut akses.", { users });
     }
 }
 
@@ -142,7 +142,7 @@ export async function cabutSesi(tx: Tx, userId: string): Promise<number> {
 export async function userTarget(tx: Tx, userId: string) {
     const [u] = await tx.select({ id: user.id, name: user.name, email: user.email, role: user.role, banned: user.banned, banExpires: user.banExpires })
         .from(user).where(eq(user.id, userId)).limit(1);
-    if (!u) throw new GalatOtorisasi(404, "USER_TIDAK_ADA", "User tidak ditemukan");
+    if (!u) throw new GalatOtorisasi(404, "USER_TIDAK_ADA", "User tidak ditemukan.");
     return u;
 }
 

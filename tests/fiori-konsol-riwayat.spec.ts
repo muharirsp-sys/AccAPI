@@ -37,15 +37,15 @@ async function kirim504(page: Page, routeKey: string, tulis: string, rows: Array
     await page.goto("/api-wrapper", { timeout: 90_000 });
     // Isian terkunci (inert) sampai kartu sesi membaca database aktif.
     await expect(page.getByRole("button", { name: "Kirim ke Accurate…" })).toBeEnabled({ timeout: 90_000 });
-    await page.getByLabel("Endpoint API").selectOption(routeKey);
+    await page.getByLabel("Jenis data (endpoint API)").selectOption(routeKey);
     await page.getByLabel("Payload JSON").fill(JSON.stringify(rows));
     await page.getByRole("button", { name: "Kirim ke Accurate…" }).click();
     await page.getByRole("dialog", { name: `Kirim ${rows.length} baris ke Accurate?` }).getByRole("button", { name: `Kirim ${rows.length} baris` }).click();
     await expect(page.getByText(/Selesai dengan|Digabung dari beberapa kiriman per tahap/).first()).toBeVisible({ timeout: 30_000 });
     // Log galat hanya ada bila ada tahap gagal, diunduh lewat tombol (audit desain 001 No 7); tanpa tombol = semua baris dianggap berhasil.
-    const tombol = page.getByRole("button", { name: "Unduh log galat" });
+    const tombol = page.getByRole("button", { name: "Unduh daftar yang gagal" });
     const d = await tombol.isVisible() ? (await Promise.all([page.waitForEvent("download"), tombol.click()]))[0] : null;
-    const log = d ? XLSX.utils.sheet_to_json<Record<string, string>>(XLSX.readFile(await d.path()).Sheets["Error Log"]) : [];
+    const log = d ? XLSX.utils.sheet_to_json<Record<string, string>>(XLSX.readFile(await d.path()).Sheets["Yang gagal"]) : [];
     const status = d ? log.map((x) => x.Status) : ["(tanpa Excel log: semua baris dihitung terposting)"];
     // Konfirmasi riwayat tampil di log respons (`_confirmedFromHistory`) atau Excel ("BERHASIL (TERKONFIRMASI HISTORI ACCURATE)").
     const terkonfirmasi = /_confirmedFromHistory|TERKONFIRMASI/.test(await page.locator("body").innerText()) || status.some((x) => x.includes("TERKONFIRMASI"));
@@ -57,7 +57,7 @@ test("retur 504: tidak memanggil riwayat sales-receipt, baris tetap TIDAK DIKETA
     const r = await kirim504(page, "salesReturnBulkSave", "/api/sales-return/bulk-save.do", rows);
     expect.soft(r.proxy.filter((p) => p.includes("sales-receipt"))).toEqual([]);
     expect.soft(r.terkonfirmasi).toBe(false);
-    expect(r.status).toEqual(["TIDAK DIKETAHUI (cek Accurate sebelum kirim ulang)", "TIDAK DIKETAHUI (cek Accurate sebelum kirim ulang)"]);
+    expect(r.status).toEqual(["Tidak diketahui (cek Accurate sebelum kirim ulang)", "Tidak diketahui (cek Accurate sebelum kirim ulang)"]);
 });
 
 test("pembayaran pembelian 504 + riwayat sales-receipt yang fakturnya cocok: TIDAK boleh TERKONFIRMASI", async ({ page }) => {
@@ -65,5 +65,5 @@ test("pembayaran pembelian 504 + riwayat sales-receipt yang fakturnya cocok: TID
     const r = await kirim504(page, "purchasePaymentBulkSave", "/api/purchase-payment/bulk-save.do", rows);
     expect.soft(r.proxy.filter((p) => p.includes("sales-receipt"))).toEqual([]);
     expect.soft(r.terkonfirmasi, "baris dipastikan dari riwayat sales-receipt").toBe(false);
-    expect(r.status).toEqual(["TIDAK DIKETAHUI (cek Accurate sebelum kirim ulang)", "TIDAK DIKETAHUI (cek Accurate sebelum kirim ulang)"]);
+    expect(r.status).toEqual(["Tidak diketahui (cek Accurate sebelum kirim ulang)", "Tidak diketahui (cek Accurate sebelum kirim ulang)"]);
 });

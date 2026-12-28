@@ -44,17 +44,17 @@ export const claimWorkflowTransitions = {
     mark_ready: {
         dari: [claimWorkflowStatuses.draft, claimWorkflowStatuses.needRevision],
         ke: claimWorkflowStatuses.readyToSubmit,
-        tolak: "Mark Ready hanya tersedia saat status Draft atau Need Revision.",
+        tolak: "hanya berkas Draf atau Perlu revisi yang bisa ditandai siap dikirim.",
     },
     return_to_draft: {
         dari: [claimWorkflowStatuses.readyToSubmit],
         ke: claimWorkflowStatuses.draft,
-        tolak: "Return to Draft hanya tersedia saat status Ready to Submit.",
+        tolak: "hanya berkas Siap dikirim yang bisa dikembalikan ke draf.",
     },
     submit_to_principal: {
         dari: [claimWorkflowStatuses.readyToSubmit],
         ke: claimWorkflowStatuses.submittedToPrincipal,
-        tolak: "Submit to Principal hanya tersedia saat status Ready to Submit.",
+        tolak: "hanya berkas Siap dikirim yang bisa dikirim ke principal.",
     },
 } as const satisfies Record<string, { dari: readonly ClaimWorkflowStatus[]; ke: ClaimWorkflowStatus; tolak: string }>;
 

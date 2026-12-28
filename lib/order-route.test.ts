@@ -48,6 +48,7 @@ export async function denganDb<T>(keys: string[], tabel: Map<Tabel, unknown[]>, 
                 return Object.assign(p, { returning: async () => (tabel.get(t) ?? []).slice(0, 1) });
             },
         }),
+        execute: async () => ({ rows: [] }), // kunci antrean kredit (invoice-outbox-actions antrekan)
         insert: (t: Tabel) => ({
             values: (values: unknown) => {
                 catat.insert.push({ tabel: t, values });

@@ -16,6 +16,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { offBatch, offBatchItem, offPayment } from "@/db/schema";
 import { offFinanceStatuses } from "@/lib/off-program-control/constants";
+import { labelStatus } from "@/lib/opc-ui";
 
 type DbExecutor = Pick<typeof db, "select">;
 
@@ -62,7 +63,7 @@ export async function getOffFinanceGateForNoClaim(
             totalPaid: 0,
             isFullyPaid: false,
             nominalSource: "none",
-            reason: "OFF Batch tidak ditemukan.",
+            reason: "Pengajuan OFF tidak ditemukan.",
         };
     }
 
@@ -107,11 +108,11 @@ export async function getOffFinanceGateForNoClaim(
     let reason: string | null = null;
     if (!isPaid) {
         if (!financeStatusIsPaid) {
-            reason = `Menunggu validasi keuangan OFF Program. No Claim baru bisa dibuat setelah Finance OFF Paid. Status saat ini: ${batch.financeStatus}.`;
+            reason = `No Claim baru bisa dibuat setelah Keuangan melunasi pengajuan OFF ini. Status saat ini: ${labelStatus(batch.financeStatus)}.`;
         } else if (totalNominal <= 0) {
-            reason = "Finance status Paid tetapi total nominal OFF belum valid (0). No Claim baru bisa dibuat setelah total nominal item tersedia.";
+            reason = "Pengajuan OFF sudah ditandai lunas, tetapi total nominalnya masih 0. No Claim baru bisa dibuat setelah nominal itemnya terisi.";
         } else if (!isFullyPaid) {
-            reason = `Finance status Paid tetapi total pembayaran belum sesuai total nominal (${totalPaid.toLocaleString("id-ID")} / ${totalNominal.toLocaleString("id-ID")}). No Claim baru bisa dibuat setelah seluruh nominal terbayar.`;
+            reason = `Pengajuan OFF sudah ditandai lunas, tetapi baru dibayar Rp ${totalPaid.toLocaleString("id-ID")} dari Rp ${totalNominal.toLocaleString("id-ID")}. No Claim baru bisa dibuat setelah semuanya terbayar.`;
         }
     }
 

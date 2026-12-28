@@ -5,9 +5,9 @@
  *   Menggantikan GroupManagement.tsx (gaya inline + hex, confirm, simpan langsung).
  * Caller: app/(dashboard)/admin/groups/page.tsx (gerbang users.manage).
  * Dependensi: GET|POST /api/admin/groups, GET|PATCH|DELETE /api/admin/groups/[id], POST|DELETE /api/admin/groups/[id]/members,
- *   GET /api/admin/groups/[id]/history, GET /api/admin/users/permissions; lib/rbac(/registry); config/workspace-navigation (nama halaman
+ *   GET /api/admin/groups/[id]/history, GET /api/admin/users/permissions, GET /api/pelatihan?bagian=syarat (pelatihan yang disyaratkan izin grup); lib/rbac(/registry); config/workspace-navigation (nama halaman
  *   tujuan); lib/tampil (KOSONG); components/admin/*, components/fiori/*.
- * Main Functions: AksesGrup.
+ * Main Functions: AksesGrup, SyaratPelatihan.
  * Side Effects: HTTP tulis ke API admin (zona auth). beforeunload saat ada draf izin/info.
  * TERBUKA (server): PATCH grup tidak menerima/mencatat alasan cabut users.manage (kontrak §5.8) — karena itu dialog TIDAK meminta
  *   isian alasan (tidak boleh mewajibkan isian yang dibuang); konfirmasinya tegas lewat peringatan + tombol "Simpan dan cabut Kelola user".
@@ -27,11 +27,12 @@ import { labelRole, perkiraanRole, selisihIzin } from "@/components/admin/admin-
 import { HOME_ITEM, WORKSPACE_GROUPS, activeNavigationItem } from "@/config/workspace-navigation";
 import { actionLabels, permissionKeyLabel, permissionModuleLabels } from "@/lib/rbac";
 import { KOSONG as KOSONG_TEKS } from "@/lib/tampil";
-import { CAPABILITY_KEYS, PERMISSION_MODULES, PERMISSION_REGISTRY, isValidPermissionKey, moduleAllOn, toggleModuleKeys, type PermissionModule } from "@/lib/rbac/registry";
+import { CAPABILITY_KEYS, PERMISSION_MODULES, PERMISSION_REGISTRY, isValidPermissionKey, moduleAllOn, moduleKhusus, toggleModuleKeys, type PermissionModule } from "@/lib/rbac/registry";
 
 type Anggota = { userId: string; userName: string; userEmail: string; isPrimary: boolean };
 type DetailGrup = { group: { id: string; name: string; description: string | null; isPreset: boolean }; permissions: string[]; members: Anggota[] };
-type Draf = { name: string; description: string; perms: Set<string> };
+/** `dasar` = izin yang terlihat saat mulai diubah. Yang dikirim selisihnya, jadi izin yang ditambahkan admin lain sesudah itu tidak tercabut. */
+type Draf = { name: string; description: string; perms: Set<string>; dasar: Set<string> };
 type Dialog = "simpan" | "hapus" | "baru" | "buang" | "tambah" | { keluar: string };
 
 const AKSI = actionLabels as Record<string, string>;
@@ -61,12 +62,13 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
     const groups = grupL.data?.groups ?? [];
     const users = userL.data?.users ?? [];
     const det = detailL.data && detailL.data.group.id === pilihId ? detailL.data : null;
-    // Kunci di DB yang tak ada di registry (usang) tidak tampil dan tidak ikut draf: dikirim TANPA kunci itu (server menolak KUNCI_TIDAK_VALID),
-    // diumumkan di Object Page dan di dialog selisih, dan tercatat dicabut oleh server saat izin disimpan.
-    const asli: Draf | null = det ? { name: det.group.name, description: det.group.description ?? "", perms: new Set(det.permissions.filter(isValidPermissionKey)) } : null;
+    // Kunci di DB yang tak ada di registry (usang) tidak tampil dan tidak ikut draf: diumumkan di Object Page dan di dialog selisih, lalu ikut
+    // dicabut (dan tercatat) saat izin disimpan.
+    const izinAsli = new Set(det?.permissions.filter(isValidPermissionKey));
+    const asli: Draf | null = det ? { name: det.group.name, description: det.group.description ?? "", perms: izinAsli, dasar: izinAsli } : null;
     const usang = det ? det.permissions.filter((k) => !isValidPermissionKey(k)).sort() : [];
     const nilai = draf ?? asli;
-    const sel = asli && nilai ? selisihIzin(asli.perms, nilai.perms) : { ditambah: [], dicabut: [] };
+    const sel = nilai ? selisihIzin(nilai.dasar, nilai.perms) : { ditambah: [], dicabut: [] };
     const infoBerubah = Boolean(asli && nilai && (nilai.name.trim() !== asli.name || nilai.description.trim() !== asli.description));
     const izinBerubah = sel.ditambah.length + sel.dicabut.length > 0;
     const berubah = izinBerubah || infoBerubah;
@@ -146,7 +148,7 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
         try {
             await jalankan(async () => {
                 const r = await tulisAdmin<{ added: boolean; role?: string | null }>(`/api/admin/groups/${det.group.id}/members`, "POST", { userId: tambahId });
-                const role = u && r.role !== undefined && r.role !== u.role ? ` Role identitas ${u.name} kini ${labelRole(r.role)}.` : "";
+                const role = u && r.role !== undefined && r.role !== u.role ? ` Peran akun ${u.name} kini ${labelRole(r.role)}.` : "";
                 return r.added ? `${u?.name ?? "User"} ditambahkan ke ${det.group.name}.${role}` : `${u?.name ?? "User"} sudah anggota ${det.group.name}; tidak ada yang berubah.`;
             });
             setTambahId("");
@@ -174,8 +176,8 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                     <ul className="fi-list" style={{ display: "block" }} aria-label="Daftar grup">
                         {tampil.map((g) => (
                             <li key={g.id} className="fi-wl-row">
-                                <ListItem doc={`${g.permCount} izin · ${g.memberCount} anggota`} title={g.name} meta={g.description || undefined} current={g.id === pilihId} onClick={() => buka(g.id)}
-                                    badge={<StatusBadge tone={g.isPreset ? "neu" : "info"}>{g.isPreset ? "Preset" : "Custom"}</StatusBadge>} />
+                                <ListItem nama={g.name} title={`${g.permCount} izin, ${g.memberCount} anggota`} meta={g.description || undefined} current={g.id === pilihId} onClick={() => buka(g.id)}
+                                    badge={<StatusBadge tone={g.isPreset ? "neu" : "info"}>{g.isPreset ? "Bawaan" : "Buatan sendiri"}</StatusBadge>} />
                             </li>
                         ))}
                     </ul>
@@ -212,24 +214,24 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                     actions={
                         // Aksi destruktif di header objek (bukan footer): footer Draf hanya memuat Batal + Simpan, selalu muat 390 px (tinjauan S7a #1).
                         <Button variant="tertiary" icon={<Trash2 className="fi-icon" aria-hidden />} disabled={det.group.isPreset || Boolean(kunciAnggota)}
-                            disabledReason={det.group.isPreset ? "Grup preset tidak bisa dihapus" : kunciAnggota} onClick={() => setDialog("hapus")}>Hapus grup…</Button>
+                            disabledReason={det.group.isPreset ? "Grup bawaan tidak bisa dihapus" : kunciAnggota} onClick={() => setDialog("hapus")}>Hapus grup…</Button>
                     }
-                    status={<StatusBadge tone={det.group.isPreset ? "neu" : "info"}>{det.group.isPreset ? "Preset" : "Custom"}</StatusBadge>}
+                    status={<StatusBadge tone={det.group.isPreset ? "neu" : "info"}>{det.group.isPreset ? "Bawaan" : "Buatan sendiri"}</StatusBadge>}
                     attributes={[
                         { label: "Izin", value: String(asli?.perms.size ?? 0) },
                         { label: "Anggota", value: String(det.members.length) },
-                        { label: "Jenis", value: det.group.isPreset ? "Preset: nama terkunci, tidak bisa dihapus" : "Custom" },
+                        { label: "Jenis", value: det.group.isPreset ? "Bawaan: nama tidak bisa diubah, tidak bisa dihapus" : "Custom" },
                     ]} />
                 <AnchorBar anchors={[{ id: "g-izin", label: "Izin" }, { id: "g-anggota", label: "Anggota" }, { id: "g-info", label: "Info" }, { id: "g-riwayat", label: "Riwayat" }]} />
-                {detailL.status === "galat" && <MessageStrip tone="neg" title="Gagal memuat ulang detail grup.">{detailL.error} Yang tampil hasil sebelumnya; simpan terkunci. <Button variant="tertiary" onClick={muatDetail}>Coba lagi</Button></MessageStrip>}
-                {det.group.isPreset && <MessageStrip tone="info">Grup preset: izinnya bisa diubah di sini, tetapi kembali ke bawaan bila seed preset dijalankan dengan reset.</MessageStrip>}
+                {detailL.status === "galat" && <MessageStrip tone="neg" title="Gagal memuat ulang detail grup.">{detailL.error} Yang tampil hasil sebelumnya; belum bisa menyimpan. <Button variant="tertiary" onClick={muatDetail}>Coba lagi</Button></MessageStrip>}
+                {det.group.isPreset && <MessageStrip tone="info">Grup bawaan: izinnya bisa diubah di sini, tetapi kembali seperti semula bila IT menyetel ulang grup bawaan.</MessageStrip>}
 
-                <Section id="g-izin" title="Izin" subtitle={`${nilai.perms.size} kunci aktif · label tugas; garis putus = kunci kapabilitas, dicentang satu per satu`}>
+                <Section id="g-izin" title="Izin" subtitle={`${nilai.perms.size} izin aktif. Izin khusus (bergaris putus-putus) harus dicentang satu per satu.`}>
                     <div className="fi-sect-in">
-                        {kunciSimpan && <p className="fi-small fi-why">Terkunci: {kunciSimpan}.</p>}
+                        {kunciSimpan && <p className="fi-small fi-why">Belum bisa diubah: {kunciSimpan}.</p>}
                         {usang.length > 0 && (
-                            <MessageStrip tone="info" title={`Grup ini memuat ${usang.length} kunci usang (tidak dikenal registry).`}>
-                                {usang.join(", ")}. Kunci itu tidak tampil di daftar dan dibuang saat Anda menyimpan perubahan izin; riwayat mencatatnya sebagai dicabut.
+                            <MessageStrip tone="info" title={`Grup ini memuat ${usang.length} izin lama yang sudah tidak dipakai aplikasi.`}>
+                                {usang.join(", ")}. Izin itu tidak tampil di daftar dan ikut dihapus saat Anda menyimpan perubahan; di riwayat tercatat sebagai dicabut.
                             </MessageStrip>
                         )}
                         {nilai.perms.size === 0 && <MessageStrip tone="info" title="Grup ini belum punya izin.">Centang izin per modul. Anggota grup tanpa izin hanya melihat Beranda.</MessageStrip>}
@@ -243,9 +245,9 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                                     <fieldset key={mod} style={{ border: "1px solid var(--line)", borderRadius: "var(--r-md)", padding: "6px 10px 10px", margin: 0, minWidth: 0 }}>
                                         <legend style={{ padding: "0 4px" }}>
                                             <label className="fi-check">
-                                                <input type="checkbox" aria-label={`Semua izin ${label}`} checked={semua} disabled={Boolean(kunciSimpan)}
-                                                    ref={(el) => { if (el) el.indeterminate = nyala > 0 && !semua; }} onChange={() => toggleModul(mod)} />
-                                                <b>{label}</b><span className="fi-small fi-subtle">{nyala}/{aksi.length}</span>
+                                                <input type="checkbox" aria-label={`Semua izin ${label}`} checked={semua} disabled={Boolean(kunciSimpan) || (moduleKhusus(mod) && !nyala)}
+                                                    ref={(el) => { if (el) el.indeterminate = nyala > 0 && (!semua || nyala < aksi.length && moduleKhusus(mod)); }} onChange={() => toggleModul(mod)} />
+                                                <b>{label}</b><span className="fi-small fi-subtle">{nyala}/{aksi.length}{moduleKhusus(mod) && !nyala ? ", dicentang satu per satu" : ""}</span>
                                             </label>
                                         </legend>
                                         <ul className="fi-chips" style={{ margin: 0 }}>
@@ -257,18 +259,18 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                                                 return (
                                                     <li key={key}>
                                                         {/* Target sentuh 44 px di pointer kasar (audit No 45); tanda +/− juga terbaca pembaca layar (No 140d). */}
-                                                        <label className="fi-chip pointer-coarse:min-h-11" title={kunciAdmin ? "Tidak bisa dicabut dari grup preset Admin" : key} data-tone={tanda ? "warn" : undefined}
+                                                        <label className="fi-chip pointer-coarse:min-h-11" title={kunciAdmin ? "Tidak bisa dicabut dari grup bawaan Admin" : key} data-tone={tanda ? "warn" : undefined}
                                                             style={cap ? { borderStyle: "dashed" } : undefined}>
                                                             <input type="checkbox" aria-label={`${permissionKeyLabel(key)}${tanda === "+" ? " (akan ditambah)" : tanda ? " (akan dicabut)" : ""}`} checked={nilai.perms.has(key)}
                                                                 disabled={Boolean(kunciSimpan) || kunciAdmin} onChange={() => toggleKunci(key)} />
                                                             {tanda && <span aria-hidden>{tanda}</span>}{AKSI[a] ?? a}
-                                                            {cap && <span className="sr-only"> (kunci kapabilitas)</span>}
+                                                            {cap && <span className="sr-only"> (izin khusus)</span>}
                                                         </label>
                                                     </li>
                                                 );
                                             })}
                                         </ul>
-                                        {adminPreset && mod === "users" && <p className="fi-small fi-subtle" style={{ marginTop: 6 }}>Manage terkunci: tidak bisa dicabut dari grup preset Admin.</p>}
+                                        {adminPreset && mod === "users" && <p className="fi-small fi-subtle" style={{ marginTop: 6 }}>Kelola tidak bisa dicabut dari grup bawaan Admin.</p>}
                                     </fieldset>
                                 );
                             })}
@@ -276,10 +278,12 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                     </div>
                 </Section>
 
-                <Section id="g-anggota" title="Anggota" subtitle={`${det.members.length} orang · izin berlaku pada permintaan berikutnya`}>
+                <SyaratPelatihan key={`${det.group.id}|${versi}`} grup={det.group.id} />
+
+                <Section id="g-anggota" title="Anggota" subtitle={`${det.members.length} orang · izin berlaku begitu mereka membuka halaman berikutnya`}>
                     <div className="fi-sect-in">
-                        {kunciAnggota && <p className="fi-small fi-why">Terkunci: {kunciAnggota}.</p>}
-                        {det.members.length === 0 ? <EmptyState title="Belum ada anggota" message="Tambahkan user; izin berlaku pada permintaan berikutnya." /> : (
+                        {kunciAnggota && <p className="fi-small fi-why">Belum bisa diubah: {kunciAnggota}.</p>}
+                        {det.members.length === 0 ? <EmptyState title="Belum ada anggota" message="Tambahkan user; izinnya berlaku begitu ia membuka halaman berikutnya." /> : (
                             <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }} aria-label={`Anggota ${det.group.name}`}>
                                 {anggotaUser.map(({ m, u }) => (
                                     <li key={m.userId} className="fi-btnrow" style={{ borderBottom: "1px solid var(--line)", paddingBottom: 8 }}>
@@ -313,7 +317,7 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                 <Section id="g-info" title="Info">
                     <div className="fi-sect-in">
                         <div className="fi-formgrid">
-                            <FormField label="Nama grup" help={det.group.isPreset ? "Nama grup preset terkunci." : undefined}>
+                            <FormField label="Nama grup" help={det.group.isPreset ? "Nama grup bawaan tidak bisa diubah." : undefined}>
                                 {(a11y) => <input {...a11y} className="fi-input" value={nilai.name} disabled={det.group.isPreset || Boolean(kunciSimpan)} onChange={(e) => ubah({ name: e.target.value })} />}
                             </FormField>
                             <FormField label="Deskripsi">
@@ -323,12 +327,12 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                     </div>
                 </Section>
 
-                <Section id="g-riwayat" title="Riwayat" subtitle="izin ditambah/dicabut, anggota, info; terbaru dulu">
+                <Section id="g-riwayat" title="Riwayat" subtitle="terbaru dulu">
                     <Riwayat key={`${det.group.id}-${versi}`} url={`/api/admin/groups/${det.group.id}/history`} sudut="grup" />
                 </Section>
 
                 <FooterToolbar message={berubah
-                    ? <span className="fi-sum"><b>+{sel.ditambah.length} −{sel.dicabut.length}</b> belum disimpan{infoBerubah ? " · info grup" : ""}</span>
+                    ? <span className="fi-sum"><b>{sel.ditambah.length} izin ditambah, {sel.dicabut.length} dicabut</b>, belum disimpan{infoBerubah ? " · info grup" : ""}</span>
                     : kunciSimpan ? <span className="fi-why">{kunciSimpan}</span> : undefined}>
                     {berubah && <Button variant="tertiary" onClick={() => setDraf(null)}>Batal perubahan</Button>}
                     <Button variant="primary" icon={<Save className="fi-icon" aria-hidden />} disabled={!berubah || Boolean(kunciSimpan) || (infoBerubah && !nilai.name.trim())}
@@ -340,14 +344,14 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
     return (
         <div className="fi-page" style={{ paddingBottom: 0 }}>
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Pengaturan</span></li><li><span aria-current="page">Kelola Akses Grup</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Pengaturan</span></li><li><span aria-current="page">Kelola Akses Grup</span></li></ol></nav>
                 <div className="fi-page-bar">
                     <h1>Kelola Akses Grup</h1>
                     <span className="fi-spacer" />
                     <Link className="fi-btn fi-btn--secondary" href="/admin/users">User dan Izin</Link>
                     <Button variant="primary" icon={<Plus className="fi-icon" aria-hidden />} onClick={() => { setBaru({ nama: "", deskripsi: "" }); setDialog("baru"); }}>Grup baru…</Button>
                 </div>
-                <p>Izin per modul untuk setiap grup. Izin user = gabungan semua grupnya. Selisih izin ditampilkan sebelum disimpan dan tercatat di riwayat.</p>
+                <p>Izin setiap user adalah gabungan izin semua grupnya. Perubahan ditampilkan sebelum disimpan dan tercatat di riwayat.</p>
             </header>
             {pesan && <MessageStrip tone={pesan.tone} title={pesan.teks} onClose={() => setPesan(null)} />}
             {grupL.status === "galat" && grupL.data && <MessageStrip tone="neg" title="Gagal memuat ulang grup.">{grupL.error} Daftar masih hasil sebelumnya. <Button variant="tertiary" onClick={cobaLagi}>Coba lagi</Button></MessageStrip>}
@@ -361,47 +365,47 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                     ...(nilai.name.trim() !== asli.name ? [["Nama", `${asli.name} → ${nilai.name.trim()}`] as [string, string]] : []),
                     ...(nilai.description.trim() !== asli.description ? [["Deskripsi", `${asli.description || KOSONG_TEKS} → ${nilai.description.trim() || KOSONG_TEKS}`] as [string, string]] : []),
                     ["Terkena", det.members.length ? `${det.members.length} anggota: ${daftarNama(det.members.map((m) => m.userName))}` : "Belum ada anggota"],
-                    ["Berlaku", "Pada permintaan berikutnya; tidak perlu masuk ulang"],
-                    ["Riwayat", "Kunci yang ditambah dan dicabut tercatat"],
+                    ["Berlaku", "Begitu user membuka halaman berikutnya; tidak perlu masuk ulang"],
+                    ["Riwayat", "Izin yang ditambah dan dicabut tercatat"],
                 ] : undefined}
                 onConfirm={() => jalankan(async () => {
                     if (!det || !nilai || !asli) return "";
                     await tulisAdmin(`/api/admin/groups/${det.group.id}`, "PATCH", {
-                        ...(izinBerubah ? { permissions: [...nilai.perms] } : {}),
+                        ...(izinBerubah ? { ubahIzin: { tambah: sel.ditambah, cabut: [...sel.dicabut, ...usang] } } : {}),
                         ...(infoBerubah ? { ...(det.group.isPreset ? {} : { name: nilai.name.trim() }), description: nilai.description.trim() } : {}),
                     });
                     setDraf(null);
-                    const izin = izinBerubah ? `${sel.ditambah.length} ditambah, ${sel.dicabut.length} dicabut${usang.length ? `, ${usang.length} kunci usang dibuang` : ""}` : "info diperbarui";
-                    return `Grup ${nilai.name.trim()} tersimpan: ${izin}; tercatat di riwayat. Berlaku untuk ${det.members.length} anggota pada permintaan berikutnya.`;
+                    const izin = izinBerubah ? `${sel.ditambah.length} ditambah, ${sel.dicabut.length} dicabut${usang.length ? `, ${usang.length} izin lama dihapus` : ""}` : "info diperbarui";
+                    return `Grup ${nilai.name.trim()} tersimpan: ${izin}; tercatat di riwayat. Berlaku untuk ${det.members.length} anggota begitu mereka membuka halaman berikutnya.`;
                 })}>
                 {sel.ditambah.length > 0 && (
                     <div>
                         <b className="fi-small">Ditambah ({sel.ditambah.length})</b>
-                        <ul aria-label="Izin ditambah" style={{ margin: "4px 0 0", paddingLeft: 18 }}>
-                            {sel.ditambah.map((k) => <li key={k} className="fi-small">+ {permissionKeyLabel(k)}{CAPABILITY_KEYS.has(k) ? " (kunci kapabilitas)" : ""}</li>)}
+                        <ul className="fi-titik" aria-label="Izin ditambah">
+                            {sel.ditambah.map((k) => <li key={k} className="fi-small">+ {permissionKeyLabel(k)}{CAPABILITY_KEYS.has(k) ? " (izin khusus)" : ""}</li>)}
                         </ul>
                     </div>
                 )}
                 {sel.dicabut.length > 0 && (
                     <div>
                         <b className="fi-small">Dicabut ({sel.dicabut.length})</b>
-                        <ul aria-label="Izin dicabut" style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                        <ul className="fi-titik" aria-label="Izin dicabut">
                             {sel.dicabut.map((k) => <li key={k} className="fi-small">− {permissionKeyLabel(k)}</li>)}
                         </ul>
                     </div>
                 )}
                 {izinBerubah && usang.length > 0 && (
                     <div>
-                        <b className="fi-small">Kunci usang dibuang ({usang.length})</b>
-                        <ul aria-label="Kunci usang dibuang" style={{ margin: "4px 0 0", paddingLeft: 18 }}>
-                            {usang.map((k) => <li key={k} className="fi-small">− {permissionKeyLabel(k)} (usang, tidak dikenal registry)</li>)}
+                        <b className="fi-small">Izin lama dihapus ({usang.length})</b>
+                        <ul className="fi-titik" aria-label="Izin lama dihapus">
+                            {usang.map((k) => <li key={k} className="fi-small">− {permissionKeyLabel(k)} (sudah tidak dipakai aplikasi)</li>)}
                         </ul>
-                        <p className="fi-small fi-subtle">Ada di grup ini tetapi sudah tidak terdaftar. Dikirim tanpa kunci itu; tercatat dicabut di riwayat.</p>
+                        <p className="fi-small fi-subtle">Ikut dicabut dan tercatat di riwayat.</p>
                     </div>
                 )}
                 {cabutKelola && (
-                    <MessageStrip tone="warn" title="Mencabut Kelola user (users.manage).">
-                        Anggota grup ini kehilangan pengelolaan user kecuali dari grup lain. Server menolak bila tidak tersisa admin aktif, atau bila akses Anda sendiri ikut hilang. Riwayat mencatat kunci yang dicabut dan siapa yang mencabutnya, bukan alasannya.
+                    <MessageStrip tone="warn" title="Mencabut izin Kelola user.">
+                        Anggota grup ini tidak bisa lagi mengelola user, kecuali lewat grup lain. Ditolak bila tidak tersisa admin aktif atau akses Anda sendiri ikut hilang. Riwayat mencatat siapa yang mencabut, bukan alasannya.
                     </MessageStrip>
                 )}
             </ConfirmDialog>
@@ -412,8 +416,8 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                 facts={det ? [
                     ["Anggota", det.members.length ? `${det.members.length}: ${daftarNama(det.members.map((m) => m.userName))}` : "0"],
                     ["Izin", String(det.permissions.length)],
-                    ["Akibat", "Izin dan keanggotaan grup ini dihapus; grup utama dan role identitas tiap anggota dihitung ulang"],
-                    ["Role identitas", perubahanRole.length ? `${perubahanRole.length} anggota berubah (rinci di atas)` : "Tidak ada anggota yang berubah"],
+                    ["Akibat", "Izin dan keanggotaan grup ini dihapus; grup utama dan peran akun tiap anggota bisa berubah"],
+                    ["Peran akun", perubahanRole.length ? `${perubahanRole.length} anggota berubah (rincian di atas)` : "Tidak ada anggota yang berubah"],
                     ["Riwayat", "Tetap terbaca sesudah grup dihapus"],
                 ] : undefined}
                 onConfirm={() => jalankan(async () => {
@@ -423,9 +427,9 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                     return `Grup ${det.group.name} dihapus.`;
                 })}>
                 {perubahanRole.length > 0 && (
-                    <MessageStrip tone="warn" title={`Role identitas lama berubah untuk ${perubahanRole.length} anggota.`}>
-                        <ul aria-label="Role identitas berubah" style={{ margin: "4px 0", paddingLeft: 18, listStyle: "disc" }}>{perubahanRole.map((t) => <li key={t}>{t}</li>)}</ul>
-                        Gerbang berbasis role (OPC, Klaim, Form Kontrol, dan sinkron Accurate bila akun sinkron khusus belum diatur) ikut berubah. Izin dari grup lain tidak berubah.
+                    <MessageStrip tone="warn" title={`Peran akun berubah untuk ${perubahanRole.length} anggota.`}>
+                        <ul className="fi-titik" aria-label="Peran akun yang berubah">{perubahanRole.map((t) => <li key={t}>{t}</li>)}</ul>
+                        Akses OFF Program Control, Klaim, Form Kontrol, dan sinkron Accurate (bila akun sinkron khusus belum diatur) ikut berubah. Izin dari grup lain tetap.
                     </MessageStrip>
                 )}
             </ConfirmDialog>
@@ -445,7 +449,7 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
             <ConfirmDialog open={dialog === "buang"} onClose={() => { setDialog(null); setPindahKe(undefined); setTujuan(null); }} tag="Perubahan" tone="negative"
                 title={`Buang perubahan pada grup ${asli?.name ?? ""}?`} confirmLabel="Buang perubahan"
                 facts={[
-                    ["Akibat", `${sel.ditambah.length + sel.dicabut.length} perubahan izin${infoBerubah ? " dan info grup" : ""} dikembalikan ke nilai tersimpan`],
+                    ["Akibat", `${sel.ditambah.length + sel.dicabut.length} perubahan izin${infoBerubah ? " dan info grup" : ""} dibatalkan`],
                     ...(tujuan ? [["Pindah ke", namaHalaman(tujuan)] as [string, string]] : []),
                 ]}
                 onConfirm={() => {
@@ -462,9 +466,9 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                 title={`Tambahkan ${calonPilih?.name ?? ""} ke ${det?.group.name ?? ""}?`} confirmLabel="Tambahkan" confirmDisabled={kunciAnggota} alasanTerlihat
                 facts={det && calonPilih ? [
                     ["User", `${calonPilih.name} (${calonPilih.email})`],
-                    ["Izin yang didapat", `${det.permissions.length} kunci izin grup ${det.group.name}; izin user = gabungan semua grupnya`],
-                    ["Role identitas", prTambah?.berubah ? `${labelRole(calonPilih.role)} → ${labelRole(prTambah.role)}` : "Tidak berubah"],
-                    ["Berlaku", "Pada permintaan berikutnya; tidak perlu masuk ulang"],
+                    ["Izin yang didapat", `${det.permissions.length} izin grup ${det.group.name}; izin user = gabungan semua grupnya`],
+                    ["Peran akun", prTambah?.berubah ? `${labelRole(calonPilih.role)} → ${labelRole(prTambah.role)}` : "Tidak berubah"],
+                    ["Berlaku", "Begitu user membuka halaman berikutnya; tidak perlu masuk ulang"],
                     ["Riwayat", "Tercatat di riwayat user dan grup"],
                 ] : undefined}
                 onConfirm={async () => { await tambahAnggota(); setDialog(null); }} />
@@ -472,4 +476,13 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
 
         </div>
     );
+}
+
+/** Pelatihan yang disyaratkan izin grup ini dan anggotanya yang belum lulus. Hanya mengingatkan: izinnya tidak dicabut. Gagal dibaca = disebutkan, supaya tidak dikira semua sudah lulus. */
+function SyaratPelatihan({ grup }: { grup: string }) {
+    const [load, ulang] = useLoad(useCallback(() => muatAdmin<{ rows: { materi: string; orang: string[] }[] }>(`/api/pelatihan?bagian=syarat&grup=${grup}`), [grup]));
+    if (load.status === "galat") return <MessageStrip tone="info" title="Syarat pelatihan grup ini belum terbaca.">{load.error} <Button variant="tertiary" onClick={ulang}>Coba lagi</Button></MessageStrip>;
+    const rows = load.data?.rows.filter((r) => r.orang.length) ?? [];
+    if (!rows.length) return null;
+    return <MessageStrip tone="warn" title="Ada anggota yang belum lulus pelatihan untuk izin grup ini."><ul className="fi-titik">{rows.map((r) => <li key={r.materi}>{r.materi}: {daftarNama(r.orang)}</li>)}</ul></MessageStrip>;
 }

@@ -38,7 +38,7 @@ let berjalan = false;
 
 /** Tarik Accurate (1 bulan s.d. tanggal) → baris + Excel. Tidak mengunggah apa pun. */
 export async function susunUnitama(tanggal: string) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal) || tanggal > hariIniWita()) throw new Error(`Tanggal tidak sah: ${tanggal}`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal) || tanggal > hariIniWita()) throw new Error(`Tanggal tidak benar: ${tanggal}`);
     if (berjalan) throw new Error("Laporan Unitama sedang disusun; coba lagi beberapa menit lagi.");
     berjalan = true;
     try {
@@ -99,7 +99,7 @@ async function kirimEmail(hasil: HasilUnitama) {
     await sendEmail({ to: adminEmail, subject: `[Lapdis Unitama] ${JUDUL[hasil.status]} ${tgl} (${hasil.sumber})`,
         text: [`Laporan penjualan Unitama Sari Mas 01–${tgl} ke lapdis.unitamasarimas.com`, `Status: ${hasil.status}`,
             hasil.baris && `Baris: ${hasil.baris.sales}`, hasil.dpp !== undefined && `Total Omset (DPP): Rp ${hasil.dpp.toLocaleString("id-ID")}`,
-            hasil.portal && `Portal: ${hasil.portal}`, ...hasil.galat.map((g) => `Galat: ${g}`), ...hasil.peringatan.map((p) => `Peringatan: ${p}`),
+            hasil.portal && `Portal: ${hasil.portal}`, ...hasil.galat.map((g) => `Kesalahan: ${g}`), ...hasil.peringatan.map((p) => `Peringatan: ${p}`),
             hasil.status === "ditahan" && "Closing akhir bulan tidak diunggah otomatis. Periksa pratinjau di web-super.online/laporan-harian (bagian Laporan Unitama), lalu jalankan \"Kirim Unitama manual\" di laptop owner.",
             hasil.status === "gagal" && "Percobaan otomatis untuk laporan ini: 19.30, 20.30, 21.30, lalu 08.00 dan 10.00 besok paginya. Bila percobaan 10.00 juga gagal, jalankan \"Kirim Unitama manual\" di laptop owner.",
             hasil.status === "revisi" && "USM meminta revisi: buka lapdis menu Laporan > Detail laporan itu untuk komentar lengkap dan unggah revisi.",
@@ -122,7 +122,7 @@ export async function catatUnitama(masuk: Partial<HasilUnitama>) {
         dpp: Number.isFinite(Number(masuk.dpp)) ? Number(masuk.dpp) : undefined, portal: masuk.portal ? String(masuk.portal).slice(0, 500) : undefined,
         galat: daftarTeks(masuk.galat), peringatan: daftarTeks(masuk.peringatan),
     };
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(hasil.tanggal)) throw new Error("tanggal wajib YYYY-MM-DD");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(hasil.tanggal)) throw new Error("Tanggal tidak benar.");
     await mkdir(DIR, { recursive: true });
     await appendFile(path.join(DIR, "log.jsonl"), `${JSON.stringify({ waktu: new Date().toISOString(), ...hasil })}\n`);
     if (hasil.status !== "uji" && (hasil.status !== "dilewati" || hasil.peringatan.length)) await kirimEmail(hasil);

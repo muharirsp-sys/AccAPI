@@ -15,6 +15,7 @@ import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { aksesNoo, lihatKtp } from "@/lib/form-kontrol/noo";
 import { jawabGalat } from "@/lib/order-cabang";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 const TANPA_SIMPAN = { "Cache-Control": "no-store, private", Pragma: "no-cache" };
 
@@ -28,7 +29,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
         if ("galat" in hasil) return jawabGalat(hasil.galat);
         return NextResponse.json({ ok: true, kode: hasil.kode, nik: hasil.nik, namaKtp: hasil.namaKtp,
             foto: `data:image/jpeg;base64,${hasil.foto.toString("base64")}` }, { headers: TANPA_SIMPAN });
-    } catch {
-        return NextResponse.json({ ok: false, error: "Internal server error" }, { status: 500, headers: TANPA_SIMPAN });
+    } catch (e) {
+        return galatRute("noo/[id]/ktp POST", e, { ok: false, error: "Internal server error" }, { headers: TANPA_SIMPAN });
     }
 }

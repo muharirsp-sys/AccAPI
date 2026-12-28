@@ -94,7 +94,7 @@ test.describe("Wave harian", () => {
         await page.goto("/rekapan-nota", NAV);
         const main = page.locator("main");
         await expect(main.getByRole("heading", { level: 1 })).toContainText("Rekapan Nota", NAV);
-        await expect(main.getByText("Pool reguler")).toBeVisible();
+        await expect(main.getByText("Daftar tunggu reguler")).toBeVisible();
         await expect(main.getByRole("link", { name: /Masalah terbuka/ })).toContainText("4");
         await expect(main.getByRole("link", { name: /Outlet tanpa area/ })).toContainText("19");
         const tabel = main.getByRole("table", { name: "Wave" });
@@ -107,9 +107,9 @@ test.describe("Wave harian", () => {
         // Unggah: galat tampil sebagai strip di halaman, daftar wave tetap terlihat, berkas tetap sebagai draf.
         await main.getByRole("button", { name: "Unggah file export…" }).click();
         const dlg = page.getByRole("dialog");
-        await expect(dlg.getByRole("button", { name: "Unggah ke pool" })).toBeDisabled();
+        await expect(dlg.getByRole("button", { name: "Unggah file" })).toBeDisabled();
         await dlg.getByLabel(/File export/).setInputFiles({ name: "Rincian Faktur 05-10.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("x") });
-        await dlg.getByRole("button", { name: "Unggah ke pool" }).click();
+        await dlg.getByRole("button", { name: "Unggah file" }).click();
         await expect(main.getByRole("alert")).toContainText("Tidak ada baris penjualan bruto");
         await expect(main.getByRole("alert")).toContainText("03/10/2026, 04/10/2026");
         await expect(tabel.getByRole("row")).toHaveCount(4);
@@ -140,12 +140,12 @@ test.describe("Wave harian", () => {
             await main.getByRole("button", { name: "Unggah file export…" }).first().click(NAV);
             await expect(page.getByRole("dialog")).toContainText("Tidak ditulis ulang; yang berubah setelah masuk wave dicatat sebagai masalah");
             await page.getByRole("dialog").getByLabel(/File export/).setInputFiles({ name: "Rincian Faktur sore.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("x") });
-            await page.getByRole("dialog").getByRole("button", { name: "Unggah ke pool" }).click();
-            const ok = main.getByRole("status").filter({ hasText: "87 nota baru masuk pool 06/10/2026" });
+            await page.getByRole("dialog").getByRole("button", { name: "Unggah file" }).click();
+            const ok = main.getByRole("status").filter({ hasText: "87 nota baru masuk daftar tunggu 06/10/2026" });
             await expect(ok).toBeVisible();
-            await expect(ok).toContainText("315 nota di file · 225 sudah ada di pool, dilewati · 1 berubah sebelum masuk wave, diganti isi terbaru");
-            await expect(ok).toContainText("File ini pernah diunggah; diproses ulang per nota.");
-            await expect(ok).toContainText("2 di pool berasal dari file yang lebih baru, tidak ditimpa");
+            await expect(ok).toContainText("315 nota di file · 225 sudah ada di daftar tunggu, dilewati · 1 berubah sebelum masuk wave, diganti isi terbaru");
+            await expect(ok).toContainText("File ini sudah pernah diunggah; notanya diperiksa lagi satu per satu.");
+            await expect(ok).toContainText("2 sudah terisi dari file yang lebih baru, tidak ditimpa");
             const selisih = main.getByText("2 nota berubah setelah masuk wave.");
             await expect(selisih).toBeVisible();
             await expect(main.getByRole("link", { name: "Wave Pagi 2" }).first()).toHaveAttribute("href", "/rekapan-nota/wave/317");
@@ -165,7 +165,7 @@ test.describe("Wave harian", () => {
         await expect(main.getByRole("status").filter({ hasText: "Memuat daftar wave" })).toBeVisible(NAV);
         await expect(main.getByText("Belum ada wave")).toHaveCount(0);
         release();
-        await expect(main.getByRole("status").filter({ hasText: /Belum ada nota .* di pool/ })).toBeVisible();
+        await expect(main.getByRole("status").filter({ hasText: /Belum ada nota .* di daftar tunggu/ })).toBeVisible();
         await expect(main.getByLabel("Usulan BL-55")).toBeAttached(); // kotak varian hanya terlihat oleh Admin; kode BL ada di nama aksesibelnya
     });
 
@@ -204,9 +204,9 @@ test.describe("Object Page wave", () => {
         await expect(main.getByText("2 masalah isi per karton masih terbuka")).toBeVisible();
         // Baris dilepas: alasan, pelaku, jam (WITA).
         await expect(main.getByRole("table", { name: "Isi wave" })).not.toContainText("KN01380"); // saringan "Semua" = aktif saja
-        await main.getByRole("group", { name: "Saring isi wave" }).getByRole("button", { name: /Dilepas/ }).click();
+        await main.getByRole("group", { name: "Filter isi wave" }).getByRole("button", { name: /Dilepas/ }).click();
         await expect(main.getByRole("table", { name: "Isi wave" })).toContainText("Dilepas 06/10/2026 09.40 · Bayu · outlet tutup");
-        await main.getByRole("group", { name: "Saring isi wave" }).getByRole("button", { name: /Semua/ }).click();
+        await main.getByRole("group", { name: "Filter isi wave" }).getByRole("button", { name: /Semua/ }).click();
         await expect(main.getByRole("list", { name: "Riwayat" }).or(main.locator(".fi-hist"))).toContainText("Merilis wave");
         await page.screenshot({ path: "test-results/fiori-rekapan-wave-rilis.png", fullPage: true });
 
@@ -221,9 +221,9 @@ test.describe("Object Page wave", () => {
         await page.screenshot({ path: "test-results/fiori-rekapan-wave-lepas-galat.png" });
         await dlg.getByRole("button", { name: "Batal" }).click();
 
-        // Batalkan wave (BL-25): alasan wajib, menyebut jumlah nota yang kembali ke pool.
+        // Batalkan wave (BL-25): alasan wajib, menyebut jumlah nota yang kembali ke daftar tunggu.
         await main.getByRole("button", { name: "Batalkan wave…" }).click();
-        await expect(page.getByRole("dialog")).toContainText("Kembali ke pool");
+        await expect(page.getByRole("dialog")).toContainText("Kembali ke daftar tunggu");
         await expect(page.getByRole("dialog")).toContainText("2 nota; bisa masuk wave lain hari ini");
         await expect(page.getByRole("dialog")).not.toContainText("belum mengembalikannya");
         await expect(page.getByRole("dialog").getByRole("button", { name: "Batalkan wave" })).toBeDisabled();
@@ -320,7 +320,7 @@ test.describe("Object Page wave", () => {
         expect(kiriman[0]).toEqual({ exceptionId: 2, aksi: "isi", isi: 24 });
     });
 
-    test("BL-25: batal wave -> pesan menyebut nota yang kembali ke pool", async ({ page }) => {
+    test("BL-25: batal wave -> pesan menyebut nota yang kembali ke daftar tunggu", async ({ page }) => {
         let batal: unknown = null;
         await page.route(path("/api/rekapan-nota/wave/317"), (route) => {
             if (route.request().method() === "PATCH") { batal = route.request().postDataJSON(); return route.fulfill(json({ ok: true, status: "cancelled", notaKembali: 2 })); }
@@ -332,7 +332,7 @@ test.describe("Object Page wave", () => {
         await page.getByRole("dialog").getByLabel(/Alasan/).fill("Mobil rute A rusak");
         await page.getByRole("dialog").getByRole("button", { name: "Batalkan wave" }).click();
         expect(batal).toMatchObject({ aksi: "cancel", alasan: "Mobil rute A rusak" });
-        await expect(main.getByRole("status").filter({ hasText: "dibatalkan; 2 nota kembali ke pool" })).toBeVisible();
+        await expect(main.getByRole("status").filter({ hasText: "dibatalkan; 2 nota kembali ke daftar tunggu" })).toBeVisible();
     });
 
     test("draf: pool dengan cari/saring, Pilih semua hanya yang terlihat, footer Tambah N nota; Rilis dialog", async ({ page }) => {
@@ -348,12 +348,12 @@ test.describe("Object Page wave", () => {
         const rilis = main.locator(".fi-ftb").getByRole("button", { name: "Rilis wave…" });
         await expect(rilis).toBeDisabled();
         await expect(rilis).toHaveAttribute("title", "Tambahkan nota dulu");
-        const pool = main.getByRole("table", { name: "Pool" });
+        const pool = main.getByRole("table", { name: "Daftar tunggu" });
         await expect(pool.getByRole("row")).toHaveCount(4);
         await main.getByLabel("Salesman").selectOption("M-022 · Yusuf");
         await expect(pool.getByRole("row")).toHaveCount(2);
         await pool.getByLabel("Pilih semua baris").check();
-        await main.getByRole("button", { name: /Hapus saringan Salesman/ }).click();
+        await main.getByRole("button", { name: /Hapus filter Salesman/ }).click();
         await expect(pool.getByRole("row")).toHaveCount(4);
         await pool.getByLabel("Pilih INV/2610/KN01402").check();
         await expect(main.locator(".fi-ftb")).toContainText("2 dipilih");
@@ -385,7 +385,7 @@ test.describe("Object Page wave", () => {
 test.describe("Nota kanvas", () => {
     test("per salesman; nota di wave reguler tidak bisa dipilih; 409 tampil di halaman; nihil lewat dialog", async ({ page }) => {
         await page.route(path("/api/rekapan-nota/kanvas"), (route) => {
-            if (route.request().method() === "POST") return route.fulfill(json({ error: "Sebagian nota sudah masuk wave reguler. Lepas dulu (take-out) sebelum ditandai kanvas.", bentrok: [{ no_nota: "INV/2610/KN01386", nama: "Pagi 1" }] }, 409));
+            if (route.request().method() === "POST") return route.fulfill(json({ error: "Sebagian nota sudah masuk wave reguler. Lepas dulu dari wavenya sebelum ditandai kanvas.", bentrok: [{ no_nota: "INV/2610/KN01386", nama: "Pagi 1" }] }, 409));
             return route.fulfill(json(KANVAS));
         });
         await page.setViewportSize({ width: 1366, height: 900 });
@@ -407,7 +407,7 @@ test.describe("Nota kanvas", () => {
         await expect(page.getByRole("dialog")).toContainText("INV/2610/KN01381 TK HARAPAN BARU");
         await page.getByRole("dialog").getByRole("button", { name: "Batal" }).click();
 
-        const nihil = main.getByRole("button", { name: "Nyatakan nihil…" });
+        const nihil = main.getByRole("button", { name: "Nyatakan tidak ada kanvas…" });
         await expect(nihil).toBeDisabled(); // masih ada 1 nota bertanda
         await expect(nihil).toHaveAttribute("title", "Masih ada nota bertanda kanvas");
     });
@@ -420,11 +420,11 @@ test.describe("Nota kanvas", () => {
         });
         await page.goto("/rekapan-nota/kanvas", NAV);
         const main = page.locator("main");
-        await expect(main.getByRole("status").filter({ hasText: /Belum ada nota .* di pool/ })).toBeVisible(NAV);
+        await expect(main.getByRole("status").filter({ hasText: /Belum ada nota .* di daftar tunggu/ })).toBeVisible(NAV);
         await expect(main.getByLabel("Usulan BL-57")).toBeAttached();
-        await main.getByRole("button", { name: "Nyatakan nihil…" }).click();
+        await main.getByRole("button", { name: "Nyatakan tidak ada kanvas…" }).click();
         await page.getByRole("dialog").getByLabel("Catatan").fill("Kanvaser M-014 cuti");
-        await page.getByRole("dialog").getByRole("button", { name: "Nyatakan nihil" }).click();
+        await page.getByRole("dialog").getByRole("button", { name: "Nyatakan tidak ada kanvas" }).click();
         expect(nihilBody).toMatchObject({ nihil: true, catatan: "Kanvaser M-014 cuti" });
         await expect(main.getByRole("status").filter({ hasText: "Dicatat: tidak ada nota kanvas" })).toBeVisible();
     });
@@ -445,13 +445,13 @@ test.describe("Mapping area", () => {
         await expect(tabel.getByRole("row")).toHaveCount(4);
         await main.getByLabel("Keyakinan").selectOption("TANPA");
         await expect(tabel.getByRole("row")).toHaveCount(2);
-        await main.getByRole("button", { name: /Hapus saringan Keyakinan/ }).click();
+        await main.getByRole("button", { name: /Hapus filter Keyakinan/ }).click();
         await tabel.getByLabel("Area final TK SUMBER REZEKI").fill("luar kota"); // input juga ada di daftar ponsel (tersembunyi)
         await expect(main.locator(".fi-ftb")).toContainText("1 diubah");
         await page.screenshot({ path: "test-results/fiori-rekapan-area-draf.png", fullPage: true });
         await main.getByRole("button", { name: "Simpan 1 outlet" }).click();
         expect(disimpan[0]).toMatchObject({ terima: [{ kode: "C-MRS0033", area: "LUAR KOTA" }] });
-        await expect(main.getByRole("status").filter({ hasText: "1 outlet dipetakan" })).toBeVisible();
+        await expect(main.getByRole("status").filter({ hasText: "1 outlet disimpan areanya" })).toBeVisible();
 
         await main.getByRole("button", { name: "Terima 1 usulan Tinggi…" }).click();
         await expect(page.getByRole("dialog")).toContainText("C-MKS0418 TK ANUGERAH");
@@ -490,7 +490,7 @@ test.describe("Mapping area", () => {
         const main = page.locator("main");
         await expect(main.getByRole("status").filter({ hasText: "Bisa sampai 2 menit" })).toBeVisible(NAV);
         release();
-        await expect(main.getByRole("alert")).toContainText("Antrean gagal dimuat");
+        await expect(main.getByRole("alert")).toContainText("Daftar outlet gagal dimuat");
         await expect(main.getByText("Semua outlet Heinz di nota sudah punya area")).toHaveCount(0);
         gagal = false;
         await main.getByRole("button", { name: "Coba lagi" }).click();

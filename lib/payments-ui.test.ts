@@ -6,7 +6,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ISIAN, angka, angkaJawaban, besokWita, bisaDiajukan, dalamRentang, galatTemplat, izinPembayaran, keYmd, kurangLengkap, namaAkun, nilaiAwal, pratinjauNomor, statusRekaman, tanggalTampil, type Rekaman } from "@/lib/payments-ui";
+import { ISIAN, alasanHubungkanCbd, cbdBerjalan, angka, angkaJawaban, besokWita, bisaDiajukan, dalamRentang, galatTemplat, izinPembayaran, keYmd, kurangLengkap, namaAkun, nilaiAwal, pratinjauNomor, statusRekaman, tanggalTampil, type Rekaman } from "@/lib/payments-ui";
 
 const LENGKAP: Rekaman = { record_id: "LPB-1", tipe_pengajuan: "LPB", no_lpb: "LPB-1", tgl_setor: "2026-10-07", principle: "PRINCIPLE A", tgl_invoice: "2026-10-06", jt_invoice: "2026-11-05", invoice_no: "INV-1", nilai_invoice: "12.500.000", locked_reason: "" };
 
@@ -159,4 +159,19 @@ test("nomor SPPD: cermin templat server; tanpa nomor urut / isian asing ditolak"
     assert.match(galatTemplat("SPA/PDSB/{year}") ?? "", /nomor urut/);
     assert.match(galatTemplat("{seq:03d}/{tahun}") ?? "", /tidak dikenal/);
     assert.equal(galatTemplat("{seq:03d}/SPA/PDSB/{roman_month}/{year}"), undefined);
+});
+
+test("owner 16 Des 2026: LPB bertanda CBD tidak bisa diajukan sampai dihubungkan; terhubung = terkunci; CBD berjalan bisa dihubungkan Finance ATAU admin SPPD", () => {
+    const lpb: Rekaman = { record_id: "L", tipe_pengajuan: "LPB", principle: "P", no_lpb: "L", tgl_setor: "2026-12-10", tgl_invoice: "2026-12-10", jt_invoice: "2026-12-30", invoice_no: "I", nilai_invoice: 1000, accurate_status: "belum_lunas" };
+    assert.equal(bisaDiajukan(lpb), true);
+    const tanda = { ...lpb, accurate_cbd: "CBD TGL 4/12/26" };
+    assert.deepEqual([statusRekaman(tanda), bisaDiajukan(tanda)], ["cbd_lepas", false]);
+    assert.deepEqual([statusRekaman({ ...tanda, status_pembayaran: "Ajukan Ulang" }), bisaDiajukan({ ...tanda, status_pembayaran: "Ajukan Ulang" })], ["cbd_lepas", false]);
+    assert.deepEqual([statusRekaman({ ...tanda, cbd_submission_id: "S1" }), bisaDiajukan({ ...lpb, cbd_submission_id: "S1" })], ["cbd", false]);
+    assert.equal(statusRekaman({ ...tanda, cbd_submission_id: "S1", accurate_status: "lunas" }), "lunas");
+    const cbd: Rekaman = { record_id: "C", tipe_pengajuan: "CBD", principle: "P", submission_id: "S1", status_pembayaran: "Sudah Transfer" };
+    assert.equal(cbdBerjalan(cbd), true);
+    for (const x of [{ status_pembayaran: "Ajukan Ulang" }, { accurate_post_status: "posted" }, { submission_id: "" }, { tipe_pengajuan: "LPB" }]) assert.equal(cbdBerjalan({ ...cbd, ...x }), false, JSON.stringify(x));
+    assert.deepEqual([["finance.update"], ["payments.update"]].map(alasanHubungkanCbd), [undefined, undefined]);
+    assert.match(alasanHubungkanCbd(["payments.view", "finance.view"]) ?? "", /belum punya izin/);
 });

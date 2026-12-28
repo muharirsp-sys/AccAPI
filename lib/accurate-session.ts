@@ -165,10 +165,10 @@ export async function resolveSyncCredentials(): Promise<
     { creds: AccurateCredentials; error?: undefined } | { creds?: undefined; error: string }
 > {
     const userId = await syncUserId();
-    if (!userId) return { error: "Tidak ada sesi Accurate milik admin. Set ACCURATE_SYNC_USER_ID atau login Accurate sebagai admin di /sesi-accurate." };
+    if (!userId) return { error: "Belum ada sesi Accurate milik admin. Admin perlu masuk Accurate di halaman Sesi Accurate." };
 
     let session = await getAccurateSession(userId);
-    if (!session?.accessToken) return { error: "Tidak ada access token Accurate. Login ulang di /sesi-accurate." };
+    if (!session?.accessToken) return { error: "Sesi Accurate milik admin kosong. Admin perlu masuk ulang Accurate di halaman Sesi Accurate." };
     // X-Session-ID berumur pendek dan habis independen dari access token.
     try {
         if (!session.sessionHost || !session.sessionId) session = await ensureFreshAccurateSession(userId);
@@ -177,7 +177,7 @@ export async function resolveSyncCredentials(): Promise<
         throw e;
     }
     if (!session?.sessionHost || !session.sessionId || !session.accessToken) {
-        return { error: "Sesi Accurate tidak bisa di-refresh: access token kemungkinan sudah kadaluarsa. Login ulang di /sesi-accurate." };
+        return { error: "Sesi Accurate milik admin tidak bisa dibuka lagi; login Accurate-nya mungkin sudah kedaluwarsa. Admin perlu masuk ulang Accurate di halaman Sesi Accurate." };
     }
 
     const keKredensial = (s: NonNullable<typeof session>): AccurateCredentials | null => (s.sessionHost && s.sessionId
@@ -275,12 +275,12 @@ export function peringatanKredensialSistem(): Promise<string | null> {
 }
 
 async function hitungPeringatanSistem(): Promise<string | null> {
-    const AKIBAT = "Sampai itu, sinkron data, webhook faktur, stok terkini, dan detail faktur dari Accurate berhenti.";
+    const AKIBAT = "Sampai itu dilakukan, sinkron data, kiriman faktur otomatis, stok terkini, dan detail faktur dari Accurate berhenti.";
     try {
         const userId = await syncUserId();
-        if (!userId) return `Belum ada sesi Accurate milik admin. Masuk Accurate sebagai admin di /sesi-accurate. ${AKIBAT}`;
+        if (!userId) return `Belum ada sesi Accurate milik admin. Masuk Accurate sebagai admin di halaman Sesi Accurate. ${AKIBAT}`;
         const session = await getAccurateSession(userId);
-        if (!session?.accessToken) return `Sesi Accurate sistem kosong. Masuk ulang Accurate di /sesi-accurate. ${AKIBAT}`;
+        if (!session?.accessToken) return `Sesi Accurate milik admin kosong. Masuk ulang Accurate di halaman Sesi Accurate. ${AKIBAT}`;
         return (await periksaToken(session.accessToken, 5_000)) === false ? `${PESAN_TOKEN_MATI} ${AKIBAT}` : null;
     } catch (e) {
         console.warn("[accurate-session] peringatan kredensial sistem tidak terperiksa:", e instanceof Error ? e.name : typeof e);

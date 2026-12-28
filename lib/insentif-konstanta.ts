@@ -78,34 +78,34 @@ export interface KonstantaField {
  * apa pun yang ada di sini tanpa perlu diubah.
  */
 export const KONSTANTA_FIELDS: readonly KonstantaField[] = [
-    { path: "gt.pool1", grup: "Sales GT / TT", label: "Pool 1 principle", kind: "rp" },
-    { path: "gt.mix2", grup: "Sales GT / TT", label: "Pool 2 principle", kind: "rp" },
-    { path: "gt.mix3", grup: "Sales GT / TT", label: "Pool 3 principle", kind: "rp" },
-    { path: "gt.mix4", grup: "Sales GT / TT", label: "Pool 4 principle", kind: "rp" },
-    { path: "gt.mix5", grup: "Sales GT / TT", label: "Pool 5+ principle", kind: "rp", catatan: "Dipakai juga untuk n > 5 (cap)." },
-    { path: "gt.bobotAo", grup: "Sales GT / TT", label: "Bobot AO", kind: "rasio", catatan: "Bobot AO + Value idealnya 1,00." },
+    { path: "gt.pool1", grup: "Sales GT / TT", label: "Dana insentif 1 principal", kind: "rp" },
+    { path: "gt.mix2", grup: "Sales GT / TT", label: "Dana insentif 2 principal", kind: "rp" },
+    { path: "gt.mix3", grup: "Sales GT / TT", label: "Dana insentif 3 principal", kind: "rp" },
+    { path: "gt.mix4", grup: "Sales GT / TT", label: "Dana insentif 4 principal", kind: "rp" },
+    { path: "gt.mix5", grup: "Sales GT / TT", label: "Dana insentif 5 principal atau lebih", kind: "rp" },
+    { path: "gt.bobotAo", grup: "Sales GT / TT", label: "Bobot AO", kind: "rasio", catatan: "Bobot AO + Value sebaiknya 1,00." },
     { path: "gt.bobotValue", grup: "Sales GT / TT", label: "Bobot Value", kind: "rasio" },
-    { path: "gt.aoAmbang", grup: "Sales GT / TT", label: "Ambang AO (mode 240)", kind: "qty" },
-    { path: "gt.ambangBayar", grup: "Sales GT / TT", label: "Ambang bayar KPI", kind: "rasio", catatan: "Berlaku juga untuk Value/EC/OA di MT. IA MT punya ambang sendiri." },
+    { path: "gt.aoAmbang", grup: "Sales GT / TT", label: "Target AO untuk semua sales", kind: "qty", catatan: "Dipakai bila Target AO GT/TT tidak diambil dari berkas." },
+    { path: "gt.ambangBayar", grup: "Sales GT / TT", label: "Batas bayar KPI", kind: "rasio", catatan: "Berlaku juga untuk Value, EC, dan AO di MT. IA di MT punya batas sendiri." },
 
     { path: "mt.bobotValue", grup: "Sales MT", label: "Nominal Value", kind: "rp" },
     { path: "mt.bobotEc", grup: "Sales MT", label: "Nominal EC", kind: "rp" },
-    { path: "mt.bobotAo", grup: "Sales MT", label: "Nominal OA", kind: "rp" },
+    { path: "mt.bobotAo", grup: "Sales MT", label: "Nominal AO", kind: "rp" },
     { path: "mt.bobotIa", grup: "Sales MT", label: "Nominal IA", kind: "rp" },
-    { path: "mt.ambangIa", grup: "Sales MT", label: "Ambang bayar IA", kind: "rasio" },
+    { path: "mt.ambangIa", grup: "Sales MT", label: "Batas bayar IA", kind: "rasio" },
 
     { path: "spv.rate1", grup: "SPV", label: "Rate 1 principal", kind: "rp" },
-    { path: "spv.rateBase", grup: "SPV", label: "Rate konstanta", kind: "rp", catatan: "rate(n) = konstanta + faktor ÷ n, minimum = lantai." },
-    { path: "spv.rateFaktor", grup: "SPV", label: "Rate faktor", kind: "rp" },
-    { path: "spv.rateFloor", grup: "SPV", label: "Rate lantai", kind: "rp" },
-    { path: "spv.ambang", grup: "SPV", label: "Ambang bayar", kind: "rasio", catatan: "Semua-atau-tidak: di bawah ambang → Rp 0." },
+    { path: "spv.rateBase", grup: "SPV", label: "Rate dasar", kind: "rp", catatan: "Rate per principal = rate dasar + (rate tambahan ÷ jumlah principal), tidak kurang dari rate paling kecil." },
+    { path: "spv.rateFaktor", grup: "SPV", label: "Rate tambahan", kind: "rp" },
+    { path: "spv.rateFloor", grup: "SPV", label: "Rate paling kecil", kind: "rp" },
+    { path: "spv.ambang", grup: "SPV", label: "Batas bayar", kind: "rasio", catatan: "Di bawah batas ini tidak dibayar sama sekali (Rp 0)." },
 
-    { path: "sm.ambang1", grup: "SM", label: "Ambang strata 1", kind: "rasio" },
-    { path: "sm.nominal1", grup: "SM", label: "Nominal strata 1", kind: "rp" },
-    { path: "sm.ambang2", grup: "SM", label: "Ambang strata 2", kind: "rasio" },
-    { path: "sm.nominal2", grup: "SM", label: "Nominal strata 2", kind: "rp" },
-    { path: "sm.ambang3", grup: "SM", label: "Ambang strata 3", kind: "rasio" },
-    { path: "sm.nominal3", grup: "SM", label: "Nominal strata 3", kind: "rp" },
+    { path: "sm.ambang1", grup: "SM", label: "Batas tingkat 1", kind: "rasio" },
+    { path: "sm.nominal1", grup: "SM", label: "Nominal tingkat 1", kind: "rp" },
+    { path: "sm.ambang2", grup: "SM", label: "Batas tingkat 2", kind: "rasio" },
+    { path: "sm.nominal2", grup: "SM", label: "Nominal tingkat 2", kind: "rp" },
+    { path: "sm.ambang3", grup: "SM", label: "Batas tingkat 3", kind: "rasio" },
+    { path: "sm.nominal3", grup: "SM", label: "Nominal tingkat 3", kind: "rp" },
 
     { path: "pph.rate", grup: "PPh", label: "Tarif PPh", kind: "rasio" },
 ];
@@ -147,22 +147,22 @@ export function parseKonstanta(raw: unknown): Konstanta {
  */
 export function validateKonstanta(raw: unknown): string[] {
     const pesan: string[] = [];
-    if (raw == null || typeof raw !== "object" || Array.isArray(raw)) return ["konstanta harus berupa objek."];
+    if (raw == null || typeof raw !== "object" || Array.isArray(raw)) return ["Ketentuan insentif tidak terbaca. Muat ulang halaman, lalu coba lagi."];
     for (const f of KONSTANTA_FIELDS) {
         const [grup, nama] = f.path.split(".");
         const v = ambil(raw, grup, nama);
         if (v === undefined) continue; // tidak dikirim = pakai nilai tersimpan/bawaan
         if (typeof v !== "number" || !Number.isFinite(v) || v < 0) {
-            pesan.push(`${f.label} (${f.path}) harus angka >= 0.`);
+            pesan.push(`${f.grup}, ${f.label}: isi angka 0 atau lebih.`);
             continue;
         }
-        if (v > BATAS[f.kind]) pesan.push(`${f.label} (${f.path}) melebihi batas wajar ${BATAS[f.kind]}.`);
+        if (v > BATAS[f.kind]) pesan.push(`${f.grup}, ${f.label}: paling besar ${BATAS[f.kind].toLocaleString("id-ID")}.`);
     }
     // Urutan strata SM harus naik; kalau tidak, strata tengah tak akan pernah kena dan
     // pencapaian tinggi bisa dibayar lebih kecil dari pencapaian rendah.
     const k = parseKonstanta(raw);
     if (!(k.sm.ambang1 < k.sm.ambang2 && k.sm.ambang2 < k.sm.ambang3)) {
-        pesan.push("Ambang strata SM harus naik: strata 1 < 2 < 3.");
+        pesan.push("Batas tingkat SM harus naik: tingkat 1 < tingkat 2 < tingkat 3.");
     }
     if (k.gt.bobotAo + k.gt.bobotValue > 1.000001) {
         pesan.push("Bobot AO + Value tidak boleh lebih dari 1,00.");

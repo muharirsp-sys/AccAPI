@@ -39,7 +39,7 @@ const PAYMENT_NOTE_MAX = 500;
 export async function GET(_request: Request, context: Context) {
     const actor = await requireClaimSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     const gate = await requirePermissionH("claim_workflow.view");
     if (gate.response) return gate.response;
@@ -54,7 +54,7 @@ export async function GET(_request: Request, context: Context) {
             return NextResponse.json({
                 ok: false,
                 code: "CLAIM_SUBMISSION_NOT_FOUND",
-                error: "Claim Submission tidak ditemukan untuk workflow ini.",
+                error: "Berkas klaim tidak ditemukan. Muat ulang halaman.",
             }, { status: 404 });
         }
         const payments = await db
@@ -87,7 +87,7 @@ export async function GET(_request: Request, context: Context) {
         console.error("[CLAIM SUBMISSION PAYMENT LIST ERROR]", error);
         return NextResponse.json({
             ok: false,
-            error: "Gagal mengambil daftar pembayaran submission.",
+            error: "Daftar pembayaran gagal dimuat.",
         }, { status: 500 });
     }
 }
@@ -95,7 +95,7 @@ export async function GET(_request: Request, context: Context) {
 export async function POST(request: Request, context: Context) {
     const actor = await requireClaimSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     const gate = await requirePermissionH("claim_workflow.submit");
     if (gate.response) return gate.response;
@@ -113,7 +113,7 @@ export async function POST(request: Request, context: Context) {
         return NextResponse.json({
             ok: false,
             code: "PAYMENT_DATE_INVALID",
-            error: "paymentDate wajib diisi dengan format YYYY-MM-DD.",
+            error: "Tanggal diterima wajib diisi.",
         }, { status: 400 });
     }
     const paymentAmount = Number(body.paymentAmount);
@@ -121,21 +121,21 @@ export async function POST(request: Request, context: Context) {
         return NextResponse.json({
             ok: false,
             code: "PAYMENT_AMOUNT_INVALID",
-            error: "paymentAmount harus berupa angka lebih besar dari 0.",
+            error: "Nominal harus angka lebih dari 0.",
         }, { status: 400 });
     }
     if (body.paymentType !== undefined && body.paymentType !== null && typeof body.paymentType !== "string") {
         return NextResponse.json({
             ok: false,
             code: "PAYMENT_TYPE_INVALID",
-            error: "paymentType harus berupa teks.",
+            error: "Cara bayar tidak terbaca. Tulis ulang.",
         }, { status: 400 });
     }
     if (body.paymentNote !== undefined && body.paymentNote !== null && typeof body.paymentNote !== "string") {
         return NextResponse.json({
             ok: false,
             code: "PAYMENT_NOTE_INVALID",
-            error: "paymentNote harus berupa teks.",
+            error: "Catatan tidak terbaca. Tulis ulang.",
         }, { status: 400 });
     }
     const paymentType = typeof body.paymentType === "string" && body.paymentType.trim() !== ""
@@ -159,7 +159,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 404,
                         code: "CLAIM_SUBMISSION_NOT_FOUND",
-                        message: "Claim Submission tidak ditemukan untuk workflow ini.",
+                        message: "Berkas klaim tidak ditemukan. Muat ulang halaman.",
                     },
                 } as const;
             }
@@ -168,7 +168,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 409,
                         code: "CLAIM_PAYMENT_SUBMISSION_CLOSED",
-                        message: "Submission sudah Closed; pembayaran tidak dapat dicatat.",
+                        message: "Berkas ini sudah ditutup, jadi pembayaran tidak bisa dicatat.",
                     },
                 } as const;
             }
@@ -178,7 +178,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 422,
                         code: "CLAIM_PAYMENT_TOTAL_ZERO",
-                        message: "Total Claim submission harus lebih dari 0 sebelum mencatat pembayaran.",
+                        message: "Total klaim berkas harus lebih dari 0 sebelum pembayaran dicatat.",
                     },
                 } as const;
             }
@@ -187,7 +187,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 422,
                         code: "CLAIM_PAYMENT_NO_CLAIM_REQUIRED",
-                        message: "No Claim submission wajib ter-assign sebelum mencatat pembayaran.",
+                        message: "No Claim harus diisi sebelum pembayaran dicatat.",
                     },
                 } as const;
             }
@@ -196,7 +196,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 409,
                         code: "CLAIM_PAYMENT_INVALID_STATE",
-                        message: "Pembayaran hanya dapat dicatat saat submission Submitted to Principal atau Partially Paid.",
+                        message: "Pembayaran baru bisa dicatat setelah berkas Dikirim atau Dibayar sebagian.",
                     },
                 } as const;
             }
@@ -206,7 +206,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 409,
                         code: "CLAIM_PAYMENT_OVERPAYMENT",
-                        message: "Pembayaran melebihi sisa outstanding submission. Overpayment belum didukung.",
+                        message: "Nominal melebihi sisa tagihan berkas ini. Kelebihan bayar belum bisa dicatat.",
                     },
                 } as const;
             }
@@ -360,7 +360,7 @@ export async function POST(request: Request, context: Context) {
         console.error("[CLAIM SUBMISSION PAYMENT CREATE ERROR]", error);
         return NextResponse.json({
             ok: false,
-            error: "Gagal mencatat pembayaran submission.",
+            error: "Pembayaran gagal dicatat. Coba lagi.",
         }, { status: 500 });
     }
 }

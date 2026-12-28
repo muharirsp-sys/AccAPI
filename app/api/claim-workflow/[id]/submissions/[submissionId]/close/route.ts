@@ -44,13 +44,13 @@ const CLOSE_NOTE_MAX = 1000;
 export async function POST(request: Request, context: Context) {
     const actor = await requireClaimSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     if (actor.role !== "admin" && actor.role !== "claim") {
         return NextResponse.json({
             ok: false,
             code: "CLAIM_CLOSE_FORBIDDEN",
-            error: "Hanya role admin atau claim yang dapat menutup Claim Submission.",
+            error: "Hanya admin atau tim Klaim yang bisa menutup berkas klaim.",
         }, { status: 403 });
     }
 
@@ -62,7 +62,7 @@ export async function POST(request: Request, context: Context) {
         return NextResponse.json({
             ok: false,
             code: "CLAIM_CLOSE_NOTE_INVALID",
-            error: "Catatan close harus berupa teks.",
+            error: "Catatan penutupan tidak terbaca. Tulis ulang.",
         }, { status: 400 });
     }
     const note = body.note.trim().slice(0, CLOSE_NOTE_MAX);
@@ -70,7 +70,7 @@ export async function POST(request: Request, context: Context) {
         return NextResponse.json({
             ok: false,
             code: "CLAIM_CLOSE_NOTE_REQUIRED",
-            error: "Catatan close wajib diisi.",
+            error: "Catatan penutupan wajib diisi.",
         }, { status: 400 });
     }
 
@@ -88,7 +88,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 404,
                         code: "CLAIM_SUBMISSION_NOT_FOUND",
-                        message: "Claim Submission tidak ditemukan untuk workflow ini.",
+                        message: "Berkas klaim tidak ditemukan. Muat ulang halaman.",
                     },
                 } as const;
             }
@@ -98,7 +98,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 409,
                         code: "CLAIM_CLOSE_ALREADY_CLOSED",
-                        message: "Claim Submission sudah Closed.",
+                        message: "Berkas ini sudah ditutup.",
                     },
                 } as const;
             }
@@ -107,7 +107,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 409,
                         code: "CLAIM_CLOSE_CANCELLED",
-                        message: "Claim Submission sudah Cancelled, tidak dapat di-Close.",
+                        message: "Berkas ini sudah dibatalkan, jadi tidak bisa ditutup.",
                     },
                 } as const;
             }
@@ -116,7 +116,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 409,
                         code: "CLAIM_CLOSE_NOT_PAID",
-                        message: "Close hanya tersedia saat submission Paid.",
+                        message: "Berkas baru bisa ditutup setelah Lunas.",
                     },
                 } as const;
             }
@@ -127,7 +127,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 422,
                         code: "CLAIM_CLOSE_TOTAL_ZERO",
-                        message: "Total Claim submission harus lebih dari 0 sebelum Close.",
+                        message: "Total klaim berkas harus lebih dari 0 sebelum ditutup.",
                     },
                 } as const;
             }
@@ -136,7 +136,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 422,
                         code: "CLAIM_CLOSE_NO_CLAIM_REQUIRED",
-                        message: "No Claim wajib ter-assign sebelum Close.",
+                        message: "No Claim harus diisi sebelum ditutup.",
                     },
                 } as const;
             }
@@ -145,7 +145,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 422,
                         code: "CLAIM_CLOSE_CLAIM_LETTER_REQUIRED",
-                        message: "Claim Letter PDF submission wajib tersedia sebelum Close.",
+                        message: "Surat klaim harus dibuat sebelum ditutup.",
                     },
                 } as const;
             }
@@ -154,7 +154,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 422,
                         code: "CLAIM_CLOSE_SUMMARY_REQUIRED",
-                        message: "Claim Summary PDF submission wajib tersedia sebelum Close.",
+                        message: "Ringkasan harus dibuat sebelum ditutup.",
                     },
                 } as const;
             }
@@ -163,7 +163,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 422,
                         code: "CLAIM_CLOSE_RECEIPT_REQUIRED",
-                        message: "Kwitansi Claim PDF submission wajib tersedia sebelum Close.",
+                        message: "Kwitansi harus dibuat sebelum ditutup.",
                     },
                 } as const;
             }
@@ -184,7 +184,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 422,
                         code: "CLAIM_CLOSE_NO_ACTIVE_PAYMENT",
-                        message: "Minimal satu pembayaran aktif diperlukan sebelum Close.",
+                        message: "Harus ada paling sedikit satu pembayaran aktif sebelum ditutup.",
                     },
                 } as const;
             }
@@ -194,7 +194,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 422,
                         code: "CLAIM_CLOSE_TOTAL_PAID_INSUFFICIENT",
-                        message: "Total Paid submission belum mencapai Total Claim.",
+                        message: "Pembayaran belum mencapai total klaim berkas ini. Catat dulu pembayaran sisanya.",
                     },
                 } as const;
             }
@@ -203,7 +203,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 422,
                         code: "CLAIM_CLOSE_OUTSTANDING_NOT_ZERO",
-                        message: "Outstanding submission belum 0.",
+                        message: "Sisa tagihan berkas ini belum Rp 0, jadi belum bisa ditutup.",
                     },
                 } as const;
             }
@@ -311,7 +311,7 @@ export async function POST(request: Request, context: Context) {
         console.error("[CLAIM SUBMISSION CLOSE ERROR]", error);
         return NextResponse.json({
             ok: false,
-            error: "Gagal menutup Claim Submission.",
+            error: "Berkas gagal ditutup. Coba lagi.",
         }, { status: 500 });
     }
 }

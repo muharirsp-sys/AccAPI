@@ -25,8 +25,8 @@ export type CakupanPantau = {
     alasan: string | null;
 };
 
-export const ALASAN_TANPA_PROFIL = "Akun Anda belum terhubung ke profil sales, jadi belum ada principal yang bisa ditampilkan. Minta admin menautkan akun Anda ke kode sales.";
-export const ALASAN_TANPA_PRINCIPAL = "Profil sales Anda belum memuat principal yang dikenal sistem. Minta admin memeriksa principal di profil sales atau JKS Anda.";
+export const ALASAN_TANPA_PROFIL = "Akun Anda belum terhubung ke profil sales, jadi belum ada principal yang bisa ditampilkan. Minta admin menghubungkan akun Anda ke kode sales.";
+export const ALASAN_TANPA_PRINCIPAL = "Principal di profil sales Anda belum dikenali. Minta admin memeriksa principal di profil sales atau JKS Anda.";
 
 /**
  * Aturan cakupan (murni). `teks` = principal sales_profile + principal JKS aktif. Principal NONAKTIF tetap ikut: halaman ini baca saja dan

@@ -41,7 +41,7 @@ export async function POST(req: Request) {
         }
         const form = await req.formData().catch(() => null);
         const file = form?.get("file");
-        if (!(file instanceof File)) return NextResponse.json({ kode: "BERKAS_TIDAK_ADA", error: "Berkas xlsx (field `file`) tidak ditemukan." }, { status: 400 });
+        if (!(file instanceof File)) return NextResponse.json({ kode: "BERKAS_TIDAK_ADA", error: "Berkas Excel belum dipilih." }, { status: 400 });
         if (file.size > MAKS_BERKAS) return NextResponse.json({ kode: "BERKAS_TERLALU_BESAR", error: "Berkas maksimal 5 MB." }, { status: 413 });
         const wb = XLSX.read(Buffer.from(await file.arrayBuffer()), { type: "buffer" });
         const sheet = wb.Sheets[wb.SheetNames[0]];

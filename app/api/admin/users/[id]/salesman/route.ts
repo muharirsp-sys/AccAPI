@@ -94,7 +94,7 @@ export async function PUT(request: NextRequest, context: Context) {
     const kode = typeof body?.employeeNumber === "string" ? body.employeeNumber.trim().toUpperCase() : "";
     const konfirmasiGantiKode = body?.konfirmasiGantiKode === true;
     const pindahkanProfil = body?.pindahkanProfil === true;
-    if (!kode) return galat(400, "INPUT_TIDAK_VALID", "employeeNumber (nomor karyawan Accurate) wajib diisi");
+    if (!kode) return galat(400, "INPUT_TIDAK_VALID", "Pilih karyawan Accurate dulu.");
     const now = new Date();
     try {
         const h = await transaksiOtorisasi(actor.id, async (tx) => {
@@ -102,11 +102,11 @@ export async function PUT(request: NextRequest, context: Context) {
             const pegawai = await tx.select({ id: accurateEmployee.id, number: accurateEmployee.number, name: accurateEmployee.name,
                 branchId: accurateEmployee.branchId, salesman: accurateEmployee.salesman, suspended: accurateEmployee.suspended })
                 .from(accurateEmployee).where(samaKode(accurateEmployee.number, kode));
-            if (pegawai.length === 0) throw new GalatOtorisasi(404, "KARYAWAN_TIDAK_ADA", `Karyawan Accurate ${kode} tidak ada di master hasil sync.`);
+            if (pegawai.length === 0) throw new GalatOtorisasi(404, "KARYAWAN_TIDAK_ADA", `Karyawan Accurate ${kode} tidak ada di data pegawai dari Accurate.`);
             if (pegawai.length > 1) throw new GalatOtorisasi(409, "KARYAWAN_GANDA", `Lebih dari satu karyawan Accurate bernomor ${kode}; betulkan di Accurate.`);
             const e = pegawai[0];
             if (!e.salesman || e.suspended) {
-                throw new GalatOtorisasi(409, "KARYAWAN_BUKAN_SALESMAN_AKTIF", `Karyawan ${kode} ${e.suspended ? "nonaktif (suspended)" : "bukan salesman"} di Accurate.`);
+                throw new GalatOtorisasi(409, "KARYAWAN_BUKAN_SALESMAN_AKTIF", `Karyawan ${kode} ${e.suspended ? "nonaktif" : "bukan salesman"} di Accurate.`);
             }
             if (e.branchId === null) throw new GalatOtorisasi(409, "KARYAWAN_TANPA_CABANG", `Karyawan ${kode} belum punya cabang di Accurate.`);
             const [lain] = await tx.select({ profilId: salesProfile.id, salesCode: salesProfile.salesCode, userId: salesProfile.userId, name: user.name,
@@ -114,13 +114,13 @@ export async function PUT(request: NextRequest, context: Context) {
                 .leftJoin(user, eq(user.id, salesProfile.userId))
                 .where(and(samaKode(salesProfile.salesCode, kode), ne(salesProfile.userId, id))).limit(1);
             if (lain?.terhubung) {
-                throw new GalatOtorisasi(409, "KARYAWAN_SUDAH_TERHUBUNG", `Karyawan ${kode} sudah tertaut ke akun ${lain.name ?? lain.userId}. Lepas dulu dari akun itu.`,
+                throw new GalatOtorisasi(409, "KARYAWAN_SUDAH_TERHUBUNG", `Karyawan ${kode} sudah terhubung ke akun ${lain.name ?? lain.userId}. Lepas dulu dari akun itu.`,
                     { terhubungKe: { userId: lain.userId, name: lain.name } });
             }
             if (lain && !pindahkanProfil) {
                 // Kode UNIK: profil Form Kontrol akun lain (tautan dilepas) masih memegangnya — riwayatnya milik akun itu, tidak dipindah diam-diam.
-                throw new GalatOtorisasi(409, "KODE_DIPAKAI_PROFIL_LAIN", `Kode ${kode} masih dipegang profil Form Kontrol akun ${lain.name ?? lain.userId} `
-                    + "(tautan Accurate-nya sudah dilepas). Bila salesman berganti akun, kirim ulang dengan pindahkanProfil: profil beserta riwayat "
+                throw new GalatOtorisasi(409, "KODE_DIPAKAI_PROFIL_LAIN", `Kode ${kode} masih dipakai profil Form Kontrol akun ${lain.name ?? lain.userId} `
+                    + "yang sudah dilepas dari karyawan Accurate. Bila salesman berganti akun, pindahkan profilnya: profil beserta riwayat "
                     + "Form Kontrolnya pindah ke akun ini.", { terhubungKe: { userId: lain.userId, name: lain.name } });
             }
             if (lain) {
@@ -143,7 +143,7 @@ export async function PUT(request: NextRequest, context: Context) {
             }
             const milik = await tx.select().from(salesProfile).where(eq(salesProfile.userId, id));
             if (milik.length > 1) {
-                throw new GalatOtorisasi(409, "PROFIL_GANDA", `Akun ini punya ${milik.length} profil sales (${milik.map((m) => m.salesCode).join(", ")}). Lepas dulu, lalu tautkan ulang.`);
+                throw new GalatOtorisasi(409, "PROFIL_GANDA", `Akun ini punya ${milik.length} profil sales (${milik.map((m) => m.salesCode).join(", ")}). Lepas dulu, lalu hubungkan lagi.`);
             }
             const [b] = await tx.select({ name: branch.name }).from(branch).where(eq(branch.id, e.branchId)).limit(1);
             const branchName = b?.name ?? "";
@@ -153,7 +153,7 @@ export async function PUT(request: NextRequest, context: Context) {
             if (laporanKodeLama && laporanKodeLama.total > 0 && !konfirmasiGantiKode) {
                 throw new GalatOtorisasi(409, "KODE_DIPAKAI_FORM_KONTROL", `Kode sales lama ${lama!.salesCode} punya ${laporanKodeLama.total} catatan Form Kontrol `
                     + `(laporan harian ${laporanKodeLama.laporanHarian}, AO ${laporanKodeLama.ao}, merchandising ${laporanKodeLama.merchandising}, JKS ${laporanKodeLama.jks}). `
-                    + `Mengganti ke ${e.number} memutus riwayat itu dari akun ini. Kirim ulang dengan konfirmasiGantiKode bila memang disengaja.`,
+                    + `Mengganti ke ${e.number} memutus riwayat itu dari akun ini. Lanjutkan hanya bila memang disengaja.`,
                 { laporan: laporanKodeLama });
             }
             const changed = !lama || gantiKode || lama.salesName !== e.name || lama.accurateLinked !== true;

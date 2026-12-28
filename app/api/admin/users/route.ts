@@ -42,7 +42,7 @@ async function hapusSetengahJadi(id: string): Promise<boolean> {
 
 /** Kompensasi gagal = jawaban JUJUR (bukan "tidak ada yang berubah"): user ada tetapi nonaktif dan tidak bisa masuk. */
 const setengahJadi = (id: string) => galat(500, "USER_SETENGAH_JADI",
-    "User terbuat sebagian dan dibiarkan NONAKTIF (\"sedang disiapkan\", tidak bisa masuk). Minta IT Support menghapusnya, lalu ulangi.", { userId: id });
+    "Pembuatan user gagal di tengah jalan. Akunnya nonaktif dan tidak bisa masuk. Minta IT Support menghapusnya, lalu ulangi.", { userId: id });
 
 export async function POST(request: NextRequest) {
     const gate = await requirePermission(request, "users.manage");
@@ -61,8 +61,8 @@ export async function POST(request: NextRequest) {
     const sandiSalah = periksaSandi(body?.password, ctx.password.config.minPasswordLength, ctx.password.config.maxPasswordLength);
     if (sandiSalah) return galat(sandiSalah.status, sandiSalah.code, sandiSalah.message);
     const password = body.password as string;
-    if (groupIds.length === 0 || groupIds.length > 20) return galat(400, "INPUT_TIDAK_VALID", "Pilih 1–20 grup akses (groupIds).");
-    if (primaryGroupId && !groupIds.includes(primaryGroupId)) return galat(400, "INPUT_TIDAK_VALID", "primaryGroupId harus salah satu dari groupIds.");
+    if (groupIds.length === 0 || groupIds.length > 20) return galat(400, "INPUT_TIDAK_VALID", "Pilih 1 sampai 20 grup.");
+    if (primaryGroupId && !groupIds.includes(primaryGroupId)) return galat(400, "INPUT_TIDAK_VALID", "Grup utama harus salah satu dari grup yang dipilih.");
 
     // Cek awal grup (tanpa membuat apa pun); dicek ulang di dalam transaksi.
     const ada = new Set((await db.select({ id: accessGroup.id }).from(accessGroup).where(inArray(accessGroup.id, groupIds))).map((g) => g.id));

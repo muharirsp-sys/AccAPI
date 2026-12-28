@@ -144,7 +144,7 @@ test("susulan S6e (2b #1): server sudah SUCCESS tanpa nomor keputusan = terposti
     assert.equal(h?.outcome, "terposting");
     assert.deepEqual(h?.receiptNumbers, []);
     assert.deepEqual(nomorTerposting(h), []);
-    assert.match(h?.message ?? "", /lihat jejak penyelesaian/);
+    assert.match(h?.message ?? "", /ada di riwayat penyelesaian/);
     assert.doesNotMatch(h?.message ?? "", /PR\.MIRIP/);
 });
 
@@ -274,7 +274,7 @@ test("30 Nov 2026 rekonsiliasi akhir: kebenaran dari sisa faktur di Accurate, bu
     assert.match(ket.get(2)!, /tidak pasti, tetapi sisa faktur di Accurate sudah sesuai/i, "kasus 30 Nov: tidak pasti padahal masuk");
     assert.match(ket.get(3)!, /TIDAK masuk/);
     assert.match(ket.get(4)!, /Sisa Accurate Rp400; seharusnya Rp0 \(saldo Rp900 − bayar Rp900\); kurang Rp400 belum masuk\. Gagal/);
-    assert.match(ket.get(5)!, /lebih Rp400 — dugaan input dobel/);
+    assert.match(ket.get(5)!, /lebih Rp400, mungkin diinput dua kali/);
     assert.match(ket.get(6)!, /^Retur manual: Retur\/Pot\.Lain perlu diproses manual/);
     assert.match(ket.get(13)!, /sisa Rp5\.000 = retur berkas lebih besar dari RJN/);
     assert.deepEqual(r[0].nomor, ["110102.1"]);

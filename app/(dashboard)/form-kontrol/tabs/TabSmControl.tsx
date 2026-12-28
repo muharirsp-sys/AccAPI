@@ -78,15 +78,15 @@ export default function TabSmControl({ scope }: { scope: Scope }) {
     const set = (f: (v: Form) => Form) => { if (form) { setUbah(f(form)); setSukses(""); } };
 
     const blokir = izin
-        ?? (!smName ? "Akun ini tidak tertaut ke nama SM; Kontrol SM diisi oleh akun SM." : undefined)
-        ?? (load.status !== "siap" ? "Isian tersimpan belum berhasil dimuat; simpan dikunci agar tidak menimpa catatan." : undefined);
+        ?? (!smName ? "Akun ini belum terhubung ke nama SM. Kontrol SM diisi oleh akun SM." : undefined)
+        ?? (load.status !== "siap" ? "Isian yang sudah tersimpan belum termuat, jadi belum bisa disimpan supaya catatannya tidak hilang." : undefined);
 
     if (!smName) {
-        return <EmptyState title="Kontrol SM diisi oleh akun SM" message="Akun ini tidak tertaut ke nama SM di Hierarki Sales, jadi tidak ada SPV yang bisa dikontrol." />;
+        return <EmptyState title="Kontrol SM diisi oleh akun SM" message="Akun ini belum terhubung ke nama SM di tab Struktur Tim, jadi belum ada SPV yang bisa dikontrol." />;
     }
     if (!form) {
         return load.status === "galat"
-            ? <ErrorState title={GAGAL} message={`${load.error ?? ""} Isian tidak ditampilkan agar catatan tersimpan tidak tertimpa isian kosong.`} onRetry={muatUlang} />
+            ? <ErrorState title={GAGAL} message={`${load.error ?? ""} Isiannya belum ditampilkan supaya catatan yang tersimpan tidak hilang.`} onRetry={muatUlang} />
             : <Skeleton rows={6} label="Memuat Kontrol SM" />;
     }
     const tersimpanJam = disimpan ?? load.data?.tersimpan?.createdAt ?? null;
@@ -95,7 +95,7 @@ export default function TabSmControl({ scope }: { scope: Scope }) {
         <>
             {load.status === "galat" && (
                 <MessageStrip tone="neg" title="Gagal memuat ulang.">
-                    {load.error} Yang tampil adalah hasil sebelumnya; simpan dikunci.{" "}
+                    {load.error} Yang tampil adalah hasil sebelumnya, jadi belum bisa disimpan.{" "}
                     <button type="button" className="fi-btn fi-btn--tertiary" onClick={muatUlang}>Coba lagi</button>
                 </MessageStrip>
             )}
@@ -123,7 +123,7 @@ export default function TabSmControl({ scope }: { scope: Scope }) {
             <Section title="Catatan coaching per SPV" subtitle={`${form.spvList.length} SPV`}>
                 <div className="fi-sect-in">
                     {form.spvList.length === 0 && (
-                        <p className="fi-small fi-subtle">Belum ada SPV terhubung ke SM ini. Isi SM pada SPV di Hierarki Sales.</p>
+                        <p className="fi-small fi-subtle">Belum ada SPV di bawah SM ini. Isi SM-nya di tab Struktur Tim.</p>
                     )}
                     {form.spvList.map((spv, i) => {
                         const br = load.data?.briefings.find((b) => b.spvName === spv.name);
@@ -198,8 +198,8 @@ export default function TabSmControl({ scope }: { scope: Scope }) {
                 </div>
             </Section>
             <VariantNote bl="BL-32">
-                Kontrol SM dibaca dan ditulis per nama SM tanpa cek cakupan di server. Setiap simpan menambah catatan baru; bila disimpan lebih
-                dari sekali sehari, yang dimuat saat halaman dibuka bisa catatan pertama; lihat jam &quot;tersimpan&quot; di atas.
+                Setiap simpan menambah catatan baru. Bila disimpan lebih dari sekali sehari, yang tampil saat halaman dibuka bisa catatan pertama.
+                Lihat jam &quot;tersimpan&quot; di atas.
             </VariantNote>
             <ConfirmDialog
                 open={dialog}

@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { percentChain } from "./principal-invoice.ts";
-import { alasanTakBerlaku, berhakDaftar, bersinggungan, fakturRuleFor, invoiceLines, isoDate, kunciAturan, kunciNormalisasi, kunciPertama, parseTariff, pemberianPertama, recap, ruleFor, temuanPoPertama, type PromoRule, type Putusan } from "./promo-recap.ts";
+import { alasanTakBerlaku, berhakDaftar, bersinggungan, fakturRuleFor, invoiceLines, isoDate, kunciAturan, kunciNormalisasi, kunciPertama, outletPertama, parseTariff, pemberianPertama, recap, ruleFor, temuanPoPertama, type PromoRule, type Putusan } from "./promo-recap.ts";
 
 const cents = (value: number) => Math.round(value * 100) / 100;
 
@@ -309,7 +309,7 @@ test("first PO: hanya faktur PERTAMA per outlet x barang yang dibenarkan surat l
     const milik = (no: string) => hasil.rows.find((row) => row.invoiceNo === no)!;
     assert.equal(milik("INV/2609/KN01059").bucket, "principal");
     assert.equal(milik("INV/2609/KN01100").bucket, "unowned");
-    assert.match(milik("INV/2609/KN01100").reason, /hanya untuk PO PERTAMA.*INV\/2609\/KN01059 \(2026-09-25\)/);
+    assert.match(milik("INV/2609/KN01100").reason, /hanya untuk PO pertama.*INV\/2609\/KN01059 \(2026-09-25\)/);
     // Outlet lain punya PO pertamanya sendiri.
     assert.equal(milik("INV/2609/KN01101").bucket, "principal");
     assert.equal(hasil.principal, 6000);
@@ -340,7 +340,7 @@ test("first PO di GERBANG: SO yang outletnya sudah mendapatkannya ditahan, denga
 
     // Riwayat faktur lain -> ditahan, dengan nomor fakturnya.
     const tahan = temuanPoPertama([so("1", "SO-2", "2026-10-02")], [listing], sudahDiberikan, new Set(), semua);
-    assert.match(tahan.get("1") ?? "", /hanya untuk PO PERTAMA.*INV\/2609\/KN01059 \(2026-09-25\)/);
+    assert.match(tahan.get("1") ?? "", /hanya untuk PO pertama.*INV\/2609\/KN01059 \(2026-09-25\)/);
     // Faktur itu milik SO ini sendiri (validasi ulang sesudah terbit) -> tidak menahan dirinya.
     assert.equal(temuanPoPertama([so("1", "SO-1", "2026-09-25")], [listing], sudahDiberikan, new Set(["335001"]), semua).size, 0);
     // Belum pernah diberikan: dari dua SO di batch yang sama, hanya yang LEBIH AWAL yang pertama.
@@ -375,7 +375,7 @@ test("first PO hanya untuk outlet PESERTA surat: tarif 3% Lotte Mart bukan PO pe
     assert.equal(temuanPoPertama([so("C-LO0013-KN")], [listing], pemberian("C-LO0013-KN"), new Set(), berhak).size, 0);
     // Peserta tetap dijaga: SO kedua sesudah pemberian pertama ditahan.
     assert.match(temuanPoPertama([so("C-IN0050-KN")], [listing], pemberian("C-IN0050-KN"), new Set(), berhak).get("36") ?? "",
-        /hanya untuk PO PERTAMA/);
+        /hanya untuk PO pertama/);
 });
 
 test("raw_data yang tersimpan sebagai TEKS JSON tetap terbaca", () => {
@@ -474,7 +474,7 @@ test("outlet yang tertulis dua kali tidak menggagalkan seluruh muatan", () => {
         { "PAKAI": "YA", "PELANGGAN": "X", "KODE_OUTLET": "C-XX0001", "POSISI 1": 3 },
     ], { principal: "KINO NON FOOD", importedBy: "uji", issues: beda });
     assert.equal(hasilBeda.length, 0);
-    assert.match(beda.join(" "), /isi BERBEDA \(2% DISTRIBUTOR vs 3% DISTRIBUTOR\)/);
+    assert.match(beda.join(" "), /isi berbeda \(2% DISTRIBUTOR vs 3% DISTRIBUTOR\)/);
 });
 
 test("pemeriksaan tarif: yang menganggur dan outlet yang potongannya tanpa aturan", () => {
@@ -656,7 +656,7 @@ test("normalisasi manual: potongan tak bertuan di faktur luar web digolongkan se
     // Faktur diubah sesudah diputuskan -> keputusan tidak dipakai, dan sebabnya disebut.
     const berubah = recap(lines, dasar, [], keputusan({ amount: 30000 }));
     assert.equal(berubah.unowned, 22500);
-    assert.match(berubah.rows[0].reason, /TIDAK dipakai: diputuskan atas Rp 30\.000/);
+    assert.match(berubah.rows[0].reason, /tidak dipakai: diputuskan atas Rp 30\.000/);
 
     // Aturan terbit selalu didahulukan: baris yang dijelaskan aturan tidak disentuh keputusan.
     const tarif = aturan({ suratProgram: "DISCOUNT REGULER", itemCode: "", customerCode: "C-TRU001",
@@ -698,10 +698,10 @@ test("normalisasi WAJIB beraturan: calon, penerimaan, dan penolakan memakai satu
     // Bentuk potongan: aturan seluruh nota (program MSG) tidak mendasari potongan per barang, dan
     // potongan rupiah tingkat faktur hanya didasari aturan seluruh nota — sama dengan pencocokan rekap.
     const msg = aturan({ id: 17, itemCode: "", benefitType: "DISC_RP", benefitValue: "20000", triggerUnit: "RP", triggerQty: 1000000 });
-    assert.match(alasanTakBerlaku(msg, row, "principal", lists)!, /tidak mendasari potongan per barang/);
+    assert.match(alasanTakBerlaku(msg, row, "principal", lists)!, /tidak bisa dipakai untuk potongan per barang/);
     const nota = { ...row, positions: "faktur", itemCode: "" };
     assert.equal(alasanTakBerlaku(msg, nota, "principal", lists), null);
-    assert.match(alasanTakBerlaku(klaim, nota, "principal", lists)!, /hanya bisa didasari aturan tingkat faktur/);
+    assert.match(alasanTakBerlaku(klaim, nota, "principal", lists)!, /hanya bisa memakai aturan tingkat faktur/);
     assert.deepEqual(recap(lines, [...rules, msg]).rows.find((entry) => entry.bucket === "unowned")!.calonAturan, { principal: [11], distributor: [12] });
     // Daftar peserta: outlet yang DIKECUALIKAN tidak bisa memakai aturan itu.
     const kecuali = aturan({ id: 16, outletList: "LOYALTY", outletListMode: "EXCLUDE" });
@@ -716,7 +716,7 @@ test("normalisasi WAJIB beraturan: calon, penerimaan, dan penolakan memakai satu
     // Aturan yang tidak berlaku untuk golongannya -> TIDAK dipakai (2/5: tanpa aturan ditolak di API).
     const salahGolongan = recap(lines, rules, [], putus({ ruleId: 12 }));
     assert.equal(salahGolongan.unowned, row.amount);
-    assert.match(salahGolongan.rows[0].reason, /normalisasi Disc Claim oleh ari TIDAK dipakai: aturan DISCOUNT REGULER #12 tidak berlaku \(aturan beban distributor/);
+    assert.match(salahGolongan.rows[0].reason, /normalisasi Disc Claim oleh ari tidak dipakai: aturan DISCOUNT REGULER #12 tidak berlaku \(aturan beban distributor/);
     // Aturan dihapus / dimuat ulang (id lama hilang) -> TIDAK dipakai, minta diputuskan ulang.
     const basi = recap(lines, rules, [], putus({ ruleId: 999 }));
     assert.equal(basi.unowned, row.amount);
@@ -728,7 +728,7 @@ test("normalisasi WAJIB beraturan: calon, penerimaan, dan penolakan memakai satu
     assert.equal(lama.unowned, row.amount);
     assert.equal(lama.principal, 0);
     assert.equal(lama.rows[0].aturanId, undefined);
-    assert.match(lama.rows[0].reason, /TIDAK dipakai: keputusan lama tanpa aturan promo dasar; putuskan ulang/);
+    assert.match(lama.rows[0].reason, /tidak dipakai: keputusan lama belum menunjuk aturan promo; putuskan ulang/);
     // ...tetapi tetap MELEKAT di barisnya, supaya bisa ditemukan dan dirujukkan ulang.
     assert.equal(lama.rows[0].bekasNormalisasi, "principal");
     assert.equal(basi.rows[0].bekasNormalisasi, "principal");
@@ -747,6 +747,9 @@ test("rujukan lewat KUNCI aturan: impor ulang yang mengganti id tidak memutus ke
     const dimuatUlang = recap(lines, [aturan({ id: 57 })], [], putus);
     assert.equal(dimuatUlang.principal, row.amount);
     assert.equal(dimuatUlang.rows[0].aturanId, 57, "baris menunjuk aturan yang BERLAKU sekarang");
+    // Surat diganti versi baru: aturan lama disimpan dengan akhiran masa -> faktur lama tetap memakai keputusannya.
+    const versi = recap(lines, [aturan({ id: 60, promoGroup: `${awal.promoGroup} [s.d. 2026-09-20]`, periodEnd: "2026-09-20" }), aturan({ id: 61, periodStart: "2026-09-21" })], [], putus);
+    assert.deepEqual([versi.principal, versi.rows[0].aturanId], [row.amount, 60]);
     // Isinya tetap dinilai ulang: periodenya dikoreksi sehingga tidak mencakup faktur -> tidak dipakai.
     const dikoreksi = recap(lines, [aturan({ id: 58, periodStart: "2026-10-01", periodEnd: "2026-10-31" })], [], putus);
     assert.equal(dikoreksi.unowned, row.amount);
@@ -846,4 +849,16 @@ test("bonus berambang KARTON dinilai dalam satuan terkecil; isi karton tak terba
     assert.match(lewat.rows.find((r) => r.bucket === "unowned")!.reason, /melewati kuota/);
     // Semua baris satuan terkecil: isi karton tidak diketahui -> kuota 0 -> ditahan.
     assert.equal(recap(faktur("B3", [432, "PCS", 432], [72, "PCS", 72]), rules).sellin, 0);
+});
+
+test("outletPertama: riwayat PO pertama cukup dibaca untuk anggota daftarnya; aturan tanpa daftar / EXCLUDE = semua outlet", () => {
+    const aturan = (outletList?: string, outletListMode = "INCLUDE") => ({ firstPo: true, itemCode: "K1", benefitType: "DISC_PCT", benefitValue: "3",
+        suratProgram: "BP1", outletList, outletListMode });
+    const anggota = (listName: string, customerCode: string, lain = {}) => ({ listName, customerCode, ...lain });
+    const members = [anggota("BP1", " c-in0050 "), anggota("bp1", "C-IND051", { active: false }), anggota("BP2", "C-IND080", { periodEnd: "2026-01-01" }), anggota("BP3", "C-LO0013")];
+    const lolos = (...rules: ReturnType<typeof aturan>[]) => ["c-in0050-KN", "C-IN0050", "C-IN00501-KN", "C-IND051-KN", "C-IND080-KN", "C-LO0013-KN", ""].filter(outletPertama(rules, members));
+    assert.deepEqual(lolos(aturan("BP1")), ["c-in0050-KN", "C-IN0050", "C-IND051-KN"], "nonaktif ikut: penentunya tetap `berhak` per tanggal");
+    assert.deepEqual(lolos(aturan("BP1"), aturan("bp2 , BP1")), ["c-in0050-KN", "C-IN0050", "C-IND051-KN", "C-IND080-KN"]);
+    assert.deepEqual(lolos(aturan("TAK ADA")), [], "daftar tanpa anggota = tidak ada yang berhak");
+    for (const bebas of [aturan(""), aturan(undefined), aturan("BP1", "exclude")]) assert.equal(lolos(aturan("BP1"), bebas).length, 7);
 });
