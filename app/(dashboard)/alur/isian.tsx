@@ -58,7 +58,7 @@ export function SatuLangkah({ l, ke, semua, pilihan, terbuka, onBuka, onUbah, on
                 <IsianPanjang label="Yang harus dikerjakan" required nilai={l.tugas} onUbah={(tugas) => onUbah({ tugas })} maks={B.tugas} />
                 {(asal.length > 1 || l.tunggu === "jumlah") && <div className="grid gap-3 sm:grid-cols-2"><Pilih label="Kapan langkah ini dibuka" nilai={l.tunggu} onUbah={(x) => onUbah({ tunggu: x as Tunggu["jenis"] })} kosong="" isi={daftarIsi(TUNGGU).filter(([k]) => asal.length > 2 || k !== "jumlah" || l.tunggu === "jumlah")} help={asal.length ? `Dituju ${asal.map(nama).join(", ")}.` : undefined} />{l.tunggu === "jumlah" && <Tulis label="Berapa langkah yang cukup" nilai={l.n} onUbah={(n) => onUbah({ n })} mode="numeric" maks={2} />}</div>}
                 <div className="grid gap-3" role="group" aria-label={`Pilihan hasil langkah ${ke}`}>
-                    <div><b>Pilihan hasil</b><Catatan>Petugas memilih salah satu saat menyelesaikan langkah ini.</Catatan></div>
+                    <div><b>Pilihan hasil</b><Catatan>Petugas memilih salah satu saat menyelesaikan langkah ini. Tulis hasil yang biasa lebih dulu.</Catatan></div>
                     {l.hasil.map((h, i) => (
                         <div key={h.kunci} className="grid gap-3 sm:grid-cols-2" style={{ borderTop: i ? "1px solid var(--line)" : undefined, paddingTop: i ? 12 : 0 }}>
                             <Tulis label={`Hasil ${i + 1}`} nilai={h.nama} onUbah={(x) => ubahHasil(h.kunci, { nama: x })} maks={B.namaHasil} help="Misalnya Lengkap, Ditolak, atau Kembalikan." />

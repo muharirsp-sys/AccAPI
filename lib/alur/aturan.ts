@@ -118,8 +118,10 @@ function lebihBaru(tugas: readonly Tugas[], kini: ReadonlySet<number>, lalu: Rea
     return [...kini].some((u) => { const x = tugas[u - 1]; return x.putaran > (akhir.get(x.langkah) ?? Infinity); });
 }
 
+/** Dipanggil saat dua langkah saling menunggu dan susunannya tidak memastikan mana yang lebih dulu. */
+type Catat = (dulu: string, lain: string) => void;
 /** Membuka yang syaratnya sudah terpenuhi sampai tidak ada yang berubah. Mengubah `tugas` di tempat. */
-function buka(semua: readonly Langkah[], tugas: Tugas[]) {
+function buka(semua: readonly Langkah[], tugas: Tugas[], catat?: Catat) {
     const { p, tingkat, ragu, ulang, sebelum, sampai, pasti } = bentuk(semua), kode = (u: number) => tugas[u - 1].langkah;
     const bukakan = (t: Tugas) => {
         t.status = "buka";
@@ -136,12 +138,12 @@ function buka(semua: readonly Langkah[], tugas: Tugas[]) {
      * 2. Yang sudah dihitung sedang diulang, jadi hasil barunya masih akan datang.
      * 3. Yang seharusnya mengirim ke `t` memilih jalan lain dulu, misalnya perbaikan, dan jalan itu masih bisa sampai ke `t`.
      * 4. Masih ada perbaikan yang pasti mengulang pekerjaan sebelum `t`, walaupun yang memintanya sudah menyetujui hasil perbaikan lain.
-     * Langkah perbaikan sendiri hanya menunggu keadaan 1: perbaikan yang sudah diminta tidak ditunda karena pekerjaannya sedang diulang.
+     * Langkah perbaikan sendiri hanya menunggu keadaan 1, dan hanya yang sudah terbuka: perbaikan yang sudah diminta tidak ditunda karena pekerjaannya sedang diulang.
      */
     const menyusul = (t: Tugas) => {
         const betulkan = ulang.has(t.langkah), lalu = leluhur(tugas, t.dari, semua), dihitung = new Set([...lalu].map(kode)), tanpa = new Set([...dihitung].filter((k) => k !== t.langkah && p.has(k) && (betulkan || p.get(k)!.tunggu.jenis !== "semua")));
         const menuju = sebelum(t.langkah, tanpa), kirim = (k: string) => menuju.has(k);
-        return tugas.some((x) => x !== t && aktif(x) && (kirim(x.langkah) || (!betulkan && sampai(x.langkah).has(t.langkah) && ((ulang.has(x.langkah) && pasti(x.langkah, t.langkah)) || lebihBaru(tugas, leluhur(tugas, [x.urut]), lalu)
+        return tugas.some((x) => x !== t && aktif(x) && ((kirim(x.langkah) && (!betulkan || x.status === "buka")) || (!betulkan && sampai(x.langkah).has(t.langkah) && ((ulang.has(x.langkah) && pasti(x.langkah, t.langkah)) || lebihBaru(tugas, leluhur(tugas, [x.urut]), lalu)
             || [...leluhur(tugas, [x.urut], semua)].some((u) => u !== x.urut && kode(u) !== t.langkah && !dihitung.has(kode(u)) && p.has(kode(u)) && kirim(kode(u)))))) && !karenaItu(x, t));
     };
     /** Hasil terakhir langkahnya; yang sudah diulang tidak dihitung lagi. */
@@ -165,9 +167,12 @@ function buka(semua: readonly Langkah[], tugas: Tugas[]) {
         // Yang dikembalikan langsung dibetulkan, tanpa menunggu pemeriksa lain. Diputuskan sesudah yang lain terbuka, supaya semua yang sedang berjalan terlihat.
         const siap = ubah ? undefined : dikembalikan.find((t) => !adaLagi(t));
         if (siap) { bukakan(siap); ubah = true; }
-        // Langkah yang saling menunggu tidak boleh menghentikan pekerjaannya: yang paling awal pada susunannya dibuka.
+        // Langkah yang saling menunggu tidak boleh menghentikan pekerjaannya. Yang hasil biasanya, hasil yang ditulis pertama, mengembalikan pekerjaan dibuka lebih dulu: pengesahan tidak mendahului perbaikan yang diminta seorang pemeriksa. Kecuali ada yang pasti menuju ke sana. Selebihnya yang paling awal pada susunannya.
         if (!ubah && !tugas.some((t) => t.status === "buka")) {
-            const tunggu = tugas.filter((x) => x.status === "tunggu"), t = tunggu.filter((x) => p.get(x.langkah)!.tunggu.jenis !== "jumlah").sort((x, y) => tingkat.get(x.langkah)! - tingkat.get(y.langkah)!)[0];
+            const tunggu = tugas.filter((x) => x.status === "tunggu"), awal = (x: Tugas, y: Tugas) => tingkat.get(x.langkah)! - tingkat.get(y.langkah)!;
+            const dulu = (t: Tugas) => p.get(t.langkah)!.hasil[0].ke.some((k) => kembaliKe(semua, t.langkah, [k]) || ulang.has(k)) && !tunggu.some((x) => awal(x, t) < 0 && pasti(x.langkah, t.langkah));
+            const t = tunggu.filter((x) => p.get(x.langkah)!.tunggu.jenis !== "jumlah").map((x) => ({ x, dulu: dulu(x) })).sort((x, y) => Number(y.dulu) - Number(x.dulu) || awal(x.x, y.x))[0]?.x;
+            if (t && catat) for (const x of tunggu) if (x !== t && !(awal(x, t) < 0 ? pasti(x.langkah, t.langkah) : pasti(t.langkah, x.langkah))) catat(t.langkah, x.langkah);
             if (t) { bukakan(t); ubah = true; } else for (const x of tunggu) x.status = "lewat";
         }
     }
@@ -178,7 +183,7 @@ export function mulaiAlur(semua: readonly Langkah[]): Tugas[] {
 /** Memeriksa ulang syarat membuka tanpa menyelesaikan apa pun, dipakai sesudah pekerjaan pindah ke versi lain. */
 export function lanjut(semua: readonly Langkah[], lama: readonly Tugas[]): Tugas[] { const tugas = lama.map((t) => ({ ...t, dari: [...t.dari] })); buka(semua, tugas); return tugas; }
 /** Menyelesaikan satu tugas dan membuka yang berikutnya. Teks = ditolak, tidak ada yang berubah. `lama` urut menurut `urut` mulai 1. `ulang` = batas putaran, hanya untuk percobaan: pada pekerjaan nyata tiap putaran dikerjakan orang, dan membatasinya bisa membuatnya tidak punya jalan keluar. */
-export function maju(semua: readonly Langkah[], lama: readonly Tugas[], urut: number, hasil: string, ulang = Infinity): Tugas[] | string {
+export function maju(semua: readonly Langkah[], lama: readonly Tugas[], urut: number, hasil: string, ulang = Infinity, catat?: Catat): Tugas[] | string {
     const p = peta(semua), tugas = lama.map((t) => ({ ...t, dari: [...t.dari] })), t = tugas[urut - 1] as Tugas | undefined, h = t && p.get(t.langkah)?.hasil.find((x) => x.nama === hasil);
     if (!t || t.status !== "buka") return "Langkah ini sudah selesai atau belum terbuka.";
     if (!h) return "Hasil itu tidak ada di langkah ini.";
@@ -197,7 +202,7 @@ export function maju(semua: readonly Langkah[], lama: readonly Tugas[], urut: nu
         if (putaran > ulang) return `Langkah "${p.get(ke)!.nama}" sudah dikerjakan ${ulang} kali.`;
         tugas.push({ urut: tugas.length + 1, langkah: ke, putaran, status: "tunggu", dari: [urut], hasil: null });
     }
-    buka(semua, tugas);
+    buka(semua, tugas, catat);
     return tugas;
 }
 /** Tugas yang mengembalikan pekerjaan ke `langkah` sejak langkah itu terakhir dikerjakan. Bisa lebih dari satu: dua pemeriksa yang sama-sama mengembalikannya. */
@@ -207,12 +212,12 @@ export function pengembali<T extends Pick<Tugas, "langkah" | "hasil"> & { selesa
 }
 
 // ---------------------------------------------------------------- percobaan
-export type Telusur = { /** Banyaknya cara pekerjaan ini bisa berakhir yang sudah dicoba. */ akhir: number; terpendek: number; terpanjang: number; /** Tidak semua kemungkinan sempat dicoba. */ penuh: boolean; /** Langkah yang tidak pernah terbuka walau dituju. */ mati: string[]; /** Langkah yang bisa tidak dikerjakan sampai pekerjaannya selesai. */ lewat: string[] };
+export type Telusur = { /** Banyaknya cara pekerjaan ini bisa berakhir yang sudah dicoba. */ akhir: number; terpendek: number; terpanjang: number; /** Tidak semua kemungkinan sempat dicoba. */ penuh: boolean; /** Langkah yang tidak pernah terbuka walau dituju. */ mati: string[]; /** Langkah yang bisa tidak dikerjakan sampai pekerjaannya selesai. */ lewat: string[]; /** Langkah yang bisa saling menunggu dan tidak dipastikan susunannya: yang pertama didahulukan. */ dulu: [string, string][] };
 /** Mencoba semua pilihan hasil pada semua urutan selesai, dengan tiap langkah diulang paling banyak sekali. */
 export function telusuri(semua: readonly Langkah[], maks: number = BATAS_ALUR.keadaan): Telusur {
     // Urutan menyelesaikan yang bersamaan tidak membedakan keadaan; yang dibandingkan langkah, putaran, dan asalnya.
     const sidik = (t: readonly Tugas[]) => { const n = (x: Tugas) => `${x.langkah}.${x.putaran}`; return t.map((x) => `${n(x)}${x.status[0]}${x.dari.map((u) => n(t[u - 1])).sort().join("+")}`).sort().join("|"); };
-    const lihat = new Set<string>(), antre: Tugas[][] = [mulaiAlur(semua)], pernah = new Set<string>(), r: Telusur = { akhir: 0, terpendek: Infinity, terpanjang: 0, penuh: false, mati: [], lewat: [] }, lewat = new Set<string>();
+    const lihat = new Set<string>(), antre: Tugas[][] = [mulaiAlur(semua)], pernah = new Set<string>(), r: Telusur = { akhir: 0, terpendek: Infinity, terpanjang: 0, penuh: false, mati: [], lewat: [], dulu: [] }, lewat = new Set<string>(), dulu = new Set<string>();
     while (antre.length) {
         const tugas = antre.pop()!, k = sidik(tugas);
         if (lihat.has(k)) continue;
@@ -221,10 +226,10 @@ export function telusuri(semua: readonly Langkah[], maks: number = BATAS_ALUR.ke
         const terbuka = tugas.filter((t) => t.status === "buka");
         for (const t of terbuka) pernah.add(t.langkah);
         if (!terbuka.length) { const n = tugas.filter((t) => t.status === "selesai").length; r.akhir++; r.terpendek = Math.min(r.terpendek, n); r.terpanjang = Math.max(r.terpanjang, n); for (const l of semua) if (!tugas.some((t) => t.langkah === l.kode && t.status === "selesai")) lewat.add(l.kode); }
-        for (const t of terbuka) for (const h of semua.find((l) => l.kode === t.langkah)!.hasil) { const m = maju(semua, tugas, t.urut, h.nama, 2); if (typeof m !== "string") antre.push(m); }
+        for (const t of terbuka) for (const h of semua.find((l) => l.kode === t.langkah)!.hasil) { const m = maju(semua, tugas, t.urut, h.nama, 2, (x, y) => dulu.add(`${x}|${y}`)); if (typeof m !== "string") antre.push(m); }
     }
     const nama = (ada: (k: string) => boolean) => semua.filter((l) => ada(l.kode)).map((l) => l.nama);
-    return { ...r, terpendek: r.akhir ? r.terpendek : 0, mati: r.penuh ? [] : nama((k) => !pernah.has(k)), lewat: nama((k) => lewat.has(k)) };
+    return { ...r, terpendek: r.akhir ? r.terpendek : 0, mati: r.penuh ? [] : nama((k) => !pernah.has(k)), lewat: nama((k) => lewat.has(k)), dulu: [...dulu].sort().map((x) => x.split("|").map((k) => nama((y) => y === k)[0]) as [string, string]) };
 }
 export type Percobaan = Telusur & { pada: string; /** Siapa yang akan menerima tiap langkah pada saat dicoba. */ petugas: { langkah: string; nama: string[]; jumlah: number; ket: string }[]; salah: string[] };
 /** Yang menahan pengajuan dan pengesahan. Kosong = boleh. */
@@ -269,21 +274,21 @@ export type Gambar = { baris: string[][]; garis: { dari: string; ke: string; lab
 /**
  * Garis yang mengembalikan pekerjaan. Tiap putaran dimulai dari langkah yang dimasuki dari luar putarannya; bila ada beberapa, misalnya karena ada jalan pintas, yang ditulis lebih dulu oleh penyusunnya.
  * Langkah perbaikan, yang semua hasilnya mengembalikan, tidak dijadikan awal selama masih ada yang lain. Jadi perbaikan yang kembali ke beberapa pemeriksa tidak membuat pemeriksa yang satu menunggu yang lain.
- * `ragu` = awal putaran yang akan berbeda bila urutan tulisnya berbeda.
+ * `ragu` = awal putaran yang akan berbeda bila urutan tulisnya berbeda, dengan langkah lain yang bisa menjadi awalnya.
  */
-function garisBalik(semua: readonly Langkah[]): { balik: ReadonlySet<string>; ragu: ReadonlySet<string> } {
+function garisBalik(semua: readonly Langkah[]): { balik: ReadonlySet<string>; ragu: ReadonlyMap<string, string[]> } {
     const balik = new Set<string>(), awalan: { awal: string; lain: string[] }[] = [], p = peta(semua);
     for (;;) {
         const sisa = tanpaBalik(semua, balik), sampai = new Map(semua.map((l) => [l.kode, terjangkau(sisa, l.kode)])), k = semua.find((l) => sampai.get(l.kode)!.has(l.kode))?.kode;
-        if (!k) return { balik, ragu: new Set(awalan.filter((x) => x.lain.some((y) => sampai.get(x.awal)!.has(y))).map((x) => x.awal)) };
+        if (!k) return { balik, ragu: new Map(awalan.map((x) => [x.awal, x.lain.filter((y) => sampai.get(x.awal)!.has(y))] as const).filter((x) => x[1].length)) };
         const putaran = semua.map((l) => l.kode).filter((x) => sampai.get(k)!.has(x) && sampai.get(x)!.has(k)), masuk = putaran.filter((x) => x === semua[0].kode || semua.some((l) => !putaran.includes(l.kode) && tujuan(sisa.get(l.kode)!).includes(x)));
         const utama = masuk.filter((x) => !p.get(x)!.hasil.every((h) => !h.ke.length || h.ke.some((ke) => balik.has(`${x}|${ke}`)))), awal = utama[0] ?? masuk[0] ?? k;
         awalan.push({ awal, lain: utama.slice(1) });
         for (const x of putaran) if (tujuan(sisa.get(x)!).includes(awal)) balik.add(`${x}|${awal}`);
     }
 }
-/** Langkah yang arah kembalinya mengikuti urutan tulisnya, karena putarannya bisa dimasuki dari beberapa langkah. */
-export const ikutUrutan = (semua: readonly Langkah[]) => semua.filter((l) => bentuk(semua).ragu.has(l.kode));
+/** Langkah yang dianggap lebih awal daripada `lain` hanya karena ditulis lebih dulu: putarannya bisa dimasuki dari beberapa langkah. */
+export const ikutUrutan = (semua: readonly Langkah[]) => semua.flatMap((l) => { const lain = bentuk(semua).ragu.get(l.kode); return lain ? [{ langkah: l, lain: semua.filter((x) => lain.includes(x.kode)) }] : []; });
 const tanpaBalik = (semua: readonly Langkah[], balik: ReadonlySet<string>) => new Map(semua.map((l) => [l.kode, { ...l, hasil: l.hasil.map((h) => ({ ...h, ke: h.ke.filter((k) => !balik.has(`${l.kode}|${k}`)) })) }]));
 /** Susunan gambar dari isiannya: tiap langkah satu baris di bawah langkah terjauh yang menujunya; yang kembali ke atas ditandai. */
 export function susunGambar(semua: readonly Langkah[]): Gambar {
@@ -294,7 +299,7 @@ export function susunGambar(semua: readonly Langkah[]): Gambar {
     for (const l of semua) (baris[tingkat.get(l.kode)!] ??= []).push(l.kode);
     return { baris: baris.filter(Boolean), garis: semua.flatMap((l) => tujuan(l).map((ke) => ({ dari: l.kode, ke, label: l.hasil.filter((h) => h.ke.includes(ke)).map((h) => h.nama).join(" / "), balik: tingkat.get(ke)! <= tingkat.get(l.kode)! }))) };
 }
-type Bentuk = { p: ReadonlyMap<string, Langkah>; balik: ReadonlySet<string>; ragu: ReadonlySet<string>; tingkat: ReadonlyMap<string, number>; /** Langkah yang semua hasilnya berujung mengembalikan, misalnya perbaikan. */ ulang: ReadonlySet<string>; /** Langkah yang bisa mengirim ke `ke` tanpa jalan yang mengembalikan dan tanpa melewati `tanpa`. */ sebelum: (ke: string, tanpa: ReadonlySet<string>) => ReadonlySet<string>; /** Semua yang bisa dicapai dari `k`, termasuk dengan mengembalikan. */ sampai: (k: string) => ReadonlySet<string>; /** Apa pun hasilnya, dari `k` pekerjaannya sampai ke `ke`. */ pasti: (k: string, ke: string) => boolean };
+type Bentuk = { p: ReadonlyMap<string, Langkah>; balik: ReadonlySet<string>; ragu: ReadonlyMap<string, string[]>; tingkat: ReadonlyMap<string, number>; /** Langkah yang semua hasilnya berujung mengembalikan, misalnya perbaikan. */ ulang: ReadonlySet<string>; /** Langkah yang bisa mengirim ke `ke` tanpa jalan yang mengembalikan dan tanpa melewati `tanpa`. */ sebelum: (ke: string, tanpa: ReadonlySet<string>) => ReadonlySet<string>; /** Semua yang bisa dicapai dari `k`, termasuk dengan mengembalikan. */ sampai: (k: string) => ReadonlySet<string>; /** Apa pun hasilnya, dari `k` pekerjaannya sampai ke `ke`. */ pasti: (k: string, ke: string) => boolean };
 /** Mesin menanyakannya berkali-kali untuk susunan yang sama. */
 const BENTUK = new WeakMap<readonly Langkah[], Bentuk>();
 function bentuk(semua: readonly Langkah[]): Bentuk {
