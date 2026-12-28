@@ -106,7 +106,7 @@ export const WORKSPACE_GROUPS: WorkspaceGroup[] = [
         { name: "Pusat Persetujuan", href: "/persetujuan", icon: FileCheck, short: "Setuju" },
         { name: "Rapat", href: "/rapat", icon: Presentation, short: "Rapat" },
         // Pusat Aturan (owner Q824-Q833): tugas dari aturan terbuka untuk semua akun; membaca, menyusun, dan mengesahkan menurut izin (lib/aturan/aturan).
-        { name: "Pusat Aturan", href: "/aturan", icon: ScrollText, short: "Aturan" },
+        { name: "Pusat Aturan", href: "/aturan", icon: ScrollText, short: "Kebijakan" },
         // Usulan Perbaikan (owner Q854-Q863): terbuka untuk semua akun; penilaian dan laporannya menurut izin (lib/perbaikan/aturan).
         { name: "Usulan Perbaikan", href: "/perbaikan", icon: Lightbulb, short: "Usulan" },
         // Urusan Umum (owner Q468-Q534): permintaan, pembelian, barang kantor, aset, dan perbaikan; dibuka IZIN_UMUM_SEMUA (lib/umum/aturan).

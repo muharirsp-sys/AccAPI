@@ -50,7 +50,7 @@ export async function rincianAturan(a: AktorAturan, id: string, hariIni: string)
     return {
         r: { ...isi, versi: versiBaris, dibuatPada: r.dibuatPada.toISOString(), diajukanPada: iso(r.diajukanPada), diputusPada: iso(r.diputusPada), hentiPada: iso(r.hentiPada) }, keadaan, langkah: langkahAturan(r, a, hariIni), kalimat: r.syarat.map((s) => kalimat(r.objek, s)),
         // Percobaan kemarin tidak dipakai lagi sebagai pegangan; mengajukan dan mengesahkan selalu mencoba ulang.
-        kurang: rancangan ? [kurangContoh(r.contoh), ...kurangCoba(r.coba, r.tindakan)].filter((x): x is string => x !== null) : [], batas: rancangan ? contohBatas(r.objek, r.syarat) : [], tanggal: rancangan ? ujiTanggal(r) : [],
+        kurang: rancangan ? [r.ke > 1 && !r.ubahKet ? "Tulis yang berubah dari versi sebelumnya dan alasannya, lewat Ubah rancangan." : null, kurangContoh(r.contoh), ...kurangCoba(r.coba, r.tindakan)].filter((x): x is string => x !== null) : [], batas: rancangan ? contohBatas(r.objek, r.syarat) : [], tanggal: rancangan ? ujiTanggal(r) : [],
         lama: lama && rancangan ? { ke: lama.ke, kalimat: lama.syarat.map((s) => kalimat(lama.objek, s)), pesan: lama.pesan, tindakan: lama.tindakan, contohHilang: lama.contoh.filter((c) => !r.contoh.some((x) => x.ket === c.ket)).map((c) => c.ket) } : null,
         versi: versi.map((x) => ({ id: x.id, ke: x.ke, keadaan: keadaanAturan(x, hariIni), mulai: x.mulai, sampai: x.sampai, ubahKet: x.ubahKet, oleh: x.olehNama, diputus: x.diputusNama })),
         kena: kena.map(rapiKena), jumlahKena: jumlah, menangani: berlaku && ["tugas", "ingat"].includes(r.tindakan) && [r.penerimaId, r.pemilikId].includes(a.id), kecuali: kecuali.map((x) => rapiKecuali(x, a, hariIni)),
