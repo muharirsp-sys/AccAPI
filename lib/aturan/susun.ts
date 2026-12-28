@@ -7,7 +7,7 @@ import { peranAkun } from "@/lib/super-ai/akun";
 import { kosakata } from "@/lib/super-ai/panduan";
 import { panggil } from "@/lib/super-ai/penyedia";
 import { pasangKembali, samarkan, satukanAngka } from "@/lib/super-ai/samar";
-import { BATAS_ATURAN, KOLOM, OBJEK, OP_ANGKA, OP_TEKS, TINDAKAN, bacaSyarat, objekSah, tindakanSah, type Objek, type Syarat, type Tindakan } from "./aturan";
+import { BATAS_ATURAN, KOLOM, OBJEK, OP_ANGKA, OP_TEKS, TINDAKAN, bacaSyarat, objekSah, tindakanSah, type Kolom, type Objek, type Syarat, type Tindakan } from "./aturan";
 
 export type Rancangan = { objek: Objek; syarat: Syarat[]; tindakan: Tindakan; nama: string; pesan: string; /** Bagian kebijakan yang tidak bisa diperiksa dari data yang ada. */ luar: string[] };
 const SISTEM = `Ubah kebijakan perusahaan menjadi rancangan syarat pemeriksaan data. Jawab HANYA satu objek JSON tanpa kalimat lain:
@@ -28,7 +28,9 @@ export function bacaJawaban(mentah: string, ganti: Record<string, string>): Ranc
     /** Angka hanya boleh berasal dari teks kebijakannya sendiri, dan harus berbentuk angka: nama atau kode tidak pernah dibaca sebagai angka. */
     const angka = (v: unknown) => { const k = typeof v === "string" ? v.trim() : "", asli = /^\[K\d+\]$/.test(k) ? ganti[k] : undefined, n = asli && /^(?:rp\.?)?(?:\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d{1,15}(?:[.,]\d{1,2})?)$/i.test(asli) ? Number(asli.replace(/^rp\.?/i, "").replace(/\.(?=\d{3}(?!\d))/g, "").replace(",", ".")) : NaN; return Number.isFinite(n) ? n : null; };
     const syarat = bacaSyarat(objek, o.syarat.map((s: Record<string, unknown>) => ({ kolom: s?.kolom, op: s?.op, nilai: Object.hasOwn(OP_ANGKA, String(s?.op)) ? angka(s.nilai) : Object.hasOwn(OP_TEKS, String(s?.op)) && Array.isArray(s.nilai) ? s.nilai.map((x) => kata(x, 100)) : null })));
-    return typeof syarat === "string" ? null : { objek, syarat, tindakan: o.tindakan, nama: kata(o.nama, BATAS_ATURAN.nama), pesan: kata(o.pesan, BATAS_ATURAN.pesan), luar: (Array.isArray(o.luar) ? o.luar : []).slice(0, 5).map((x) => kata(x, 200)).filter(Boolean) };
+    // "5 sampai 10 juta" menyisakan angka 5 tanpa jutanya. Batas rupiah di bawah seribu tidak pernah dimaksudkan begitu, jadi diisi orang.
+    const janggal = typeof syarat !== "string" && syarat.some((s) => (KOLOM[objek] as Record<string, Kolom>)[s.kolom].jenis === "rp" && typeof s.nilai === "number" && s.nilai > 0 && s.nilai < 1000);
+    return typeof syarat === "string" || janggal ? null : { objek, syarat, tindakan: o.tindakan, nama: kata(o.nama, BATAS_ATURAN.nama), pesan: kata(o.pesan, BATAS_ATURAN.pesan), luar: (Array.isArray(o.luar) ? o.luar : []).slice(0, 5).map((x) => kata(x, 200)).filter(Boolean) };
 }
 export async function susunAi(teks: string, u: { id: string; name?: string | null; role?: string | null }): Promise<Rancangan | null> {
     const { teks: aman, ganti } = samarkan(satukanAngka(teks), kosakata);
