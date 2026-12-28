@@ -32,7 +32,7 @@ export async function GET(req: Request) {
         if (q.has("kerja")) { const i = idSah(q.get("kerja")), r = i ? await rincianKerja(a, i, hariIni) : null; return r ? jawab({ ...akun, ...r }) : HILANG("Pekerjaan"); }
         if (q.has("banding")) { const i = idSah(q.get("banding")), r = i ? await bandingAlur(a, i) : null; return r ? jawab(r) : HILANG("Alur"); }
         switch (q.get("bagian") ?? "tugas") {
-            case "tugas": return jawab({ ...akun, ...await tugasSaya(a.id, hariIni) });
+            case "tugas": return jawab({ ...akun, ...await tugasSaya(a, hariIni) });
             case "kerja": return jawab({ ...akun, ...await daftarKerja(a, hariIni, q.get("selesai") === "1") });
             case "mulai": return jawab({ ...akun, rows: await daftarMulai(a, hariIni) });
             case "alur": return jawab({ ...akun, rows: await daftarAlur(a, hariIni) });

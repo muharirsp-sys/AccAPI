@@ -20,19 +20,20 @@ const tanpaN = <X extends { n: number }>({ n, ...r }: X) => { void n; return r; 
 const riwayat = async (entitas: string, id: string) => (await db.select({ id: L.id, ket: L.action, oleh: L.actorName, pada: L.createdAt }).from(L).where(and(eq(L.entity, entitas), eq(L.entityId, id))).orderBy(desc(L.createdAt)).limit(100)).map((j) => ({ ...j, oleh: j.oleh ?? "", pada: j.pada.toISOString() }));
 
 // ---------------------------------------------------------------- tugas saya
-/** Langkah yang penerimanya sudah tidak ada orangnya tampil di penanggung jawab alurnya, supaya tidak hilang dan bisa dialihkan. */
-const TUGASKU = (akunId: string) => sql`t.status = 'buka' AND k.status = 'jalan' AND (t.penerima IN (SELECT kunci FROM peran WHERE id = ${akunId}) OR (a.pemilik_id = ${akunId} AND NOT EXISTS (SELECT 1 FROM peran p WHERE p.kunci = t.penerima)))`;
+/** Langkah yang penerimanya sudah tidak ada orangnya tampil di penanggung jawab alurnya, atau di pengesah bila akun penanggung jawabnya juga sudah tidak aktif, supaya tidak hilang dan bisa dialihkan. */
+type Pembaca = Pick<AktorAlur, "id" | "sahkan">;
+const TUGASKU = (a: Pembaca) => sql`t.status = 'buka' AND k.status = 'jalan' AND (t.penerima IN (SELECT kunci FROM peran WHERE id = ${a.id}) OR (NOT EXISTS (SELECT 1 FROM peran p WHERE p.kunci = t.penerima) AND (a.pemilik_id = ${a.id} OR (${a.sahkan} AND NOT EXISTS (SELECT 1 FROM peran p WHERE p.id = a.pemilik_id)))))`;
 const DARI = sql`FROM alur_tugas t JOIN alur_kerja k ON k.id = t.kerja_id JOIN alur a ON a.id = k.alur_id`;
 export type TugasAlur = { kerjaId: string; urut: number; nomor: string; judul: string; alur: string; nama: string; putaran: number; penerima: string; pemulai: string; dibuka: string; batas: string; lewat: boolean; /** Tidak ada petugasnya, jadi tampil di penanggung jawab alur untuk dialihkan. */ tanpa: boolean };
-export async function tugasSaya(akunId: string, hariIni: string): Promise<{ rows: TugasAlur[]; jumlah: number }> {
-    const rows = await baris<TugasAlur & { n: number }>(sql`${PERAN(hariIni)} SELECT k.id::text AS "kerjaId", t.urut, k.nomor, k.judul, a.nama AS alur, t.nama, t.putaran, t.penerima_nama AS penerima, k.pemulai_nama AS pemulai, t.dibuka_pada AS dibuka, t.batas, t.batas < now() AS lewat, NOT EXISTS (SELECT 1 FROM peran p WHERE p.kunci = t.penerima) AS tanpa, count(*) OVER ()::int AS n ${DARI} WHERE ${TUGASKU(akunId)} ORDER BY t.batas, k.nomor, t.urut LIMIT ${MAKS}`);
+export async function tugasSaya(a: Pembaca, hariIni: string): Promise<{ rows: TugasAlur[]; jumlah: number }> {
+    const rows = await baris<TugasAlur & { n: number }>(sql`${PERAN(hariIni)} SELECT k.id::text AS "kerjaId", t.urut, k.nomor, k.judul, a.nama AS alur, t.nama, t.putaran, t.penerima_nama AS penerima, k.pemulai_nama AS pemulai, t.dibuka_pada AS dibuka, t.batas, t.batas < now() AS lewat, NOT EXISTS (SELECT 1 FROM peran p WHERE p.kunci = t.penerima) AS tanpa, count(*) OVER ()::int AS n ${DARI} WHERE ${TUGASKU(a)} ORDER BY t.batas, k.nomor, t.urut LIMIT ${MAKS}`);
     return { rows: rows.map(tanpaN).map((r) => ({ ...r, dibuka: new Date(r.dibuka).toISOString(), batas: new Date(r.batas).toISOString() })), jumlah: rows[0]?.n ?? 0 };
 }
 /** Untuk Halaman Saya. */
-export async function jumlahTugasAlur(akunId: string, hariIni: string): Promise<{ jumlah: number; lewat: number }> {
+export async function jumlahTugasAlur(a: Pembaca, hariIni: string): Promise<{ jumlah: number; lewat: number }> {
     // Hampir selalu kosong, jadi daftar petugasnya baru dihitung bila memang ada langkah yang terbuka.
     const [ada] = await baris<{ ya: boolean }>(sql`SELECT EXISTS (SELECT 1 FROM alur_tugas WHERE status = 'buka') AS ya`);
-    return ada.ya ? (await baris<{ jumlah: number; lewat: number }>(sql`${PERAN(hariIni)} SELECT count(*)::int AS jumlah, count(*) FILTER (WHERE t.batas < now())::int AS lewat ${DARI} WHERE ${TUGASKU(akunId)}`))[0] : { jumlah: 0, lewat: 0 };
+    return ada.ya ? (await baris<{ jumlah: number; lewat: number }>(sql`${PERAN(hariIni)} SELECT count(*)::int AS jumlah, count(*) FILTER (WHERE t.batas < now())::int AS lewat ${DARI} WHERE ${TUGASKU(a)}`))[0] : { jumlah: 0, lewat: 0 };
 }
 
 // ---------------------------------------------------------------- pekerjaan
@@ -88,11 +89,13 @@ function bedaVersi(lama: Alur, baru: Alur): string[] {
         ...(JSON.stringify([lama.pemulai.jenis, lama.pemulai.id]) !== JSON.stringify([baru.pemulai.jenis, baru.pemulai.id]) ? ["Yang boleh memulai diubah."] : []), ...(lama.langkah[0].kode !== baru.langkah[0].kode ? ["Langkah pertamanya berbeda."] : []),
     ];
 }
+/** Penanggung jawab tanpa izin hanya membaca pekerjaan pada versi yang ditanggungnya; versi lain bisa sudah milik orang lain. */
+const KERJANYA = (a: AktorAlur) => (a.lihat ? undefined : inArray(K.alurId, db.select({ id: A.id }).from(A).where(eq(A.pemilikId, a.id))));
 export async function rincianAlur(a: AktorAlur, id: string, hariIni: string) {
     const [r] = await db.select().from(A).where(eq(A.id, id));
     if (!r || !lihatAturan(r, a)) return null;
     const keadaan = keadaanAturan(r, hariIni), rancangan = keadaan === "draf" || keadaan === "ajukan";
-    const [versi, jejak, kerja, bersama] = await Promise.all([db.select().from(A).where(eq(A.kode, r.kode)).orderBy(desc(A.ke)), riwayat(ENTITAS, r.kode), db.select().from(K).where(and(eq(K.kode, r.kode), eq(K.status, "jalan"))).orderBy(asc(K.dibuatPada)).limit(BATAS_ALUR.pindah), db.select({ id: M.id, nama: M.nama, versi: M.versi, aktif: M.aktif }).from(M)]);
+    const [versi, jejak, kerja, bersama] = await Promise.all([db.select().from(A).where(eq(A.kode, r.kode)).orderBy(desc(A.ke)), riwayat(ENTITAS, r.kode), db.select().from(K).where(and(eq(K.kode, r.kode), eq(K.status, "jalan"), KERJANYA(a))).orderBy(asc(K.dibuatPada)).limit(BATAS_ALUR.pindah), db.select({ id: M.id, nama: M.nama, versi: M.versi, aktif: M.aktif }).from(M)]);
     const tugas = kerja.length ? await db.select().from(T).where(and(inArray(T.kerjaId, kerja.map((k) => k.id)), inArray(T.status, ["buka", "tunggu"]))).orderBy(asc(T.urut)) : [];
     const ke = new Map(versi.map((x) => [x.id, x.ke])), lama = versi.find((x) => x.ke < r.ke && x.status !== "batal" && x.status !== "draf"), { langkah, ...isi } = r;
     return {
@@ -101,7 +104,7 @@ export async function rincianAlur(a: AktorAlur, id: string, hariIni: string) {
         /** Langkah yang isi langkah bersamanya sudah berubah sesudah disalin (Q821). */
         ketinggalan: langkah.flatMap((l) => { const b = l.bersama && bersama.find((x) => x.id === l.bersama!.id); return b && (b.versi > l.bersama!.versi || !b.aktif) ? [b.aktif ? `Langkah "${l.nama}" disalin dari langkah bersama "${b.nama}", yang sudah diubah sesudah itu.` : `Langkah bersama "${b.nama}" yang dipakai langkah "${l.nama}" sudah ditutup.`] : []; }),
         lama: lama && (rancangan || keadaan === "berlaku" || keadaan === "nanti") ? { ke: lama.ke, beda: bedaVersi(lama, r) } : null,
-        versi: versi.map((x) => ({ id: x.id, ke: x.ke, keadaan: keadaanAturan(x, hariIni), mulai: x.mulai, sampai: x.sampai, ubahKet: x.ubahKet, oleh: x.olehNama, diputus: x.diputusNama })),
+        versi: versi.filter((x) => lihatAturan(x, a)).map((x) => ({ id: x.id, ke: x.ke, keadaan: keadaanAturan(x, hariIni), mulai: x.mulai, sampai: x.sampai, ubahKet: x.ubahKet, oleh: x.olehNama, diputus: x.diputusNama })),
         kerja: kerja.map((k) => { const t = tugas.filter((x) => x.kerjaId === k.id); return { id: k.id, nomor: k.nomor, judul: k.judul, ke: ke.get(k.alurId) ?? 0, dibuat: k.dibuatPada.toISOString(), kini: t.filter((x) => x.status === "buka").map((x) => x.nama), tahan: k.alurId === r.id ? null : tahanPindah(t, langkah) }; }),
         /** Pekerjaan pada versi lain bisa dipindah ke versi ini oleh pengesah yang tidak menyusunnya (Q823). */
         pindah: keadaan === "berlaku" && a.sahkan && r.olehId !== a.id, riwayat: jejak,
@@ -112,7 +115,7 @@ export type RincianAlur = NonNullable<Awaited<ReturnType<typeof rincianAlur>>>;
 export async function bandingAlur(a: AktorAlur, id: string): Promise<{ jumlah: number; sama: number; rows: { id: string; nomor: string; judul: string; hasil: string }[] } | null> {
     const [r] = await db.select().from(A).where(eq(A.id, id));
     if (!r || !lihatAturan(r, a)) return null;
-    const kerja = await db.select().from(K).where(and(eq(K.kode, r.kode), eq(K.status, "selesai"), ne(K.alurId, r.id))).orderBy(desc(K.selesaiPada)).limit(BATAS_ALUR.banding), tugas = kerja.length ? await db.select().from(T).where(and(inArray(T.kerjaId, kerja.map((k) => k.id)), eq(T.status, "selesai"))).orderBy(asc(T.selesaiPada), asc(T.urut)) : [];
+    const kerja = await db.select().from(K).where(and(eq(K.kode, r.kode), eq(K.status, "selesai"), ne(K.alurId, r.id), KERJANYA(a))).orderBy(desc(K.selesaiPada)).limit(BATAS_ALUR.banding), tugas = kerja.length ? await db.select().from(T).where(and(inArray(T.kerjaId, kerja.map((k) => k.id)), eq(T.status, "selesai"))).orderBy(asc(T.selesaiPada), asc(T.urut)) : [];
     const rows = kerja.map((k) => { const h = putarUlang(r.langkah, tugas.filter((t) => t.kerjaId === k.id).map((t) => ({ langkah: t.langkah, hasil: t.hasil! }))); return { id: k.id, nomor: k.nomor, judul: k.judul, hasil: h.berhenti ? `Berhenti: ${h.berhenti}.` : h.sisa.length ? `Belum selesai: masih menunggu ${h.sisa.join(", ")}.` : h.tak ? `Selesai, ${h.tak} langkah lama tidak dibutuhkan lagi.` : "" }; });
     return { jumlah: rows.length, sama: rows.filter((x) => !x.hasil).length, rows: rows.filter((x) => x.hasil) };
 }

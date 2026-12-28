@@ -21,7 +21,7 @@ export default function Tugas({ buka }: Dasar) {
             {d && (tampil.length ? <><ul style={POLOS}>{tampil.map((t) => (
                 <Baris key={`${t.kerjaId}|${t.urut}`} judul={`${t.nama}: ${t.judul}`} ket={`${t.nomor}, ${t.alur}. Dimulai ${t.pemulai}`} lencana={t.lewat ? <StatusBadge tone="neg">Lewat batas waktu</StatusBadge> : undefined}>
                     <Catatan>Selesaikan paling lambat {waktuWita(t.batas)} WITA.{t.putaran > 1 ? ` Dikerjakan ulang, putaran ke-${t.putaran}.` : ""}</Catatan>
-                    {t.tanpa && <Catatan>Petugasnya, {t.penerima}, sudah tidak ada. Sebagai penanggung jawab alur, alihkan langkah ini ke orang lain.</Catatan>}
+                    {t.tanpa && <Catatan>Petugasnya, {t.penerima}, sudah tidak ada. Alihkan langkah ini ke orang lain.</Catatan>}
                     <span className="fi-btnrow"><Button aria-label={`${t.tanpa ? "Alihkan" : "Kerjakan"} ${t.nama} pada ${t.nomor}`} onClick={() => buka({ bagian: "kerja", id: t.kerjaId })}>{t.tanpa ? "Buka untuk mengalihkan" : "Kerjakan"}</Button></span>
                 </Baris>
             ))}</ul>{lagi}</> : <EmptyState title="Tidak ada langkah yang menunggu Anda" message="Langkah muncul di sini saat pekerjaan sampai ke jabatan, bagian, atau grup Anda." action={<Button onClick={() => buka({ bagian: "kerja" })}>Lihat pekerjaan</Button>} />)}

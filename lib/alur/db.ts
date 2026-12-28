@@ -168,8 +168,10 @@ export const henti = (v: Isian, a: AktorAlur, hariIni: string) => ubah(v, a, har
 });
 /** Versi baru dari isi versi ini, juga untuk kembali ke versi lama: tetap lewat percobaan dan pengesahan. */
 export const salin = (v: Isian, a: AktorAlur, hariIni: string) => ubah(v, a, hariIni, "salin", async (tx, r) => {
-    const baru = idSah(v.baru), versi = await tx.select({ id: A.id, ke: A.ke, status: A.status }).from(A).where(eq(A.kode, r.kode)), jalan = versi.find((x) => x.status === "draf" || x.status === "ajukan");
+    const baru = idSah(v.baru), versi = await tx.select({ id: A.id, ke: A.ke, status: A.status, olehId: A.olehId }).from(A).where(eq(A.kode, r.kode)), jalan = versi.find((x) => x.status === "draf" || x.status === "ajukan");
     if (!baru) return ASING;
+    // Kiriman yang terulang karena jaringan putus.
+    if (versi.some((x) => x.id === baru && x.olehId === a.id)) return { id: baru };
     if (jalan) return tolak(409, `Versi ${jalan.ke} masih disusun atau menunggu pengesahan. Selesaikan dulu versi itu.`);
     // Tanggal selesai yang terpotong versi sesudahnya bukan tanggal yang dipilih penyusunnya.
     const sampai = r.potongId ? r.sampaiSemula : r.sampai, ke = Math.max(...versi.map((x) => x.ke)) + 1, terbaru = versi.filter((x) => x.status !== "batal").sort((x, y) => y.ke - x.ke)[0], kembali = terbaru && terbaru.id !== r.id;

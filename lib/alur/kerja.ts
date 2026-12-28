@@ -83,7 +83,7 @@ export async function selesaikan(v: Isian, a: AktorAlur, hariIni: string): Promi
         if (k.status !== "jalan") return SELESAI;
         const baru = maju(r.langkah, lama, t.urut, hasil), kini = new Date();
         if (typeof baru === "string") return tolak(409, baru);
-        const tujuan = r.langkah.find((l) => l.kode === t.langkah)!.hasil.find((x) => x.nama === hasil)!.ke, ulang = baru.slice(lama.length).some((x) => x.putaran > 1) && kembaliKe(r.langkah, t.langkah, tujuan);
+        const tujuan = r.langkah.find((l) => l.kode === t.langkah)!.hasil.find((x) => x.nama === hasil)!.ke, ulang = kembaliKe(r.langkah, t.langkah, tujuan);
         if (ulang && catatan.length < ALASAN) return tolak(400, "Langkah sebelumnya akan dikerjakan ulang. Tulis yang harus dibetulkan.");
         await tx.update(T).set({ status: "selesai", hasil, catatan, olehId: a.id, olehNama: a.nama, selesaiPada: kini }).where(and(eq(T.kerjaId, k.id), eq(T.urut, t.urut)));
         await tulisTugas(tx, k, r.langkah, lama.map((x) => (x.urut === t.urut ? { ...x, status: "selesai" } : x)), baru, kini, kal);

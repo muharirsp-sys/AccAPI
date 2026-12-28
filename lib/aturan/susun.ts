@@ -6,7 +6,7 @@
 import { peranAkun } from "@/lib/super-ai/akun";
 import { kosakata } from "@/lib/super-ai/panduan";
 import { panggil } from "@/lib/super-ai/penyedia";
-import { pasangKembali, samarkan, satukanAngka } from "@/lib/super-ai/samar";
+import { adaAngkaKarangan, pasangKembali, samarkan, satukanAngka } from "@/lib/super-ai/samar";
 import { BATAS_ATURAN, KOLOM, OBJEK, OP_ANGKA, OP_TEKS, TINDAKAN, bacaSyarat, objekSah, tindakanSah, type Kolom, type Objek, type Syarat, type Tindakan } from "./aturan";
 
 export type Rancangan = { objek: Objek; syarat: Syarat[]; tindakan: Tindakan; nama: string; pesan: string; /** Bagian kebijakan yang tidak bisa diperiksa dari data yang ada. */ luar: string[] };
@@ -24,7 +24,7 @@ export function bacaJawaban(mentah: string, ganti: Record<string, string>): Ranc
     let o: Record<string, unknown>;
     try { o = JSON.parse(mentah.slice(awal, akhir + 1)) as Record<string, unknown>; } catch { return null; }
     if (!o || !objekSah(o.objek) || !tindakanSah(o.tindakan) || !Array.isArray(o.syarat)) return null;
-    const objek = o.objek, kata = (v: unknown, n: number) => (typeof v === "string" ? pasangKembali(v, ganti).replace(/\s+/g, " ").trim().slice(0, n) : "");
+    const objek = o.objek, kata = (v: unknown, n: number) => (typeof v === "string" && !adaAngkaKarangan(v, ganti) ? pasangKembali(v, ganti).replace(/\s+/g, " ").trim().slice(0, n) : "");
     /** Angka hanya boleh berasal dari teks kebijakannya sendiri, dan harus berbentuk angka: nama atau kode tidak pernah dibaca sebagai angka. */
     const angka = (v: unknown) => { const k = typeof v === "string" ? v.trim() : "", asli = /^\[K\d+\]$/.test(k) ? ganti[k] : undefined, n = asli && /^(?:rp\.?)?(?:\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d{1,15}(?:[.,]\d{1,2})?)$/i.test(asli) ? Number(asli.replace(/^rp\.?/i, "").replace(/\.(?=\d{3}(?!\d))/g, "").replace(",", ".")) : NaN; return Number.isFinite(n) ? n : null; };
     const syarat = bacaSyarat(objek, o.syarat.map((s: Record<string, unknown>) => ({ kolom: s?.kolom, op: s?.op, nilai: Object.hasOwn(OP_ANGKA, String(s?.op)) ? angka(s.nilai) : Object.hasOwn(OP_TEKS, String(s?.op)) && Array.isArray(s.nilai) ? s.nilai.map((x) => kata(x, 100)) : null })));

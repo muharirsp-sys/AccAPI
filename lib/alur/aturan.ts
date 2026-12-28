@@ -5,7 +5,7 @@
  */
 import { langkahAturan, type AktorAturan, type LangkahAturan, type Masa, type StatusAturan } from "@/lib/aturan/aturan";
 
-export const BATAS_ALUR = { langkah: 25, hasil: 6, nama: 80, tugas: 500, namaHasil: 40, tujuan: 500, judul: 120, uraian: 1000, rujukan: 200, catatan: 500, jam: 720, ulang: 5, keadaan: 2000, banding: 200, pindah: 200 } as const;
+export const BATAS_ALUR = { langkah: 25, hasil: 6, nama: 80, tugas: 500, namaHasil: 40, tujuan: 500, judul: 120, uraian: 1000, rujukan: 200, catatan: 500, jam: 720, keadaan: 2000, banding: 200, pindah: 200 } as const;
 
 // ---------------------------------------------------------------- bentuk
 export const PETUGAS = { jabatan: "Jabatan", bagian: "Bagian", grup: "Grup", atasan: "Atasan yang memulai", pemulai: "Yang memulai" } as const;
@@ -19,6 +19,7 @@ export const namaPetugas = (p: Petugas) => (punyaDaftar(p.jenis) ? `${PETUGAS[p.
 /** Syarat membuka langkah yang dituju beberapa langkah sekaligus (Q819). */
 export const TUNGGU = { semua: "Semua yang masih berjalan ke sini selesai dulu", satu: "Salah satu cukup, sisanya ditutup", jumlah: "Sejumlah tertentu cukup, sisanya tetap berjalan" } as const;
 export type Tunggu = { jenis: keyof typeof TUNGGU; n: number };
+export const syaratnya = (t: Tunggu) => (t.jenis === "jumlah" ? `${t.n} di antaranya cukup, sisanya tetap berjalan` : TUNGGU[t.jenis]);
 /** `ke` kosong = cabang ini berakhir; `tutup` = seluruh pekerjaan berakhir dan langkah lain yang masih terbuka ditutup. */
 export type Hasil = { nama: string; ke: string[]; tutup: boolean };
 /** Ke mana sebuah hasil berlanjut, dalam kalimat. */
@@ -105,7 +106,8 @@ function leluhur(tugas: readonly Tugas[], dari: readonly number[]): Set<number> 
 }
 
 /** Membuka yang syaratnya sudah terpenuhi sampai tidak ada yang berubah. Mengubah `tugas` di tempat. */
-function buka(p: ReadonlyMap<string, Langkah>, tugas: Tugas[]) {
+function buka(semua: readonly Langkah[], tugas: Tugas[]) {
+    const p = peta(semua);
     const bukakan = (t: Tugas) => {
         t.status = "buka";
         // Salah satu cukup: yang pekerjaannya hanya untuk membuka langkah ini tidak perlu diteruskan.
@@ -117,8 +119,9 @@ function buka(p: ReadonlyMap<string, Langkah>, tugas: Tugas[]) {
         ubah = false;
         for (const t of tugas) {
             if (t.status !== "tunggu") continue;
-            const { jenis, n } = p.get(t.langkah)!.tunggu;
-            if (jenis === "satu" || (jenis === "jumlah" ? new Set(t.dari.map((u) => tugas[u - 1].langkah)).size >= n : !menyusul(t))) { bukakan(t); ubah = true; }
+            const { jenis, n } = p.get(t.langkah)!.tunggu, asal = new Set(t.dari.map((u) => tugas[u - 1].langkah));
+            // Yang dikembalikan langkah sesudahnya tidak menunggu jumlah: yang membukanya memang hanya satu.
+            if (jenis === "satu" || (jenis === "jumlah" ? asal.size >= n || [...asal].some((k) => kembaliKe(semua, k, [t.langkah])) : !menyusul(t))) { bukakan(t); ubah = true; }
             else if (jenis === "jumlah" && !menyusul(t)) { t.status = "lewat"; ubah = true; }
         }
         // Langkah yang saling menunggu tidak boleh menghentikan pekerjaannya: yang lebih dulu dituju dibuka.
@@ -132,9 +135,9 @@ export function mulaiAlur(semua: readonly Langkah[]): Tugas[] {
     return [{ urut: 1, langkah: semua[0].kode, putaran: 1, status: "buka", dari: [], hasil: null }];
 }
 /** Memeriksa ulang syarat membuka tanpa menyelesaikan apa pun, dipakai sesudah pekerjaan pindah ke versi lain. */
-export function lanjut(semua: readonly Langkah[], lama: readonly Tugas[]): Tugas[] { const tugas = lama.map((t) => ({ ...t, dari: [...t.dari] })); buka(peta(semua), tugas); return tugas; }
-/** Menyelesaikan satu tugas dan membuka yang berikutnya. Teks = ditolak, tidak ada yang berubah. `lama` urut menurut `urut` mulai 1. */
-export function maju(semua: readonly Langkah[], lama: readonly Tugas[], urut: number, hasil: string, ulang: number = BATAS_ALUR.ulang): Tugas[] | string {
+export function lanjut(semua: readonly Langkah[], lama: readonly Tugas[]): Tugas[] { const tugas = lama.map((t) => ({ ...t, dari: [...t.dari] })); buka(semua, tugas); return tugas; }
+/** Menyelesaikan satu tugas dan membuka yang berikutnya. Teks = ditolak, tidak ada yang berubah. `lama` urut menurut `urut` mulai 1. `ulang` = batas putaran, hanya untuk percobaan: pada pekerjaan nyata tiap putaran dikerjakan orang, dan membatasinya bisa membuatnya tidak punya jalan keluar. */
+export function maju(semua: readonly Langkah[], lama: readonly Tugas[], urut: number, hasil: string, ulang = Infinity): Tugas[] | string {
     const p = peta(semua), tugas = lama.map((t) => ({ ...t, dari: [...t.dari] })), t = tugas[urut - 1] as Tugas | undefined, h = t && p.get(t.langkah)?.hasil.find((x) => x.nama === hasil);
     if (!t || t.status !== "buka") return "Langkah ini sudah selesai atau belum terbuka.";
     if (!h) return "Hasil itu tidak ada di langkah ini.";
@@ -147,16 +150,21 @@ export function maju(semua: readonly Langkah[], lama: readonly Tugas[], urut: nu
         // Belum dikerjakan, jadi cukup dikerjakan sekali sesudah ini.
         if (akhir?.status === "buka") continue;
         if (akhir) {
-            // Diulang hanya bila langkah ini sesudahnya, atau salah satu langkah sebelumnya dikerjakan ulang. Selain itu datangnya terlambat dan tidak dibutuhkan lagi.
-            const sebelum = new Set([...leluhur(tugas, akhir.dari)].map((u) => tugas[u - 1])), lagi = asal.has(akhir.urut) || [...asal].some((u) => { const x = tugas[u - 1]; return [...sebelum].some((y) => y.langkah === x.langkah && y.putaran < x.putaran); });
+            // Diulang bila hasil ini mengembalikannya, langkah ini sesudahnya, atau salah satu langkah sebelumnya dikerjakan ulang. Selain itu datangnya terlambat dan tidak dibutuhkan lagi.
+            const sebelum = new Set([...leluhur(tugas, akhir.dari)].map((u) => tugas[u - 1])), lagi = kembaliKe(semua, t.langkah, [ke]) || asal.has(akhir.urut) || [...asal].some((u) => { const x = tugas[u - 1]; return [...sebelum].some((y) => y.langkah === x.langkah && y.putaran < x.putaran); });
             if (!lagi) continue;
         }
         const putaran = (akhir?.putaran ?? 0) + 1;
-        if (putaran > ulang) return `Langkah "${p.get(ke)!.nama}" sudah dikerjakan ${ulang} kali. Pilih hasil lain, atau hentikan pekerjaannya.`;
+        if (putaran > ulang) return `Langkah "${p.get(ke)!.nama}" sudah dikerjakan ${ulang} kali.`;
         tugas.push({ urut: tugas.length + 1, langkah: ke, putaran, status: "tunggu", dari: [urut], hasil: null });
     }
-    buka(p, tugas);
+    buka(semua, tugas);
     return tugas;
+}
+/** Tugas yang mengembalikan pekerjaan ke `langkah` sejak langkah itu terakhir dikerjakan. Bisa lebih dari satu: dua pemeriksa yang sama-sama mengembalikannya. */
+export function pengembali<T extends Pick<Tugas, "langkah" | "hasil"> & { selesai: string | null }>(semua: readonly Langkah[], tugas: readonly T[], langkah: string): T[] {
+    const lalu = tugas.filter((x) => x.langkah === langkah && x.selesai).map((x) => x.selesai!).sort().at(-1);
+    return lalu ? tugas.filter((x) => x.selesai && x.selesai >= lalu && semua.find((l) => l.kode === x.langkah)?.hasil.some((h) => h.nama === x.hasil && h.ke.includes(langkah)) && kembaliKe(semua, x.langkah, [langkah])) : [];
 }
 
 // ---------------------------------------------------------------- percobaan
@@ -234,5 +242,11 @@ export function susunGambar(semua: readonly Langkah[]): Gambar {
     for (const l of semua) (baris[tingkat.get(l.kode)!] ??= []).push(l.kode);
     return { baris: baris.filter(Boolean), garis: semua.flatMap((l) => tujuan(l).map((ke) => ({ dari: l.kode, ke, label: l.hasil.filter((h) => h.ke.includes(ke)).map((h) => h.nama).join(" / "), balik: tingkat.get(ke)! <= tingkat.get(l.kode)! }))) };
 }
-/** Hasil yang mengembalikan pekerjaan ke langkah sebelumnya, garis putus-putus di gambarnya. Yang mengulang harus tahu sebabnya, jadi wajib disertai catatan. */
-export const kembaliKe = (semua: readonly Langkah[], dari: string, ke: readonly string[]): boolean => susunGambar(semua).garis.some((g) => g.balik && g.dari === dari && ke.includes(g.ke));
+/** Mesin menanyakannya berkali-kali untuk susunan yang sama. */
+const BALIK = new WeakMap<readonly Langkah[], ReadonlySet<string>>();
+/** Hasil yang mengembalikan pekerjaan ke langkah sebelumnya, garis putus-putus di gambarnya. Langkah itu selalu dikerjakan ulang, dan yang mengulang harus tahu sebabnya, jadi wajib disertai catatan. */
+export function kembaliKe(semua: readonly Langkah[], dari: string, ke: readonly string[]): boolean {
+    let b = BALIK.get(semua);
+    if (!b) BALIK.set(semua, b = new Set(susunGambar(semua).garis.filter((g) => g.balik).map((g) => `${g.dari}|${g.ke}`)));
+    return ke.some((k) => b.has(`${dari}|${k}`));
+}

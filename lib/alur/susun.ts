@@ -7,7 +7,7 @@ import { MENIT_HARI } from "@/lib/kasus/aturan";
 import { peranAkun } from "@/lib/super-ai/akun";
 import { kosakata } from "@/lib/super-ai/panduan";
 import { panggil } from "@/lib/super-ai/penyedia";
-import { pasangKembali, samarkan, satukanAngka } from "@/lib/super-ai/samar";
+import { adaAngkaKarangan, pasangKembali, samarkan, satukanAngka } from "@/lib/super-ai/samar";
 import { BATAS_ALUR as B, TUNGGU, type Hasil, type JenisPetugas, type Tunggu } from "./aturan";
 
 type Pilihan = Record<"jabatan" | "bagian" | "grup", { id: string; nama: string }[]>;
@@ -21,13 +21,14 @@ Langkah diberi nomor urut mulai 1 menurut susunannya, dan langkah pertama adalah
 Angka di teks ditulis sebagai [K1], [K2], dan seterusnya, dan nama ditulis sebagai [N1]. Tulis kembali seperti itu. Jangan mengarang langkah, petugas, batas waktu, atau nama yang tidak disebut; bila batas waktunya tidak disebut, tulis "waktu":"".
 "nama" langkah paling banyak 60 huruf dan berupa kata kerja. "tugas" adalah satu atau dua kalimat yang harus dikerjakan. "luar" berisi bagian prosedur yang tidak bisa dijadikan langkah.`;
 const rata = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
-/** Nama yang sama persis, atau satu-satunya yang memuat atau termuat sebutannya. Selain itu dikosongkan, bukan ditebak. */
+const AWALAN: Record<string, keyof Pilihan> = { JABATAN: "jabatan", BAGIAN: "bagian", GRUP: "grup" };
+/** Hanya nama yang sama persis, boleh didahului jenisnya ("bagian pembelian"). "Kepala Gudang" bukan bagian Gudang, jadi selain itu dikosongkan, bukan ditebak. */
 export function cocokPetugas(sebut: string, p: Pilihan): LangkahUsul["petugas"] {
     const s = rata(sebut), semua = (["jabatan", "bagian", "grup"] as const).flatMap((jenis) => p[jenis].map((o) => ({ jenis, ...o, r: rata(o.nama) })));
     if (s === "ATASAN" || s === "PEMULAI") return { jenis: s === "ATASAN" ? "atasan" : "pemulai", id: "", nama: "" };
-    const sama = semua.filter((o) => o.r === s), dekat = sama.length ? sama : s.length < 4 ? [] : semua.filter((o) => ` ${s} `.includes(` ${o.r} `) || ` ${o.r} `.includes(` ${s} `));
+    const persis = semua.filter((o) => o.r === s), [awal, ...sisa] = s.split(" "), sama = persis.length ? persis : semua.filter((o) => o.jenis === AWALAN[awal] && o.r === sisa.join(" "));
     // Jabatan dan grup sering bernama sama; jabatan didahulukan karena mengikuti penugasan karyawan.
-    const pilih = sama.length ? sama.filter((o) => o.jenis === sama[0].jenis) : dekat;
+    const pilih = sama.filter((o) => o.jenis === sama[0].jenis);
     return pilih.length === 1 ? { jenis: pilih[0].jenis, id: pilih[0].id, nama: pilih[0].nama } : null;
 }
 /** null = menyimpang dari bentuk yang diminta. */
@@ -35,7 +36,7 @@ export function bacaJawaban(mentah: string, ganti: Record<string, string>, pilih
     let o: Record<string, unknown>;
     try { o = JSON.parse(mentah.slice(mentah.indexOf("{"), mentah.lastIndexOf("}") + 1)) as Record<string, unknown>; } catch { return null; }
     if (!o || !Array.isArray(o.langkah) || !o.langkah.length || o.langkah.length > B.langkah) return null;
-    const kata = (v: unknown, n: number) => (typeof v === "string" ? pasangKembali(v, ganti).replace(/\s+/g, " ").trim().slice(0, n) : ""), n = o.langkah.length, kode = (i: number) => `l${i}`;
+    const kata = (v: unknown, n: number) => (typeof v === "string" && !adaAngkaKarangan(v, ganti) ? pasangKembali(v, ganti).replace(/\s+/g, " ").trim().slice(0, n) : ""), n = o.langkah.length, kode = (i: number) => `l${i}`;
     /** Batas waktu hanya boleh berasal dari teks prosedurnya sendiri. */
     const jam = (v: unknown, satuan: unknown) => { const asli = typeof v === "string" ? ganti[v.trim()] : undefined, x = asli && /^\s*\d{1,3}\s*$/.test(asli) ? Number(asli) * (satuan === "hari" ? MENIT_HARI / 60 : 1) : 0; return x >= 1 && x <= B.jam ? x : null; };
     const langkah = (o.langkah as Record<string, unknown>[]).map((l, i): LangkahUsul | null => {

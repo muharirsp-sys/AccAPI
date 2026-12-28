@@ -1,7 +1,7 @@
 /* Uji ./aturan: bentuk isian, susunan yang salah, mesin langkah (bersamaan, tiga syarat membuka, mengulang, menutup), percobaan semua jalur, dan pembandingan versi. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bacaLangkah, kembaliKe, kurangCoba, maju, masihJalan, mulaiAlur, periksaAlur, putarUlang, susunGambar, tahanPindah, telusuri, type Langkah, type Tugas, type Tunggu } from "./aturan.ts";
+import { bacaLangkah, kembaliKe, kurangCoba, maju, masihJalan, mulaiAlur, pengembali, periksaAlur, putarUlang, susunGambar, tahanPindah, telusuri, type Langkah, type Tugas, type Tunggu } from "./aturan.ts";
 
 /** "Lengkap>b,c" = lanjut ke b dan c; "Selesai>" = cabang berakhir; "Tolak!" = seluruh pekerjaan berakhir. */
 const l = (kode: string, hasil: string[], tunggu: Partial<Tunggu> = {}): Langkah => ({ kode, nama: kode.toUpperCase(), tugas: "Periksa", petugas: { jenis: "pemulai", id: "", nama: "" }, jam: 4, tunggu: { jenis: "semua", n: 0, ...tunggu }, bersama: null, hasil: hasil.map((h) => { const [nama, ke = ""] = h.replace("!", "").split(">"); return { nama, ke: ke ? ke.split(",") : [], tutup: h.endsWith("!") }; }) });
@@ -16,10 +16,9 @@ test("berurutan, bercabang menurut hasil, dan kembali untuk dibetulkan", () => {
     assert.equal(masihJalan(jalan(s, ["a", "Lengkap"], ["b", "Kembali"], ["a", "Lengkap"], ["b", "Bayar"])), false);
     const t = jalan(s, ["a", "Lengkap"]);
     assert.equal(maju(s, t, 1, "Lengkap"), "Langkah ini sudah selesai atau belum terbuka."); assert.equal(maju(s, t, 2, "Karangan"), "Hasil itu tidak ada di langkah ini."); assert.equal(lihat(t), "b:buka");
-    let u = mulaiAlur(s);
-    for (let i = 0; i < 4; i++) for (const [k, h] of [["a", "Kurang"], ["c", "Beres"]]) u = maju(s, u, u.find((x) => x.status === "buka" && x.langkah === k)!.urut, h) as Tugas[];
-    assert.equal(lihat(u), "a5:buka"); u = maju(s, u, u.at(-1)!.urut, "Kurang") as Tugas[];
-    assert.match(maju(s, u, u.at(-1)!.urut, "Beres") as string, /Langkah "A" sudah dikerjakan 5 kali/);
+    // c hanya punya satu hasil, jadi pengulangannya tidak boleh dibatasi: orangnya tidak punya pilihan lain. Batas hanya untuk percobaan.
+    const u = jalan(s, ...Array.from({ length: 9 }, () => [["a", "Kurang"], ["c", "Beres"]] as [string, string][]).flat()); assert.equal(lihat(u), "a10:buka");
+    assert.match(maju(s, jalan(s, ["a", "Kurang"], ["c", "Beres"], ["a", "Kurang"]), 4, "Beres", 2) as string, /sudah dikerjakan 2 kali/);
 });
 test("semua: langkah gabungan menunggu yang masih bisa sampai, termasuk yang sedang dibetulkan", () => {
     const s = [l("a", ["Mulai>b,c"]), l("b", ["Beres>d"]), l("c", ["Beres>d", "Kurang>e", "Tidak perlu>"]), l("e", ["Dibetulkan>c"]), l("d", ["Setuju>"])];
@@ -60,9 +59,30 @@ test("yang boleh kembali ke awal tidak menahan langkah yang berjalan bersamaan",
     assert.equal(lihat(jalan(s, ["a", "Mulai"], ["b", "Kurang"], ["a", "Mulai"])), "c:buka b2:buka");
     assert.equal(lihat(jalan(s, ["a", "Mulai"], ["b", "Kurang"], ["a", "Mulai"], ["b", "Beres"], ["c", "Beres"])), "d:buka");
     assert.equal(lihat(jalan(s, ["a", "Mulai"], ["b", "Beres"], ["c", "Beres"], ["d", "Kembali"], ["a", "Mulai"])), "b2:buka c2:buka");
+    // c mengembalikan sesudah a selesai dibetulkan untuk b: tetap dibetulkan lagi, dan d menunggu c yang baru.
+    const lama: [string, string][] = [["a", "Mulai"], ["b", "Kurang"], ["a", "Mulai"], ["c", "Kurang"]]; assert.equal(lihat(jalan(s, ...lama)), "b2:buka a3:buka"); assert.equal(lihat(jalan(s, ...lama, ["b", "Beres"])), "a3:buka d:tunggu"); assert.equal(lihat(jalan(s, ...lama, ["b", "Beres"], ["a", "Mulai"])), "d:tunggu b3:buka c2:buka");
+    // Yang mengulang melihat semua pengembalian sejak terakhir kali mengerjakannya, bukan yang sudah dibetulkan.
+    const pukul = (...x: [string, string][]) => x.map(([langkah, hasil], i) => ({ langkah, hasil, selesai: `2026-01-01T0${i}` })), oleh = (...x: [string, string][]) => pengembali(s, pukul(...x), "a").map((y) => y.langkah).join("");
+    assert.equal(oleh(["a", "Mulai"], ["b", "Kurang"], ["c", "Kurang"]), "bc"); assert.equal(oleh(["a", "Mulai"], ["b", "Kurang"], ["a", "Mulai"], ["c", "Kurang"]), "c"); assert.equal(oleh(["a", "Mulai"], ["b", "Beres"]), "");
     // Langkah yang sama selesai dua kali tetap dihitung satu.
     const n = [l("a", ["Mulai>b,c,e"]), l("b", ["Ya>d"]), l("c", ["Ya>d", "Ulangi>a"]), l("e", ["Ya>d"]), l("d", ["Beres>"], { jenis: "jumlah", n: 2 })];
     const u = jalan(n, ["a", "Mulai"], ["b", "Ya"], ["c", "Ulangi"], ["a", "Mulai"], ["b", "Ya"]); assert.equal(lihat(u), "e:buka d:tunggu c2:buka");
+});
+test("yang dikembalikan selalu dikerjakan ulang, juga pada langkah yang menunggu jumlah tertentu", () => {
+    const s = [l("a", ["Mulai>b,c,e"]), ...["b", "c", "e"].map((k) => l(k, ["Ya>d"])), l("d", ["Beres>f"], { jenis: "jumlah", n: 2 }), l("f", ["Terima>", "Kembali>d"])];
+    assert.equal(lihat(jalan(s, ["a", "Mulai"], ["b", "Ya"], ["c", "Ya"], ["e", "Ya"], ["d", "Beres"], ["f", "Kembali"])), "d2:buka");
+    // Susunan dan urutan acak: pekerjaan yang berjalan selalu punya langkah terbuka, tidak ada langkah aktif ganda, dan yang dikembalikan tidak pernah hilang, kecuali ditutup langkah "salah satu cukup" yang dibuka hasil yang sama.
+    let biji = 7; const acak = (n: number) => { biji = (biji * 1103515245 + 12345) % 2147483648; return Math.floor(biji / 65536) % n; };
+    for (let i = 0; i < 3000; i++) {
+        const k = ["a", "b", "c", "d", "e", "f"].slice(0, 3 + acak(4)), alur = k.map((x) => l(x, Array.from({ length: 1 + acak(3) }, (_, h) => `H${h}>${[...new Set(Array.from({ length: acak(3) }, () => k[acak(k.length)]))].join(",")}`), [{}, {}, { jenis: "satu" }, { jenis: "jumlah", n: 2 }][acak(4)] as Partial<Tunggu>));
+        let t = mulaiAlur(alur);
+        for (let j = 0; j < 25 && masihJalan(t); j++) {
+            const buka = t.filter((x) => x.status === "buka"); assert.ok(buka.length, `macet: ${lihat(t)} ${JSON.stringify(alur)}`);
+            const x = buka[acak(buka.length)], h = alur.find((y) => y.kode === x.langkah)!.hasil, pilih = h[acak(h.length)], m = maju(alur, t, x.urut, pilih.nama); assert.ok(typeof m !== "string", String(m)); t = m;
+            const hidup = t.filter((y) => y.status === "buka" || y.status === "tunggu").map((y) => y.langkah); assert.equal(new Set(hidup).size, hidup.length, lihat(t));
+            for (const ke of pilih.ke) if (kembaliKe(alur, x.langkah, [ke])) assert.ok(hidup.includes(ke) || pilih.ke.some((y) => alur.find((z) => z.kode === y)!.tunggu.jenis === "satu"), `${x.langkah} mengembalikan ke ${ke}, tetapi hilang: ${lihat(t)} ${JSON.stringify(alur)}`);
+        }
+    }
 });
 test("susunan yang salah ditolak dengan sebabnya", () => {
     assert.match(periksaAlur([l("a", ["Ya>"]), l("b", ["Ya>"])])[0], /"B" tidak dituju langkah mana pun/);

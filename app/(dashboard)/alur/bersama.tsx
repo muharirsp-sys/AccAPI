@@ -12,7 +12,7 @@ import { baca } from "@/app/(dashboard)/principal-order/bersama";
 import { Baris } from "@/app/(dashboard)/tutup-buku/bersama";
 import { StatusBadge, type Tone } from "@/components/fiori/core";
 import { useLoad } from "@/components/fiori/interactive";
-import { STATUS_KERJA, TUNGGU, asalLangkah, lanjutnya, namaPetugas, type Langkah, type StatusKerja } from "@/lib/alur/aturan";
+import { STATUS_KERJA, asalLangkah, lanjutnya, namaPetugas, syaratnya, type Langkah, type StatusKerja } from "@/lib/alur/aturan";
 
 const URL_A = "/api/alur";
 export const BAGIAN = [["tugas", "Tugas saya"], ["kerja", "Pekerjaan"], ["alur", "Alur yang disusun"], ["bersama", "Langkah bersama"]] as const;
@@ -37,7 +37,7 @@ export function DaftarLangkah({ langkah }: { langkah: readonly Langkah[] }) {
         <Baris key={l.kode} judul={`${i + 1}. ${l.nama}`} ket={`${namaPetugas(l.petugas)}, paling lama ${l.jam} jam kerja`}>
             <p style={{ margin: 0, ...panjang }}>{l.tugas}</p>
             <Butir label={`Hasil langkah ${l.nama}`} isi={l.hasil.map((h) => `${h.nama}: ${lanjutnya(h, langkah)}`)} />
-            {asal.length > 1 && <Catatan>Dituju {asal.map((x) => x.nama).join(", ")}. {l.tunggu.jenis === "jumlah" ? `${l.tunggu.n} di antaranya cukup, sisanya tetap berjalan` : TUNGGU[l.tunggu.jenis]}.</Catatan>}
+            {asal.length > 1 && <Catatan>Dituju {asal.map((x) => x.nama).join(", ")}. {syaratnya(l.tunggu)}.</Catatan>}
         </Baris>
     ); })}</ol>;
 }

@@ -16,13 +16,15 @@ test("prosedur menjadi langkah yang bisa langsung disusun, dengan nama aslinya",
     assert.deepEqual(r.langkah[1].hasil, [{ nama: "Selesai", ke: [], tutup: false }, { nama: "Kembalikan", ke: ["l1"], tutup: false }, { nama: "Tolak", ke: [], tutup: true }]);
     const susunan = bacaLangkah(r.langkah.map((l) => ({ ...l, bersama: null }))); assert.ok(typeof susunan !== "string", String(susunan)); assert.deepEqual(periksaAlur(susunan), []);
 });
-test("petugas dicocokkan persis atau satu-satunya yang serupa, selain itu dikosongkan", () => {
+test("petugas hanya dicocokkan dengan nama yang sama persis, selain itu dikosongkan", () => {
     const c = (s: string) => { const p = cocokPetugas(s, PILIHAN); return p && `${p.jenis}:${p.id}`; };
     assert.deepEqual(["Kepala Gudang", "KASIR", "bagian pembelian", "Kantor", "atasan", "Pemulai"].map(c), ["jabatan:j1", "jabatan:j2", "bagian:b1", "bagian:b2", "atasan:", "pemulai:"]);
-    assert.deepEqual(["Kepala", "Sopir", "", "GA", "Kepala Gudang dan Kasir"].map(c), [null, null, null, null, null]); assert.equal(baca(jawab([L({ petugas: "Sopir" }), AKHIR]))!.langkah[0].sebut, "Sopir");
+    assert.deepEqual(["Kepala", "Sopir", "", "GA", "Kepala Gudang dan Kasir", "Kepala Pembelian", "Staf Kasir", "jabatan Pembelian"].map(c), Array(8).fill(null)); assert.equal(baca(jawab([L({ petugas: "Sopir" }), AKHIR]))!.langkah[0].sebut, "Sopir");
 });
 test("batas waktu yang tidak ditulis di prosedurnya dikosongkan, dan jawaban yang menyimpang ditolak", () => {
     const jam = (waktu: unknown, satuan = "jam") => baca(jawab([L({ waktu, satuan }), AKHIR]))!.langkah[0].jam; assert.deepEqual([jam("[K1]", "hari"), jam(""), jam("3"), jam(3), jam("[K9]"), jam("[K3]"), jam("[K4]"), jam("[N1]")], [18, null, null, null, null, null, null, null]);
+    // Angka biasa atau sandi yang tidak dikenal pada kalimatnya berarti karangan: dikosongkan supaya orang yang menulis.
+    for (const tugas of ["Periksa dalam 3 hari", "Batasnya [K9]"]) assert.equal(baca(jawab([L({ tugas }), AKHIR]))!.langkah[0].tugas, ""); assert.equal(baca(jawab([L({ tugas: "Paling lama [K1] hari" }), AKHIR]))!.langkah[0].tugas, "Paling lama 2 hari");
     for (const l of [[], "x", [L({ nama: "" }), AKHIR], [L({ hasil: [] }), AKHIR], [L({ hasil: [{ nama: "Lanjut", ke: [3] }] }), AKHIR], [L({ hasil: [{ nama: "Lanjut", ke: ["2"] }] }), AKHIR], [L({ hasil: [{ nama: "", ke: [2] }] }), AKHIR], [null, AKHIR], Array.from({ length: 26 }, () => AKHIR)]) assert.equal(baca(jawab(l)), null, JSON.stringify(l).slice(0, 120));
     for (const t of ["", "maaf", "{", "null", "[]"]) assert.equal(baca(t), null, t); assert.equal(baca(jawab([L({ tunggu: "jumlah" }), AKHIR]))!.langkah[0].tunggu.jenis, "semua");
 });
