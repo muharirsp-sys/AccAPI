@@ -1,6 +1,6 @@
 /*
  * Tujuan: Layar Pekerjaan Otomatis (owner Q834-Q843): hasil tiap pekerjaan, pemilik dan penanggung jawabnya, dan jeda beralasan.
- * Caller: app/api/otomatis, lib/beranda. Uji: ./otomatis-pg.test.ts. Dependensi: ./aturan, lib/pemulihan/jejak. Main Functions: daftarKerja, rincianKerja, jumlahPerlu, simpanPemilik, jeda, lanjutkan. Side Effects: tulis otomatis_atur, kontrol_audit_log.
+ * Caller: app/api/otomatis, lib/beranda. Uji: lib/perbaikan/perbaikan-pg.test.ts. Dependensi: ./aturan, lib/pemulihan/jejak. Main Functions: daftarKerja, rincianKerja, jumlahPerlu, simpanPemilik, jeda, lanjutkan. Side Effects: tulis otomatis_atur, kontrol_audit_log.
  */
 import { and, desc, eq, sql } from "drizzle-orm";
 import { kontrolAuditLog, otomatisAtur, otomatisHari } from "@/db/schema";
@@ -30,10 +30,10 @@ const catatan = async (hariIni: string) => new Map((await baris<Catatan>(sql`SEL
         coalesce((array_agg(lama_ms ORDER BY tanggal DESC))[1], 0) AS "lamaMs", (array_agg(dijeda > 0 AND berhasil = 0 AND gagal = 0 ORDER BY tanggal DESC))[1] AS "dijedaTerakhir" FROM otomatis_hari WHERE tanggal > ${geser(hariIni, -60)}::date GROUP BY kode`)).map((r) => [r.kode, r]));
 export type BarisKerja = { kode: KodeKerja; keadaan: KeadaanKerja; berhasil: number; gagal: number; berhasilPada: string | null; gagalPada: string | null; sebab: string; lamaMs: number; pemilikId: string; pemilik: string; picId: string; pic: string; jeda: ReturnType<typeof sedangJeda>; bisaJeda: boolean; versi: string };
 export async function daftarKerja(a: AktorOtomatis, hariIni: string, kini = new Date()): Promise<{ rows: BarisKerja[]; server: typeof DI_SERVER; atur: boolean; calon: { id: string; nama: string }[] }> {
-    const [c, atur, orang] = await Promise.all([catatan(hariIni), db.select().from(A), a.atur ? calon() : []]), per = new Map(atur.map((r) => [r.kode, r]));
+    const [c, atur, orang, [awal]] = await Promise.all([catatan(hariIni), db.select().from(A), a.atur ? calon() : [], baris<{ sejak: string | null }>(sql`SELECT to_char(min(least(berhasil_pada, gagal_pada)) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS sejak FROM otomatis_hari`)]), per = new Map(atur.map((r) => [r.kode, r]));
     const rows = KERJA_SAH.map((kode): BarisKerja => {
         const x = c.get(kode), r = per.get(kode), jeda = sedangJeda(r, hariIni), berhasilPada = x?.berhasilPada ?? null, gagalPada = x?.gagalPada ?? null;
-        return { kode, keadaan: keadaanKerja(kerja(kode), { berhasilPada, gagalPada, dijedaTerakhir: x?.dijedaTerakhir ?? false, jeda: jeda !== null }, kini), berhasil: x?.berhasil ?? 0, gagal: x?.gagal ?? 0, berhasilPada, gagalPada, sebab: x?.sebab ?? "", lamaMs: x?.lamaMs ?? 0,
+        return { kode, keadaan: keadaanKerja(kerja(kode), { berhasilPada, gagalPada, dijedaTerakhir: x?.dijedaTerakhir ?? false, jeda: jeda !== null, sejak: awal?.sejak ?? null }, kini), berhasil: x?.berhasil ?? 0, gagal: x?.gagal ?? 0, berhasilPada, gagalPada, sebab: x?.sebab ?? "", lamaMs: x?.lamaMs ?? 0,
             pemilikId: r?.pemilikId ?? "", pemilik: r?.pemilikNama ?? "", picId: r?.picId ?? "", pic: r?.picNama ?? "", jeda, bisaJeda: bolehJeda(kode, r, a), versi: r?.diubahPada.toISOString() ?? "" };
     }), urut: KeadaanKerja[] = ["gagal", "telat", "jeda", "belum", "mati", "sehat"];
     return { rows: rows.sort((x, y) => urut.indexOf(x.keadaan) - urut.indexOf(y.keadaan)), server: DI_SERVER, atur: a.atur, calon: orang };

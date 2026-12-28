@@ -356,6 +356,18 @@ Petugas: `/penilaian` -> `/api/penilaian` -> `lib/kinerja/db.ts`; `/rekrutmen` -
 - Izin: `kinerja.lihat`, `.kelola`, `.sahkan`; `rekrutmen.ajukan`, `.kelola`, `.sahkan`; `pelatihan.kelola`, `.sahkan`. Atasan menilai timnya tanpa izin tambahan. SuPer AI tidak membaca datanya.
 - Uji: `lib/{kinerja,rekrutmen,pelatihan}/aturan.test.ts`, `lib/hr/{ringkasan,kinerja-pg}.test.ts`, `tests/fiori-{penilaian,rekrutmen,pelatihan,saya-kinerja}.spec.ts` (API dipalsukan, alat bantu `tests/helpers/hr.ts`).
 
+### Pekerjaan otomatis dan usulan perbaikan (28 Des 2026, owner Q834-Q843, Q854-Q863)
+`/otomatis` -> `/api/otomatis` -> `lib/otomatis/db.ts`. `/perbaikan` -> `/api/perbaikan` -> `lib/perbaikan/{db,lihat,tahap}.ts`. Aturan murni di `lib/otomatis/aturan.ts` dan `lib/perbaikan/aturan.ts`. Tabel 0090.
+- Daftar pekerjaan (`KERJA`) berisi guna, jadwal, tingkat risiko, dan boleh dijeda atau tidak. Menambah jadwal baru di `instrumentation.ts` atau `app/api/cron/*` wajib menambah barisnya dan membungkusnya dengan `terjadwal` atau `rute` (`lib/otomatis/catat.ts`).
+- Pencatatnya menulis satu baris per pekerjaan per tanggal WITA (`otomatis_hari`): banyaknya berhasil, gagal, dilewati, dan sebab terakhir tanpa kunci atau token. Percobaan (`check`, `coba`, `pratinjau`) dan panggilan tanpa `CRON_SECRET` tidak dicatat. Catatan yang gagal ditulis tidak pernah menghentikan pekerjaannya.
+- Terlambat dihitung saat dibaca (`harusSejak`), karena pekerjaan yang mati tidak pernah mencatat kegagalan. Yang berjalan di server di luar aplikasi (cadangan, pantau situs, tutup limit) hanya disebut keberadaannya (`DI_SERVER`).
+- Jeda beralasan, paling lama 30 hari, lalu berjalan lagi sendiri. Hanya untuk kiriman laporan dan robot; yang menjaga data tetap benar tidak bisa dijeda. Layar ini tidak menjalankan pekerjaan apa pun.
+- Usulan perbaikan terbuka untuk semua akun (`HALAMAN_SEMUA_AKUN`), juga dari menu profil ("Usulkan perbaikan", `?dari=` menu yang sedang dibuka). Hanya terbaca oleh pengusul, penanggung jawab, `perbaikan.nilai`, dan `perbaikan.semua` (`bolehLihat`).
+- Diterima wajib dengan penanggung jawab, batas, dan ukuran beserta angka sekarang. Empat ukuran dihitung aplikasi dari catatan waktu yang ada (`ukurAplikasi`: batch order, `invoice_outbox_event`, `kasus`); lainnya diisi penilai dengan sumbernya. Angka sesudahnya dihitung mulai besoknya, minimal 7 hari, dan "terbukti" ditolak bila tidak membaik atau jumlah pekerjaannya berbeda lebih dari dua kali.
+- Perkiraan jam bukan uang. Uang yang dihemat hanya dicatat bersama dasarnya, dan hanya terbaca penilai dan pimpinan.
+- Izin: `otomatis.view`, `.atur`; `perbaikan.nilai`, `.semua`. Beranda: ubin `otomatis` dan `perbaikan` (`?jumlah=1`). Halaman Saya menghitung usulan yang dikerjakan akun itu.
+- Uji: `lib/{otomatis,perbaikan}/aturan.test.ts`, `lib/perbaikan/perbaikan-pg.test.ts` (keduanya), `tests/fiori-{otomatis,perbaikan}.spec.ts` (API dipalsukan).
+
 ### Pusat Persetujuan dan rapat (28 Des 2026, owner Q745, Q752, Q763-Q773, Q794-Q803, Q1136)
 `/persetujuan` -> `/api/persetujuan` -> `lib/persetujuan/{sumber,db,lihat}.ts`. `/rapat` -> `/api/rapat` -> `lib/rapat/{db,lihat}.ts`. Aturan murni di `lib/persetujuan/aturan.ts` dan `lib/rapat/aturan.ts`. Tabel 0089.
 - Pusat Persetujuan tidak menyimpan salinan pengajuan: `muatTunggu` membacanya dari tabel tiap bagian saat layar dibuka. Sebelas jenis (`JENIS_SETUJU`) diputuskan di tempat lewat fungsi putusan milik bagiannya, dengan aktor yang hanya memegang izin yang dibutuhkan baris itu. Jenis lain hanya dihitung dan dibuka di layarnya (`muatBuka`), karena perlu membandingkan rincian.

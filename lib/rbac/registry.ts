@@ -182,6 +182,10 @@ export const PERMISSION_REGISTRY = {
     dokumen: ["lihat", "kelola", "sahkan", "rahasia"],
     // Rapat (owner Q764-Q773): buat = menjadwalkan; semua = membaca semua rapat, termasuk direksi, dan memeriksa hasilnya bila ketuanya sudah tidak ada (kunci kapabilitas). Tanpa izin pun tiap akun membuka rapat yang diikutinya. Aturan: lib/rapat/aturan.ts.
     rapat: ["buat", "semua"],
+    // Pekerjaan Otomatis (owner Q834-Q843): view = keadaan tiap pekerjaan; atur = menetapkan pemilik dan menjeda. Aturan: lib/otomatis/aturan.ts.
+    otomatis: ["view", "atur"],
+    // Usulan Perbaikan (owner Q854-Q863): nilai = menerima, menolak, dan menilai hasil; semua = membaca semua usulan, lama tiap tahap, dan laporan. Tanpa izin pun tiap akun bisa mengusulkan. Aturan: lib/perbaikan/aturan.ts.
+    perbaikan: ["nilai", "semua"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;

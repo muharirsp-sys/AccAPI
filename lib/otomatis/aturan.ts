@@ -74,13 +74,14 @@ export function harusSejak(w: Waktu, kini: Date): Date {
 export type CatatanHari = { berhasil: number; gagal: number; dijeda: number };
 export type KeadaanKerja = "jeda" | "gagal" | "telat" | "mati" | "belum" | "sehat";
 export const KEADAAN: Record<KeadaanKerja, string> = { gagal: "Gagal", telat: "Terlambat", jeda: "Dijeda", mati: "Dimatikan di server", belum: "Belum tercatat", sehat: "Berjalan" };
-/** Gagal = yang terakhir berjalan gagal. Terlambat = tidak berjalan padahal seharusnya: pekerjaan yang mati tidak pernah mencatat kegagalan. */
-export function keadaanKerja(k: Kerja, x: { berhasilPada: string | null; gagalPada: string | null; dijedaTerakhir: boolean; jeda: boolean }, kini: Date): KeadaanKerja {
+/** `sejak` = catatan pertama dari pekerjaan mana pun: yang belum pernah tercatat padahal jadwalnya sudah lewat sejak itu juga terlambat. Gagal = yang terakhir berjalan gagal. Terlambat = tidak berjalan padahal seharusnya: pekerjaan yang mati tidak pernah mencatat kegagalan. */
+export function keadaanKerja(k: Kerja, x: { berhasilPada: string | null; gagalPada: string | null; dijedaTerakhir: boolean; jeda: boolean; sejak: string | null }, kini: Date): KeadaanKerja {
     if (x.jeda) return "jeda";
     const b = Date.parse(x.berhasilPada ?? "") || 0, g = Date.parse(x.gagalPada ?? "") || 0;
     if (x.dijedaTerakhir) return "mati";
-    if (!b && !g) return "belum";
-    if (Math.max(b, g) < harusSejak(k.waktu, kini).getTime()) return "telat";
+    const harus = harusSejak(k.waktu, kini).getTime();
+    if (!b && !g) return x.sejak && Date.parse(x.sejak) < harus ? "telat" : "belum";
+    if (Math.max(b, g) < harus) return "telat";
     return g > b ? "gagal" : "sehat";
 }
 export const PERLU: readonly KeadaanKerja[] = ["gagal", "telat"];

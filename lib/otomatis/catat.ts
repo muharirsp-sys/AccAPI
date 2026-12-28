@@ -1,6 +1,6 @@
 /*
  * Tujuan: Mencatat hasil tiap pekerjaan otomatis dari pekerjaannya sendiri (owner Q837, Q842, Q843), dan melewati yang sedang dijeda. Pencatatan yang gagal tidak pernah menghentikan pekerjaannya.
- * Caller: jadwal di lib/**, app/api/cron/*. Uji: ./otomatis-pg.test.ts. Dependensi: ./aturan, lib/api-security, lib/accurate-redact. Main Functions: terjadwal, rute, rangkai, tulisHasil, dijeda. Side Effects: tulis otomatis_hari.
+ * Caller: jadwal di lib/**, app/api/cron/*. Uji: lib/perbaikan/perbaikan-pg.test.ts. Dependensi: ./aturan, lib/api-security, lib/accurate-redact. Main Functions: terjadwal, rute, rangkai, tulisHasil, dijeda. Side Effects: tulis otomatis_hari.
  */
 import { and, eq, gte, isNotNull, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";

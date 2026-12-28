@@ -9,6 +9,7 @@ import { id as idSah, tanggal, teks } from "@/lib/gudang/aturan";
 import type { Tx } from "@/lib/gudang/cermin";
 import { ASING, BERUBAH, SUDAH_ADA, TIADA, baris, isiSama, jalankan, tolak, type Isian, type Tolak } from "@/lib/hr/dasar";
 import { geser } from "@/lib/hr/aturan";
+import { paragraf } from "@/lib/hr/setelan";
 import { tulisJejak } from "@/lib/pemulihan/jejak";
 import { AKTIF } from "@/lib/persetujuan/db";
 import { hariIniWita, tanggalWita } from "@/lib/tampil";
@@ -37,7 +38,7 @@ const ubah = <T extends object>(v: Isian, a: AktorPerbaikan, langkah: Langkah, f
 const simpan = (tx: Tx, r: Usulan, isi: Partial<Usulan>) => tx.update(P).set({ ...isi, versi: r.versi + 1 }).where(eq(P.id, r.id));
 
 export async function ajukan(v: Isian, a: AktorPerbaikan): Promise<object | Tolak> {
-    const id = idSah(v.id), menu = teks(v.menu, 100), judul = teks(v.judul, B.judul), masalah = teks(v.masalah, B.masalah), usulan = teks(v.usulan, B.usulan), kali = angka(v.kali), menit = angka(v.menit), per = v.per;
+    const id = idSah(v.id), menu = teks(v.menu, 100), judul = teks(v.judul, B.judul), masalah = paragraf(v.masalah, B.masalah), usulan = paragraf(v.usulan, B.usulan), kali = angka(v.kali), menit = angka(v.menit), per = v.per;
     if (!id) return ASING;
     if (!MENU_SAH.has(menu)) return tolak(400, "Pilih menunya.");
     if (!judul || !masalah) return tolak(400, "Isi judul dan masalahnya.");
@@ -129,7 +130,7 @@ export const terapkan = (v: Isian, a: AktorPerbaikan) => ubah(v, a, "terap", asy
     return { id: r.id };
 });
 export const tulisWidget = (v: Isian, a: AktorPerbaikan) => ubah(v, a, "widget", async (tx, r) => {
-    const x = v.widget && typeof v.widget === "object" ? v.widget as Record<string, unknown> : {}, widget: Widget = Object.fromEntries(WIDGET_SAH.map((k) => [k, teks(x[k], B.widget)] as const).filter(([, t]) => t)), beda = WIDGET_SAH.filter((k) => (widget[k] ?? "") !== (r.widget[k] ?? ""));
+    const x = v.widget && typeof v.widget === "object" ? v.widget as Record<string, unknown> : {}, widget: Widget = Object.fromEntries(WIDGET_SAH.map((k) => [k, paragraf(x[k], B.widget)] as const).filter(([, t]) => t)), beda = WIDGET_SAH.filter((k) => (widget[k] ?? "") !== (r.widget[k] ?? ""));
     if (!beda.length) return tolak(400, "Belum ada yang diubah.");
     await simpan(tx, r, { widget });
     await jejak(tx, r.id, `Panduan diisi: ${beda.map((k) => WIDGET[k][0]).join(", ")}`, a, { lama: r.widget });

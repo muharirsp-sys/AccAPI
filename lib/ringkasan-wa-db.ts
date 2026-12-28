@@ -18,7 +18,7 @@ import { aoControlDaily, appSetting, kunjunganLuarRute, salesmanDailyReport, sal
 import { ruteSemuaSalesman } from "@/lib/form-kontrol/db";
 import { muatFormTagihan } from "@/lib/form-kontrol/nota-db";
 import { kunciNama } from "@/lib/form-kontrol/constants";
-import { terjadwal } from "@/lib/otomatis/catat";
+import { terjadwal, tulisHasil } from "@/lib/otomatis/catat";
 import { bacaGrupWa, pukulWita, susunPesanSm, susunPesanSpv, tanggalWita, waktunyaKirim, type BarisSales } from "@/lib/ringkasan-wa";
 
 const K_GRUP = "wa_ringkasan_grup", K_TGL = "wa_ringkasan_tanggal", K_HASIL = "wa_ringkasan_hasil";
@@ -152,7 +152,8 @@ export async function klaimHari(tanggal: string): Promise<boolean> {
 /** Penjadwal 16.30 WITA (instrumentation.ts). Tanpa WA_URL = tidak berjalan. Satu interval per proses. */
 export function mulaiJadwalRingkasanWa() {
     const g = globalThis as { __jadwalRingkasanWa?: NodeJS.Timeout };
-    if (!waSiap() || g.__jadwalRingkasanWa) return;
+    if (g.__jadwalRingkasanWa) return;
+    if (!waSiap()) return void tulisHasil("ringkasan", { mulai: Date.now(), dijeda: true });
     let sudah = "";
     g.__jadwalRingkasanWa = setInterval(() => {
         const t = waktunyaKirim(new Date());

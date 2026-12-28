@@ -12,7 +12,7 @@ import { createContext, useContext, useEffect, useId, useMemo, useRef, useState 
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ClipboardList, KeyRound, LoaderCircle, LogOut, Menu, MessageCircleQuestionMark, Search, X } from "lucide-react";
+import { ClipboardList, KeyRound, Lightbulb, LoaderCircle, LogOut, Menu, MessageCircleQuestionMark, Search, X } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import { canAccessPathWithKeys } from "@/lib/rbac";
 import { HOME_ITEM, activeNavigationItem, navigationForPermissions, profileFor, roleShortcuts, type WorkspaceGroup, type WorkspaceItem } from "@/config/workspace-navigation";
@@ -137,6 +137,10 @@ export default function SidebarLayout({ children, localAuthRole, permKeys, prima
                 {/* Cara manual tiap modul (owner 23 Des 2026, Q1142): formulir yang cocok dengan halaman ini. */}
                 <Link href={`/pemulihan?dari=${encodeURIComponent(pathname)}`} prefetch={false} className="fi-menu-item" onClick={() => document.getElementById("fi-menu-profile")?.hidePopover()}>
                     <ClipboardList className="fi-icon" aria-hidden /><b>Cara manual</b><small>Formulir saat sistem terganggu</small>
+                </Link>
+                {/* Usulan perbaikan dari tiap menu (owner Q854): isiannya langsung terisi menu ini. */}
+                <Link href={`/perbaikan?dari=${encodeURIComponent(pathname)}`} prefetch={false} className="fi-menu-item" onClick={() => document.getElementById("fi-menu-profile")?.hidePopover()}>
+                    <Lightbulb className="fi-icon" aria-hidden /><b>Usulkan perbaikan</b><small>Untuk menu yang sedang dibuka</small>
                 </Link>
                 <button type="button" className="fi-menu-item" popoverTarget="fi-menu-profile" popoverTargetAction="hide" onClick={() => bukaSuperAi({ kembali: avatarRef.current })}>
                     <MessageCircleQuestionMark className="fi-icon" aria-hidden /><b>SuPer AI</b><small>Tanya tugas, data, dan cara kerja</small>
