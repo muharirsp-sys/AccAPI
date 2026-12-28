@@ -12,7 +12,7 @@ import { geser } from "@/lib/hr/aturan";
 import { paragraf } from "@/lib/hr/setelan";
 import { tulisJejak } from "@/lib/pemulihan/jejak";
 import { tanggalWita } from "@/lib/tampil";
-import { BATAS_ATURAN as B, bacaSyarat, bertemu, kelompokSah, keadaanAturan, kolomDari, kurangCoba, kurangContoh, langkahAturan, lihatAturan, objekSah, sumberSah, teksMasa, tindakanSah, type AktorAturan, type Contoh, type IsiCatatan, type LangkahAturan, type Objek, type Percobaan } from "./aturan";
+import { BATAS_ATURAN as B, bacaSyarat, bukaVersi, kelompokSah, keadaanAturan, kolomDari, kurangCoba, kurangContoh, langkahAturan, lihatAturan, objekSah, sumberSah, teksMasa, tutupVersi, tindakanSah, type AktorAturan, type Contoh, type IsiCatatan, type LangkahAturan, type Objek, type Percobaan } from "./aturan";
 import { TERLALU_LAMA, cariCatatan, coba, dalamBatas, kelamaan, type Aturan } from "./mesin";
 
 const A = aturan, X = aturanKecuali, K = aturanKena, ALASAN = 5;
@@ -164,11 +164,7 @@ const mengesahkan = (v: Isian, a: AktorAturan, hariIni: string) => ubah(v, a, ha
     const c = await ujiLagi(tx, r, hariIni), catatan = teks(v.catatan, B.ket), kini = new Date(), telat = r.mulai < hariIni, mulai = telat ? hariIni : r.mulai;
     if ("galat" in c) return c;
     const lama = await tx.select().from(A).where(and(eq(A.kode, r.kode), eq(A.status, "sah"), ne(A.id, r.id)));
-    const kena = (x: Aturan) => bertemu(x, { mulai, sampai: null }), diganti = new Set(lama.filter((x) => kena(x) && x.mulai >= mulai).map((x) => x.id));
-    for (const l of lama) {
-        if (diganti.has(l.id)) await tulis(tx, l, { status: "henti", hentiPada: kini, hentiNama: a.nama, hentiKet: `Digantikan versi ${r.ke}` });
-        else if (kena(l) || (l.potongId && diganti.has(l.potongId))) await tulis(tx, l, { sampai: geser(mulai, -1), potongId: r.id, sampaiSemula: l.potongId ? l.sampaiSemula : l.sampai });
-    }
+    for (const l of tutupVersi(lama, r.id, mulai)) await tulis(tx, l.r, l.isi ?? { status: "henti", hentiPada: kini, hentiNama: a.nama, hentiKet: `Digantikan versi ${r.ke}` });
     await tulis(tx, r, { status: "sah", mulai, coba: c.coba, catatan, diputusId: a.id, diputusNama: a.nama, diputusPada: kini });
     await jejak(tx, r.kode, `Versi ${r.ke} disahkan. ${teksMasa({ mulai, sampai: r.sampai })}.${telat ? " Tanggal mulainya sudah lewat, jadi berlaku sejak hari ini." : ""}${catatan ? ` ${catatan}` : ""}`, a, { syarat: r.syarat, coba: { kena: c.coba.kena, diperiksa: c.coba.diperiksa } });
     return { id: r.id };
@@ -185,9 +181,8 @@ export const henti = (v: Isian, a: AktorAturan, hariIni: string) => ubah(v, a, h
     if (alasan.length < ALASAN) return tolak(400, "Tulis alasan menghentikannya.");
     await tulis(tx, r, { status: "henti", hentiPada: kini, hentiNama: a.nama, hentiKet: alasan });
     if (berjalan) await tx.update(K).set({ hilangPada: kini }).where(and(eq(K.kode, r.kode), isNull(K.hilangPada)));
-    const kembali = r.mulai > hariIni ? await tx.select().from(A).where(and(eq(A.potongId, r.id), eq(A.status, "sah"))) : [];
-    // Bila versi ini sendiri sudah dipotong versi sesudahnya, yang dikembalikan berhenti di tanggal yang sama supaya tidak bertumpuk.
-    for (const l of kembali) { const ikut = r.potongId !== null && (l.sampaiSemula === null || l.sampaiSemula > r.sampai!); await tulis(tx, l, { sampai: ikut ? r.sampai : l.sampaiSemula, potongId: ikut ? r.potongId : null, sampaiSemula: ikut ? l.sampaiSemula : null }); }
+    const sah = r.mulai > hariIni ? await tx.select().from(A).where(and(eq(A.kode, r.kode), eq(A.status, "sah"), ne(A.id, r.id))) : [], kembali = sah.filter((l) => l.potongId === r.id);
+    for (const l of kembali) await tulis(tx, l, bukaVersi(l, sah));
     await jejak(tx, r.kode, `Versi ${r.ke} dihentikan${kembali.length ? ` sebelum mulai, jadi versi ${kembali.map((l) => l.ke).join(" dan ")} tetap berlaku` : ""}. ${alasan}`, a);
     return { id: r.id };
 });
