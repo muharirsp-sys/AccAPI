@@ -165,15 +165,3 @@ export async function simpanStokKunjungan(k: KunciKunjungan & { isi: ReadonlyMap
         return { id: ao.id, dilewati: asing };
     });
 }
-
-/** Nomor faktur terakhir (maks. 5) toko ini yang memuat barang itu, untuk membantu Admin menelusuri retur. */
-export async function kandidatFaktur(customerNo: string, kodeBarang: string, tanggal: string): Promise<string[]> {
-    const hari = await db.execute(sql`SELECT DISTINCT tanggal FROM omzet_barang_hari WHERE customer_no = ${customerNo} AND item_no = ${kodeBarang}
-        AND tanggal BETWEEN ${tambahHari(tanggal, -HARI_RIWAYAT)}::date AND ${tanggal}::date ORDER BY tanggal DESC LIMIT 5`);
-    const teks = (hari.rows as { tanggal: string | Date }[]).map((r) => { const d = typeof r.tanggal === "string" ? r.tanggal.slice(0, 10) : r.tanggal.toISOString().slice(0, 10);
-        return `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`; });
-    if (teks.length === 0) return [];
-    const r = await db.execute(sql`SELECT number FROM sales_invoice WHERE customer_no = ${customerNo} AND trans_date = ANY(${sql.param(teks)}::text[]) AND number LIKE 'INV%'
-        AND strpos(raw_data::text, ${kodeBarang}) > 0 ORDER BY to_date(trans_date, 'DD/MM/YYYY') DESC, number DESC LIMIT 5`);
-    return (r.rows as { number: string }[]).map((x) => x.number);
-}

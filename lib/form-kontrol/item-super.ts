@@ -14,6 +14,7 @@
  *  - Saran per toko = daftar salesman itu bila ada, selain itu daftar channel; yang BELUM dibeli toko dalam RIWAYAT_HARI terakhir didahulukan
  *    menurut peringkat, maksimal MAKS_SARAN_WAJIB wajib dijawab.
  *  - Penawaran: ditawarkan ya/tidak; ditawarkan → dipesan ya/tidak; tidak dipesan (termasuk tidak ditawarkan) → alasan wajib.
+ *  - Ditanyakan di setiap kunjungan sebelum hasil kunjungan (owner 28 Des 2026), kecuali saat menawarkan memang tidak mungkin (STOK_TANPA_TAWAR).
  */
 import { isOfficeRow } from "../insentif-sm-calc";
 
@@ -23,6 +24,8 @@ export const AMBANG_OMZET = 0.8;
 export const MIN_TRANSAKSI_SALES = 30;
 /** ponytail: 10 saran wajib per kunjungan (beban isi salesman ±1 menit); naikkan bila SPV meminta. */
 export const MAKS_SARAN_WAJIB = 10;
+/** Alasan melewati stok (saran-stok STOK_LEWAT) yang juga melewati penawaran: tokonya tutup, menolak dikunjungi, atau cek outlet NKA. Kunjungan khusus tagih tetap menawarkan. */
+export const STOK_TANPA_TAWAR: readonly string[] = ["toko_tutup", "menolak", "cek_outlet"];
 /** Riwayat beli toko yang dianggap "sudah membeli" (hari). */
 export const RIWAYAT_HARI = 90;
 
@@ -113,15 +116,18 @@ export type IsianTawaran = { kodeBarang: string; ditawarkan: boolean; dipesan: b
 /**
  * Isian penawaran dari layar -> baris sah atau kalimat penolakan. Semua saran `wajib` harus dijawab; kode di luar saran toko ditolak (layar basi).
  * Tidak ditawarkan -> dipesan null; tidak dipesan -> alasan ALASAN_ITEM_SUPER wajib; LAINNYA -> catatan ≥ 5 huruf.
+ * `terlambat` = kiriman yang baru sampai sesudah daftar sarannya bisa berubah: barang di luar saran dilewati (`dilewati`), saran yang belum dijawab tidak menahan.
  */
-export function periksaTawaran(isian: unknown, saran: { wajib: readonly { kodeBarang: string }[]; lain: readonly { kodeBarang: string }[] }):
-    { baris: IsianTawaran[] } | { error: string } {
-    if (isian == null) return saran.wajib.length ? { error: `Jawab penawaran ${saran.wajib.length} item super dulu.` } : { baris: [] };
+export function periksaTawaran(isian: unknown, saran: { wajib: readonly { kodeBarang: string }[]; lain: readonly { kodeBarang: string }[] }, terlambat = false):
+    { baris: IsianTawaran[]; dilewati: string[] } | { error: string } {
+    const dilewati: string[] = [];
+    if (isian == null) return saran.wajib.length && !terlambat ? { error: `Jawab penawaran ${saran.wajib.length} item super dulu.` } : { baris: [], dilewati };
     if (!Array.isArray(isian)) return { error: "Isian item super tidak terbaca." };
     const boleh = new Set([...saran.wajib, ...saran.lain].map((s) => s.kodeBarang));
     const baris: IsianTawaran[] = [];
     for (const x of isian as Record<string, unknown>[]) {
         const kodeBarang = teks(x?.kodeBarang);
+        if (!boleh.has(kodeBarang) && kodeBarang && terlambat) { dilewati.push(kodeBarang); continue; }
         if (!boleh.has(kodeBarang)) return { error: `Item ${kodeBarang || "(tanpa kode)"} bukan saran item super toko ini; muat ulang kunjungan.` };
         if (baris.some((b) => b.kodeBarang === kodeBarang)) return { error: `Item ${kodeBarang} terkirim dua kali.` };
         if (typeof x.ditawarkan !== "boolean") return { error: `Pilih apakah item ${kodeBarang} ditawarkan.` };
@@ -134,6 +140,6 @@ export function periksaTawaran(isian: unknown, saran: { wajib: readonly { kodeBa
         baris.push({ kodeBarang, ditawarkan: x.ditawarkan, dipesan, alasan, catatan });
     }
     const kurang = saran.wajib.filter((s) => !baris.some((b) => b.kodeBarang === s.kodeBarang));
-    if (kurang.length) return { error: `${kurang.length} item super belum dijawab.` };
-    return { baris };
+    if (kurang.length && !terlambat) return { error: `${kurang.length} item super belum dijawab.` };
+    return { baris, dilewati };
 }

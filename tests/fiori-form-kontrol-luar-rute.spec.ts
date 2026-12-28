@@ -202,7 +202,7 @@ test.describe("ponsel 390 px (layar sentuh)", () => {
         await page.goto(`/form-kontrol/visit/C-100002-CBA?salesCode=S-01&principle=PRINCIPLE+A&date=${HARI_INI}`, NAV);
         await expect(page.getByRole("heading", { name: "PELANGGAN B" })).toBeVisible(NAV);
         await expect(page.getByText("Luar rute", { exact: true })).toBeVisible();
-        // Check-in sudah tercatat (mock) → wizard langsung di langkah Status, sama dengan toko JKS.
+        // Check-in sudah tercatat (mock) → wizard langsung di langkah Hasil kunjungan, sama dengan toko JKS.
         await lanjutTanpaStok(page.locator("main"));
         await page.getByRole("radio", { name: "Tidak order" }).check();
         await page.getByLabel("Alasan tidak order").selectOption("R01");
@@ -210,7 +210,7 @@ test.describe("ponsel 390 px (layar sentuh)", () => {
         // Merchandising nonaktif (owner 16 Nov 2026): langsung foto check-out.
         await expect(page.getByRole("heading", { name: "Foto check-out" })).toBeVisible(NAV);
         expect(postKe(m.tulis, "/ao-control")).toEqual([{ salesCode: "S-01", custCode: "C-100002-CBA", principle: "PRINCIPLE A", date: HARI_INI,
-            status: "not_order", noOrderReasonCode: "R01", noOrderNote: "", kondisiToko: null, kondisiCatatan: null }]);
+            status: "not_order", noOrderReasonCode: "R01", noOrderNote: "", kondisiToko: null, kondisiCatatan: null, kunjungan: true }]);
         await noOverflow(page);
     });
 

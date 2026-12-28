@@ -1,5 +1,5 @@
 /*
- * Tujuan: Dialog Admin memutus satu permintaan retur (owner Q983, Q1077): faktur yang memuat barang itu di semua divisi toko yang sama, nama lama barangnya, permintaan sebelumnya, dan retur terakhir toko itu di Accurate, lalu
+ * Tujuan: Dialog Admin memutus satu permintaan retur yang diajukan sebelum 28 Des 2026 (owner Q983, Q1077; sejak itu keputusannya otomatis, lib/retur/sisa) dan menolak keputusan otomatis sebelum SRB terbit: faktur yang memuat barang itu di semua divisi toko yang sama, nama lama barangnya, permintaan sebelumnya, dan retur terakhir toko itu di Accurate, lalu
  *   jumlah yang disetujui dan faktur asalnya. Tidak ada faktur yang dipilihkan sistem.
  * Caller: tabs/TabTindakLanjut.tsx, app/(dashboard)/retur/Permintaan.tsx. Dependensi: GET /api/retur?telusur=, POST /api/form-kontrol/retur, ./retur-ui, components/fiori. Main Functions: PutusanRetur, TolakRetur. Side Effects: HTTP.
  */
@@ -57,7 +57,7 @@ export function PutusanRetur({ r, onTutup, onJadi }: { r: BarisRetur; onTutup: (
 export function TolakRetur({ r, onTutup, onJadi }: { r: BarisRetur; onTutup: () => void; onJadi: () => void }) {
     const [catatan, setCatatan] = useState("");
     return (
-        <ConfirmDialog open onClose={onTutup} title={`Tolak retur ${r.namaBarang}`} description={`${r.jumlah} ${r.satuan} dari ${r.custName} sudah disetujui karena jumlahnya cukup di faktur. Sales mungkin sudah memberi tahu toko, jadi alasannya tampil di layar Sales.`}
+        <ConfirmDialog open onClose={onTutup} title={`Tolak retur ${r.namaBarang}`} description={`${r.jumlahDisetujui ?? r.jumlah} ${r.satuan} dari ${r.custName} disetujui otomatis dari riwayat faktur dan retur tokonya. Sales mungkin sudah memberi tahu toko, jadi alasannya tampil di layar Sales.`}
             confirmLabel="Tolak retur" confirmDisabled={catatan.trim().length < 5 ? "Tulis alasannya (minimal 5 huruf)" : undefined}
             onConfirm={async () => { await kirimFk("/api/form-kontrol/retur", { id: r.id, putusan: "ditolak", catatan }); onJadi(); }}>
             <FormField label="Alasan penolakan" required>{(a) => <input {...a} className="fi-input" maxLength={300} value={catatan} onChange={(e) => setCatatan(e.target.value)} />}</FormField>

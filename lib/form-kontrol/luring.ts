@@ -1,13 +1,15 @@
 /*
- * Tujuan: Mode luring kunjungan Form Kontrol (owner 12 Des 2026: "mode offline", cakupan KUNJUNGAN saja — check-in, stok, status + tagih per nota,
+ * Tujuan: Mode luring kunjungan Form Kontrol (owner 12 Des 2026: "mode offline", cakupan KUNJUNGAN saja — check-in, stok, item super, hasil + tagih per nota,
  *   check-out + foto/GPS — terkirim otomatis saat ada sinyal; order tetap butuh sinyal; kiriman WAJIB di hari yang sama) — bagian MURNI yang
  *   dipakai server dan peramban: waktu perangkat yang sah, penanda foto yang belum terunggah, antrean -> keadaan kunjungan di layar.
  * Caller: app/api/form-kontrol/{checkin,checkout}/route.ts lewat ./tulis.ts (waktuLuring; jamSusulan untuk kunjungan susulan) + app/api/upload/form-kontrol/route.ts (waktuFoto);
  *   app/(dashboard)/form-kontrol/luring.ts (antrean IndexedDB), visit/[custCode]/{Kunjungan,FotoBukti}.tsx. Uji: ./luring.test.ts.
- * Dependensi: tidak ada.
+ * Dependensi: ./order-kunjungan (INPUT_WEB_JKS).
  * Main Functions: waktuLuring, jamSusulan, waktuFoto, fotoLuring, idFotoLuring, gantiFotoLuring, kunciKunjungan, perluTindakan, terapkanAntrean, tungguPelengkap.
  * Side Effects: tidak ada.
  */
+
+import { INPUT_WEB_JKS } from "./order-kunjungan";
 
 const ZONA = "Asia/Makassar";
 const tanggalWita = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: ZONA }).format(d);
@@ -71,7 +73,7 @@ export const kunciKunjungan = (k: KunciKunjungan) => [k.salesCode, k.custCode, k
  * Kode SUSULAN_* = pengiriman ke SPV yang gagal; `asal` = kalimat penolakan kiriman biasa sebelum itu.
  */
 export type ItemLuring = {
-    id: string; kunci: string; jalur: "checkin" | "stok" | "ao-control" | "checkout"; body: Record<string, unknown>; dibuatPada: string;
+    id: string; kunci: string; jalur: "checkin" | "stok" | "tawaran" | "ao-control" | "checkout"; body: Record<string, unknown>; dibuatPada: string;
     namaToko?: string; gagal?: { pesan: string; kode?: string; asal?: string };
 };
 /** Pengiriman ke SPV gagal karena server sedang bermasalah (bukan ditolak): dicoba lagi otomatis. */
@@ -96,6 +98,7 @@ export function terapkanAntrean<T extends { status: string }>(ao: T | null, antr
         if (it.jalur === "checkin") x = { ...dasar(), checkinAt: b.waktuPerangkat ?? it.dibuatPada, checkinPhotoUrl: b.photoUrl ?? null };
         else if (it.jalur === "checkout") x = { ...dasar(), checkoutAt: b.waktuPerangkat ?? it.dibuatPada, checkoutPhotoUrl: b.photoUrl ?? null };
         else if (it.jalur === "stok") x = { ...dasar(), stokDicatatPada: it.dibuatPada, stokLewat: b.lewat ?? null, stokIsi: b.stok ?? [] };
+        else if (it.jalur === "tawaran") x = { ...dasar(), itemSuperIsi: b.itemSuper ?? [] };
         else {
             const t = b.tagihan as Record<string, unknown> | null | undefined;
             const tagih = t === undefined ? {} : !t ? TAGIH_KOSONG : t.status === "tertagih"
@@ -103,6 +106,8 @@ export function terapkanAntrean<T extends { status: string }>(ao: T | null, antr
                     tagihGiroNomor: t.giroNomor ?? null, tagihGiroJatuhTempo: t.giroJatuhTempo ?? null, tagihCatatan: t.catatan ?? null }
                 : { ...TAGIH_KOSONG, tagihStatus: "tidak_tertagih", tagihAlasan: t.alasan, tagihCatatan: t.catatan ?? null };
             x = { ...dasar(), status: String(b.status), noOrderReasonCode: b.noOrderReasonCode ?? null, noOrderNote: b.noOrderNote ?? null, ...tagih,
+                // Hasil Order selesai di langkah itu juga, kecuali barangnya diinput di web (halaman order butuh sinyal).
+                orderDicatatPada: b.status === "ordered" && !INPUT_WEB_JKS ? it.dibuatPada : null, ...(b.nomorOrderPrincipal === undefined ? {} : { invoiceNumber: b.nomorOrderPrincipal }),
                 tujuan: b.cekOutlet ? "cek_outlet" : null, ...(b.cekOutlet ? { cekOutletIsi: b.cekOutlet } : {}), ...(b.kondisiToko === undefined ? {} : { kondisiToko: b.kondisiToko, kondisiCatatan: b.kondisiCatatan ?? null }) };
         }
     }

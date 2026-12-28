@@ -1,9 +1,8 @@
 /*
  * Tujuan: Aturan MURNI order kunjungan Form Kontrol (owner 14 Nov 2026, dua alur order salesman): stok toko saat kunjungan (dari riwayat
  *   pengambilan), rujukan order kunjungan (Web Sales / sistem principal), saran jumlah order, dan limit kredit toko.
- *   Salesman input di AccAPI: Pilih toko → ORDER → halaman order (stok toko, item super WAJIB ditawarkan dulu, lalu input order) → Kirim order
- *   (antrean Web Sales) → merchandising. Salesman input di sistem principal: halaman order yang sama TANPA input order; tombol
- *   "Sudah input order" mencatat langkah ini saja (tidak ada yang dikirim ke Accurate) → merchandising.
+ *   Sejak 28 Des 2026 order selesai di langkah Hasil kunjungan (rujukan `principal` atau `kunjungan`, ditulis db.ts upsertAoControl). Halaman order terpisah
+ *   hanya untuk Sales AccAPI saat barangnya diinput di web (INPUT_WEB_JKS): stok, item super, isian order, lalu antrean Web Sales. Tidak menulis Accurate.
  * Caller: app/api/form-kontrol/order-kunjungan/route.ts (server), lib/form-kontrol/db.ts, app/(dashboard)/form-kontrol/visit/[custCode]/order/*
  *   dan Kunjungan.tsx (klien), app/(dashboard)/form-kontrol/tabs/TabAo.tsx (limit), lib/form-kontrol/order-kunjungan.test.ts.
  * Dependensi: tidak ada (aman diimpor klien).

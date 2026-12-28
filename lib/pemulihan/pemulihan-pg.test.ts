@@ -14,7 +14,7 @@ import { periksaSusulan, type IsianSusulan, type JalurKunjungan } from "../form-
 
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const skip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
-const TABEL = ["sales_profile", "jks_master", "ao_control_daily", "kunjungan_luar_rute", "noo_toko", "toko_koordinat", "pengajuan_lokasi", "customer", "branch", "accurate_employee", "sales_invoice",
+const TABEL = ["tawaran_item_super", "sales_profile", "jks_master", "ao_control_daily", "kunjungan_luar_rute", "noo_toko", "toko_koordinat", "pengajuan_lokasi", "customer", "branch", "accurate_employee", "sales_invoice",
     "form_tagihan", "form_tagihan_nota", "kontrol_audit_log", "wajah_acuan", "no_order_reason", "sync_state", "accurate_oauth_session", "item", "item_selling_price", "promo_rule", "promo_outlet", "omzet_barang_hari", "omzet_hari_status", "stok_toko_kunjungan", "item_super"];
 const skema = `uji_p05_${randomUUID().slice(0, 8)}`, H = "2026-12-22", HARI_INI = "2026-12-23"; // H = Selasa
 const berkas = `${randomUUID()}.jpg`, FOTO = `/api/uploads/form-kontrol/${berkas}`;

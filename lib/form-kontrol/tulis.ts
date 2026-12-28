@@ -1,23 +1,26 @@
 /*
- * Tujuan: Isi tulis kunjungan (check-in, hasil + tagih, check-out) yang dipakai DUA pintu: kiriman langsung dari ponsel dan pengesahan kunjungan susulan
+ * Tujuan: Isi tulis kunjungan (check-in, item super, hasil + tagih, check-out) yang dipakai DUA pintu: kiriman langsung dari ponsel dan pengesahan kunjungan susulan
  *   oleh SPV (owner 23 Des 2026; Q975). Satu isi = satu aturan; yang berbeda hanya siapa yang berhak dan dasar sisa notanya.
- * Caller: app/api/form-kontrol/{checkin,ao-control,checkout}/route.ts, ./susulan-db.ts. Pemanggil SUDAH memeriksa izin, cakupan sales, dan tanggal.
- * Dependensi: ./db, ./gps, ./kredit-toko, ./lokasi-db, ./luring, ./nota, ./nota-db, ./noo, ./saran-stok, ./uploads, ./wajah-db.
- * Main Functions: tulisCheckin, tulisStatus, tulisCheckout.
- * Side Effects: ao_control_daily, pengajuan_lokasi, cek_outlet_kunjungan, kontrol_audit_log, wajah; tulisStatus membaca nota dari Accurate. Tidak menulis Accurate.
+ * Caller: app/api/form-kontrol/{checkin,tawaran,ao-control,checkout}/route.ts, ./susulan-db.ts. Pemanggil SUDAH memeriksa izin, cakupan sales, dan tanggal.
+ * Dependensi: ./db, ./gps, ./item-super(-db), ./kredit-toko, ./lokasi-db, ./luring, ./nota, ./nota-db, ./noo, ./saran-stok, ./uploads, ./wajah-db.
+ * Main Functions: tulisCheckin, tulisItemSuper, tulisStatus, tulisCheckout.
+ * Side Effects: ao_control_daily, pengajuan_lokasi, tawaran_item_super, cek_outlet_kunjungan, kontrol_audit_log, wajah; tulisStatus membaca nota dari Accurate. Tidak menulis Accurate.
  */
 import { access } from "node:fs/promises";
 import path from "node:path";
 import type { GalatOrder } from "@/lib/order-cabang";
-import { getAoForDate, getReasons, saveCheckin, saveCheckout, upsertAoControl, writeKontrolAudit, type HasilTulisKunjungan } from "./db";
-import { TAGIHAN_OD_CODE, validateNoOrderReason } from "./constants";
+import { getAoForDate, getReasons, saveCheckin, saveCheckout, simpanTawaran, upsertAoControl, writeKontrolAudit, type HasilTulisKunjungan } from "./db";
+import { TAGIHAN_OD_CODE, TOKO_TUTUP_CODE, validateNoOrderReason } from "./constants";
 import { periksaGps } from "./gps";
+import { STOK_TANPA_TAWAR, alasanTagihanBaru, periksaTawaran } from "./item-super";
+import { muatSaranKunjungan } from "./item-super-db";
 import { tolakAlasanTagihan } from "./kredit-toko";
 import { periksaLokasiKunjungan } from "./lokasi-db";
 import { adalahFotoLuring, jamSusulan, waktuLuring } from "./luring";
 import { cocokNotaToko, notaDariBaris, patokanSisaAwal, periksaTagihan, type Nota } from "./nota";
 import { bacaFakturBayar, bacaNotaToko, menungguPostingFaktur } from "./nota-db";
 import { galatOrderNoo } from "./noo";
+import { isKodeNoo } from "./noo-aturan";
 import { alasanAjuanSah } from "./radius";
 import { KODE_KONDISI, periksaCekOutlet, type CekOutlet } from "./saran-stok";
 import { bagianDiposting, type PilihanPelunasan } from "./susulan";
@@ -92,6 +95,24 @@ export async function tulisCheckout(body: Isi, c: KonteksTulis): Promise<Tolak |
     const galat = await saveCheckout({ salesCode, custCode, principle, date, photoUrl, lat: tempat.titik?.lat ?? null, lng: tempat.titik?.lng ?? null,
         accuracy: tempat.titik?.accuracy ?? null, ajuan: tempat.ajuan, luring: luringDari(body, c) });
     return galat ?? { diajukanKeIt: Boolean(tempat.ajuan) };
+}
+
+/**
+ * Langkah Item super (owner 28 Des 2026): jawaban tiap saran disimpan SEBELUM hasil kunjungan, jadi penolakan tercatat juga saat toko akhirnya tidak order.
+ * Kiriman tertunda dan susulan: barang yang bukan lagi saran dilewati, supaya hasil dan check-out sesudahnya tidak tertahan.
+ */
+export async function tulisItemSuper(body: Isi, c: KonteksTulis): Promise<Tolak | { id: string; dilewati: string[] }> {
+    const { salesCode, custCode, principle, date } = body, terlambat = Boolean(c.susulan) || body.tertunda === true;
+    const saran = await muatSaranKunjungan({ salesCode, custCode, principle, tanggal: date });
+    const cek = periksaTawaran(body.itemSuper ?? null, saran, terlambat);
+    if ("error" in cek) return tolak(400, "ITEM_SUPER_BELUM_LENGKAP", cek.error);
+    // Owner 26 Des 2026: tagihan bukan alasan selama Accurate masih menerima order toko itu.
+    const tagihan = !terlambat && alasanTagihanBaru(cek.baris, saran.tersimpan) ? await tolakAlasanTagihan(custCode, principle) : null;
+    if (tagihan) return { galat: tagihan };
+    const nama = new Map([...saran.wajib, ...saran.lain].map((x) => [x.kodeBarang, x.namaBarang]));
+    const hasil = await simpanTawaran({ salesCode, custCode, principle, date, penulis: { pemilik: c.pemilik, hariIni: c.hariIni }, dibuatOleh: c.petugas.id,
+        tawaran: cek.baris.map((b) => ({ ...b, namaBarang: nama.get(b.kodeBarang) ?? b.kodeBarang })) });
+    return "galat" in hasil ? hasil : { id: hasil.id, dilewati: cek.dilewati };
 }
 
 export async function tulisStatus(body: Isi, c: KonteksTulis, aktor: { id: string; nama: string | null } = c.petugas): Promise<HasilTulisKunjungan> {
@@ -180,6 +201,13 @@ export async function tulisStatus(body: Isi, c: KonteksTulis, aktor: { id: strin
         const galat = await tolakAlasanTagihan(custCode, principle);
         if (galat) return { galat };
     }
+    // Owner 28 Des 2026: item super dijawab sebelum hasil kunjungan. `kunjungan` = dikirim layar kunjungan; koreksi Admin/SPV, kiriman tertunda, dan susulan tidak ditahan.
+    if (body.kunjungan === true && body.tertunda !== true && !c.susulan && !cekOutlet && reasonCode !== TOKO_TUTUP_CODE && !isKodeNoo(custCode) && !STOK_TANPA_TAWAR.includes(existing?.stokLewat ?? "")) {
+        const s = await muatSaranKunjungan({ salesCode, custCode, principle, tanggal: date });
+        // Riwayat beli yang tidak terbaca membuat semua item tampak wajib: jangan menahan hasil kunjungan karena itu.
+        if (s.riwayatTerbaca && s.wajib.some((w) => !s.tersimpan.some((x) => x.kodeBarang === w.kodeBarang))) return tolak(409, "ITEM_SUPER_BELUM_LENGKAP", "Ada item super yang belum dijawab. Jawab dulu, lalu simpan hasil kunjungan.");
+        if (status === "not_order" && s.tersimpan.some((x) => x.dipesan === true)) return tolak(409, "ITEM_SUPER_DIPESAN", "Ada item super yang dipesan, jadi hasil kunjungan ini Order. Ubah jawaban item super bila toko batal memesan.");
+    }
     // FK-MSM3: hanya toko di rute tanggal itu (JKS atau luar rute belum batal) → selain itu 409 berkode, tanpa baris AO yatim.
     const hasil = await upsertAoControl({
         salesCode, custCode, principle, date, status: status as AoStatus,
@@ -187,7 +215,7 @@ export async function tulisStatus(body: Isi, c: KonteksTulis, aktor: { id: strin
         // Sales tipe principal (owner 13 Nov 2026): nomor order di sistem principal (teks bebas ≤ 60); tidak dikirim = tidak diubah.
         nomorOrderPrincipal: typeof body.nomorOrderPrincipal === "string" ? body.nomorOrderPrincipal.slice(0, 60) : body.nomorOrderPrincipal === null ? null : undefined,
         createdBy: c.petugas.id, penulis: { pemilik: c.pemilik, hariIni: c.hariIni },
-        tagihan: tagih.tagihan, cekOutlet, hanyaTagih: c.susulan?.hanyaTagih,
+        dariKunjungan: body.kunjungan === true, tagihan: tagih.tagihan, cekOutlet, hanyaTagih: c.susulan?.hanyaTagih,
         kondisi: body.kondisiToko === undefined ? undefined
             : kondisiKode ? { kode: kondisiKode, catatan: String(body.kondisiCatatan ?? "").trim().slice(0, 300) || null } : null,
     });

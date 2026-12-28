@@ -319,7 +319,7 @@ test("Tanggal = WITA: 07.30 WITA (UTC masih kemarin) → rute, kirim status, lap
     await expect(page.locator("main").getByLabel("Tanggal order")).toHaveValue("2026-10-09", NAV);
 });
 
-test("Kunjungan: status tersimpan tampil lagi, Kembali di setiap langkah; Merchandising nonaktif = Status langsung ke Check-out", async ({ page }) => {
+test("Kunjungan: status tersimpan tampil lagi, Kembali di setiap langkah; Merchandising nonaktif = Hasil kunjungan langsung ke Check-out", async ({ page }) => {
     const opsi: Opsi = {};
     const m = await mockFk(page, opsi);
     await page.setViewportSize({ width: 1024, height: 900 });
@@ -327,7 +327,7 @@ test("Kunjungan: status tersimpan tampil lagi, Kembali di setiap langkah; Mercha
     const main = page.locator("main");
     const langkah = main.getByRole("list", { name: "Langkah kunjungan" }).locator('[aria-current="step"]');
     await expect(main.getByRole("heading", { level: 1, name: "TOKO C" })).toBeVisible(NAV);
-    await expect(langkah).toContainText("Status");
+    await expect(langkah).toContainText("Hasil kunjungan");
     // #5: status tersimpan tampil lagi (tetap wajib dikonfirmasi).
     await expect(main.getByRole("radio", { name: /Tidak order/ })).toBeChecked();
     await expect(main.getByLabel("Alasan tidak order")).toHaveValue("R03");
@@ -341,13 +341,13 @@ test("Kunjungan: status tersimpan tampil lagi, Kembali di setiap langkah; Mercha
     await main.getByRole("button", { name: "Lanjut", exact: true }).click();
     await expect(langkah).toContainText("Stok");
     await main.getByRole("button", { name: /^Lanjut/ }).click();
-    await expect(langkah).toContainText("Status");
+    await expect(langkah).toContainText("Hasil kunjungan");
     await main.getByRole("button", { name: "Simpan & lanjut" }).click();
     await expect(langkah).toContainText("Check-out");
-    expect(postKe(m.tulis, "/ao-control")).toEqual([{ salesCode: "S-01", custCode: "C-03", principle: "GODREJ", date: HARI_INI, status: "not_order", noOrderReasonCode: "R03", noOrderNote: "stok lama", kondisiToko: null, kondisiCatatan: null }]);
+    expect(postKe(m.tulis, "/ao-control")).toEqual([{ salesCode: "S-01", custCode: "C-03", principle: "GODREJ", date: HARI_INI, status: "not_order", noOrderReasonCode: "R03", noOrderNote: "stok lama", kondisiToko: null, kondisiCatatan: null, kunjungan: true }]);
     // P3: Kembali ke Status yang sudah dikonfirmasi lalu maju tanpa perubahan = Lanjut tanpa menulis ulang.
     await main.getByRole("button", { name: "Kembali", exact: true }).click();
-    await expect(langkah).toContainText("Status");
+    await expect(langkah).toContainText("Hasil kunjungan");
     await expect(main.getByText("Tersimpan: Tidak order.")).toBeVisible();
     await expect(main.getByRole("button", { name: "Simpan & lanjut" })).toHaveCount(0);
     await main.getByRole("button", { name: "Lanjut", exact: true }).click();
@@ -412,7 +412,7 @@ test("Kunjungan Toko tutup (R15, owner 8 Okt): merchandising dilewati, foto bukt
     await page.goto(`/form-kontrol/visit/C-03?salesCode=S-01&principle=GODREJ&date=${HARI_INI}`, NAV);
     const main = page.locator("main");
     const langkah = main.getByRole("list", { name: "Langkah kunjungan" }).locator('[aria-current="step"]');
-    await expect(langkah).toContainText("Status", NAV);
+    await expect(langkah).toContainText("Hasil kunjungan", NAV);
     await expect(main.getByLabel("Alasan tidak order").locator("option", { hasText: "R15 · Toko tutup" })).toHaveCount(1); // daftar dari server
     await expect(main.getByText(/belum menjadi kode alasan sendiri/)).toHaveCount(0);
     await main.getByLabel("Alasan tidak order").selectOption("");
@@ -429,10 +429,10 @@ test("Kunjungan Toko tutup (R15, owner 8 Okt): merchandising dilewati, foto bukt
     await expect(main.getByRole("list", { name: "Langkah kunjungan" })).not.toContainText("Merchandising"); // nonaktif sejak 16 Nov 2026
     await expect(main.getByRole("heading", { name: "Foto bukti toko tutup" })).toBeVisible();
     await expect(main.getByText("Tidak order · R15 · Toko tutup")).toBeVisible();
-    expect(postKe(m.tulis, "/ao-control")).toEqual([{ salesCode: "S-01", custCode: "C-03", principle: "GODREJ", date: HARI_INI, status: "not_order", noOrderReasonCode: "R15", noOrderNote: "Pintu tertutup sejak pagi", kondisiToko: "tutup_sementara", kondisiCatatan: "" }]);
-    // Kembali dari foto bukti → Status (bukan Merchandising).
+    expect(postKe(m.tulis, "/ao-control")).toEqual([{ salesCode: "S-01", custCode: "C-03", principle: "GODREJ", date: HARI_INI, status: "not_order", noOrderReasonCode: "R15", noOrderNote: "Pintu tertutup sejak pagi", kondisiToko: "tutup_sementara", kondisiCatatan: "", kunjungan: true }]);
+    // Kembali dari foto bukti → Hasil kunjungan (bukan Merchandising).
     await main.getByRole("button", { name: "Kembali", exact: true }).click();
-    await expect(langkah).toContainText("Status");
+    await expect(langkah).toContainText("Hasil kunjungan");
     await main.getByRole("button", { name: "Lanjut", exact: true }).click();
     await expect(langkah).toContainText("Foto bukti & check-out");
     expect(postKe(m.tulis, "/checkout")).toHaveLength(0); // belum selesai tanpa foto

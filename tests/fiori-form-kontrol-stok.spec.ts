@@ -15,7 +15,7 @@ const barang = (kode: string, x: Record<string, unknown> = {}) => ({ kode, nama:
 const STOK = { siap: true, alasan: null, berikutnya: { hari: 7, tanggal: null }, dicatat: false, lewat: null, program: [],
     barang: [barang("A-1", { tanda: ["hampir_habis", "item_super"] }), barang("A-2", { harian: 0.5 }), barang("A-4", { harian: 0.5 }), barang("A-3", { utama: false, terakhirBeli: "", harian: 0 })] };
 /** `stok` = keadaan GET stok saat ini: "macet" (tidak pernah dijawab), "gagal" (502); kosong = daftar barang biasa. */
-type K = { stok?: "macet" | "gagal"; data?: object; kredit?: object; jawabRetur?: (body: Record<string, unknown>, k: K) => void; nka?: boolean; kirim?: unknown[]; returToko?: unknown[]; ao: Record<string, unknown>; retur?: unknown[]; tulis: { jalur: string; body: Record<string, unknown> }[] };
+type K = { stok?: "macet" | "gagal"; data?: object; kredit?: object; jawabRetur?: (body: Record<string, unknown>, k: K) => { status: number; body: object } | void; nka?: boolean; kirim?: unknown[]; returToko?: unknown[]; ao: Record<string, unknown>; retur?: unknown[]; tulis: { jalur: string; body: Record<string, unknown> }[] };
 
 async function mockFk(page: Page, k: K) {
     await page.route("**/api/uploads/form-kontrol/**", (r) => r.fulfill({ status: 200, contentType: "image/png", body: PNG }));
@@ -24,7 +24,7 @@ async function mockFk(page: Page, k: K) {
         const req = route.request(), p = new URL(req.url()).pathname.replace("/api/form-kontrol/", "");
         if (req.method() !== "GET") {
             k.tulis.push({ jalur: p, body: req.postDataJSON() });
-            if (p === "retur") k.jawabRetur?.(req.postDataJSON(), k);
+            if (p === "retur") { const h = k.jawabRetur?.(req.postDataJSON(), k); if (h) return route.fulfill(json(h.body, h.status)); }
             return route.fulfill(json({ success: true, id: "a1" }));
         }
         if (p === "my-scope") return route.fulfill(json({ role: "salesman", salesCode: "S-01", salesName: "SALES A", spvName: "SPV A", allowedSalesCodes: ["S-01"], principles: ["CABANG A"] }));
@@ -74,7 +74,7 @@ test("Stok: barang utama wajib, ketahanan dan saran tampil, simpan dalam satuan 
     await expect(main.getByLabel("Stok BARANG A-3 dalam PCS")).toBeVisible();
     await rapi(page, "stok-390");
     await simpan.click();
-    await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible();
+    await expect(main.getByText("Langkah 4 dari 5 · Hasil kunjungan")).toBeVisible();
     expect(k.tulis.at(-1)).toMatchObject({ jalur: "stok", body: { custCode: "C-01", stok: [{ kode: "A-1", stok: 128 }, { kode: "A-2", stok: 30 }, { kode: "A-4", stok: 30 }], lewat: null } });
 
     await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("Tidak order", { exact: true }).click();
@@ -121,7 +121,7 @@ test("Simpan stok selagi ada yang kosong: satu langsung ditunjuk, lebih dari sat
     expect(k.tulis).toEqual([]);
     await simpan.click();
     await d.getByRole("button", { name: "Tetap simpan" }).click();
-    await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible();
+    await expect(main.getByText("Langkah 4 dari 5 · Hasil kunjungan")).toBeVisible();
     expect(k.tulis.at(-1)).toMatchObject({ jalur: "stok", body: { stok: [{ kode: "A-1", stok: 125 }, { kode: "A-2", stok: 4 }, { kode: "A-4", stok: 0 }] } });
 });
 
@@ -155,7 +155,7 @@ test("Stok macet: layar tetap tampil, tanpa stok belum boleh sebelum dimuat ulan
     expect(k.tulis).toEqual([]);
 });
 
-test("Toko tutup: stok dilewati beralasan, kondisi toko wajib", async ({ page }) => {
+test("Pengiriman dan retur berjalan toko ini tampil sebelum stok", async ({ page }) => {
     const kirim = (n: number, x: object) => ({ nomor: `INV/2612/${n}`, tanggalFaktur: HARI_INI, nilai: 1000, batas: "2099-01-01", hasil: "menunggu", alasan: null, penerima: null, status: "jalan", tanggalKirim: HARI_INI, pada: null, barang: [], ...x });
     const k: K = { ao: {}, tulis: [], kirim: [kirim(1, {}), kirim(2, { batas: "2020-01-01" }), kirim(3, { hasil: "sebagian", barang: [{ nama: "BARANG A-1", satuan: "PCS", dikirim: 5, diterima: 3, alasan: "rusak" }] })],
         returToko: [{ id: "r1", tanggal: HARI_INI, nama: "BARANG A-2", satuan: "PCS", jumlah: 5, jumlahDisetujui: 4, diambil: 0, catatan: null, srb: "SRB/2612/00001", berlakuSampai: "2099-01-01", tahap: { label: "SRB terbit, menunggu diambil", tone: "info" } }] };
@@ -164,20 +164,12 @@ test("Toko tutup: stok dilewati beralasan, kondisi toko wajib", async ({ page })
     await expect(kartu).toContainText("Dalam pengiriman", NAV); await expect(kartu).toContainText("Terlambat, batas 01/01/2020");
     await expect(kartu).toContainText("diterima 3 dari 5 PCS"); await expect(kartu).toContainText("SRB terbit, menunggu diambil");
     await kartu.scrollIntoViewIfNeeded(); await rapi(page, "pengiriman-toko-390");
-    await main.getByRole("button", { name: "Stok tidak bisa dihitung" }).click(NAV);
-    await main.getByLabel("Alasan stok dilewati").selectOption("toko_tutup");
-    await main.getByRole("button", { name: "Lewati stok" }).click();
-    await expect(main.getByLabel("Alasan tidak order")).toHaveValue("R15");
-    expect(k.tulis.at(-1)?.body).toMatchObject({ stok: [], lewat: "toko_tutup" });
-    await expect(main.getByText("Pilih kondisi toko").first()).toBeVisible();
-    await main.getByLabel("Kondisi toko").selectOption("tutup_permanen");
-    await expect(main.getByText("Pilih kondisi toko")).toHaveCount(0);
 });
 
 test("NKA: cek outlet empat butir tanpa alasan tidak order", async ({ page }) => {
     const k: K = { nka: true, ao: { stokDicatatPada: `${HARI_INI}T08:12:00+08:00`, stokLewat: "cek_outlet" }, tulis: [] };
     const main = await buka(page, k);
-    await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible(NAV);
+    await expect(main.getByText("Langkah 4 dari 5 · Hasil kunjungan")).toBeVisible(NAV);
     await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("Cek outlet", { exact: true }).click();
     await expect(main.getByLabel("Alasan tidak order")).toHaveCount(0);
     const pilih = main.getByRole("region", { name: "Cek outlet" }).getByRole("combobox");
@@ -192,15 +184,19 @@ test("NKA: cek outlet empat butir tanpa alasan tidak order", async ({ page }) =>
 const SAT = [{ nama: "PCS", isi: 1 }, { nama: "KRT", isi: 24 }];
 const barisRetur = (b: Record<string, unknown>, x: object) => ({ id: b.id, salesCode: "S-01", custCode: "C-01", custName: "PELANGGAN A", principle: "CABANG A", tanggal: HARI_INI, kodeBarang: b.kodeBarang, namaBarang: `BARANG ${b.kodeBarang}`,
     satuan: "PCS", jumlah: b.jumlah, kondisi: b.kondisi, keterangan: null, batch: null, kedaluwarsa: null, fotoUrl: b.fotoUrl, kandidatFaktur: [], fakturAsal: null, status: "disetujui", jumlahDisetujui: b.jumlah, catatanPutusan: null, diputusOleh: "sistem", srbId: null, ...x });
-const cukup = (n: number) => ({ satuan: SAT, minta: n, boleh: n, diambil: 0, diretur: 0, berjalan: 0, sisa: 0, faktur: [], asal: [], returBelum: 0, fakturBelum: 0 });
+const cukup = (n: number) => ({ satuan: SAT, minta: n, boleh: n, diambil: 0, diretur: 0, berjalan: 0, sisa: 0, faktur: [], retur: [], asal: [], returBelum: 0, fakturBelum: 0 });
 const kurang = { satuan: SAT, minta: 50, boleh: 30, diambil: 62, diretur: 32, berjalan: 0, sisa: 30, returBelum: 0, fakturBelum: 0, lama: { diambil: 22, diretur: 22 }, asal: [{ nomor: "INV/2611/1", jumlah: 14 }, { nomor: "INV/2612/2", jumlah: 16 }],
-    faktur: [...Array.from({ length: 22 }, (_, i) => ({ nomor: `INV/2003/AB${String(i + 1).padStart(4, "0")}`, tanggal: `2020-03-${String(i + 1).padStart(2, "0")}`, jumlah: 1, dikurangi: 1 })), { nomor: "INV/2611/1", tanggal: "2026-11-03", jumlah: 24, dikurangi: 10 }, { nomor: "INV/2612/2", tanggal: "2026-12-04", jumlah: 16, dikurangi: 0 }] };
+    faktur: [...Array.from({ length: 22 }, (_, i) => ({ nomor: `INV/2003/AB${String(i + 1).padStart(4, "0")}`, tanggal: `2020-03-${String(i + 1).padStart(2, "0")}`, jumlah: 1, dikurangi: 1 })), { nomor: "INV/2611/1", tanggal: "2026-11-03", jumlah: 24, dikurangi: 10 }, { nomor: "INV/2612/2", tanggal: "2026-12-04", jumlah: 16, dikurangi: 0, disc: "4+2.25", pot: 1500, ket: "Program sabun beli 10 gratis 1" }],
+    retur: [{ nomor: "RJN/2611/AB00001", tanggal: "2026-11-20", jumlah: 10, disc: "4", pot: null, ket: "Kemasan rusak" }] };
 
-test("Retur beberapa barang: jawabannya langsung, riwayat faktur hanya untuk barang yang kurang, bisa dibatalkan", async ({ page }) => {
+test("Retur beberapa barang: jawabannya langsung, riwayat hanya untuk barang yang kurang dan langsung tampil, bisa dibatalkan", async ({ page }) => {
+    let siap = false;
     const k: K = { ao: { status: "not_order", noOrderReasonCode: "R01", stokDicatatPada: `${HARI_INI}T08:12:00+08:00` }, tulis: [], retur: [], jawabRetur: (b, s) => {
-        if (b.putusan) s.retur = (s.retur as { id: string }[]).map((r) => (r.id === b.id ? { ...r, status: "dibatalkan" } : r));
+        if (b.putusan) s.retur = (s.retur as { id: string }[]).map((r) => (r.id === b.id ? { ...r, status: "dibatalkan", catatanPutusan: null, diputusOleh: "u" } : r));
         else if (b.kodeBarang === "A-1") s.retur!.push(barisRetur(b, { hitung: cukup(3) }));
-        else s.retur!.push(barisRetur(b, { jumlah: 30, jumlahDisetujui: 30, hitung: kurang }), barisRetur(b, { id: `${b.id}-sisa`, jumlah: 20, status: "diajukan", jumlahDisetujui: null, diputusOleh: null, hitung: kurang }));
+        else if (b.kodeBarang === "A-3" && !siap) return { status: 409, body: { kode: "RIWAYAT_BELUM_LENGKAP", error: "Riwayat PELANGGAN A belum selesai dibaca dari Accurate, masih 12 dokumen. Isiannya tetap di sini, ajukan ulang beberapa menit lagi." } };
+        else if (b.kodeBarang === "A-3") s.retur!.push(barisRetur(b, { status: "ditolak", jumlahDisetujui: 0, catatanPutusan: "PELANGGAN A belum pernah mengambil barang ini, jadi tidak bisa diretur.", hitung: { ...cukup(0), minta: 2 } }));
+        else s.retur!.push(barisRetur(b, { status: "sebagian", jumlahDisetujui: 30, catatanPutusan: "Hanya 1 KRT 6 PCS yang bisa diretur, sesuai riwayat pengambilan dan retur PELANGGAN A.", hitung: kurang }));
     } };
     const main = await buka(page, k);
     await main.getByRole("button", { name: "Simpan & lanjut" }).click(NAV);
@@ -231,39 +227,41 @@ test("Retur beberapa barang: jawabannya langsung, riwayat faktur hanya untuk bar
     await foto(1); await foto(2);
     await rapi(page, "retur-isian");
     await main.getByRole("button", { name: "Ajukan 2 barang" }).click();
-    await expect(main.getByText("Diminta 3 PCS, boleh 3 PCS, selisih 0 PCS. ")).toBeVisible();
-    await expect(main.getByText("Diminta 2 KRT 2 PCS, boleh 1 KRT 6 PCS, selisih 20 PCS. ")).toBeVisible();
-    await expect(main.getByText(/Jangan janjikan 20 PCS itu ke toko/)).toBeVisible();
+    await expect(main.getByText("Diminta 3 PCS. ", { exact: false })).toBeVisible();
+    await expect(main.getByText("Hanya 1 KRT 6 PCS yang bisa diretur, sesuai riwayat pengambilan dan retur PELANGGAN A.")).toBeVisible();
     expect(k.tulis.filter((x) => x.jalur === "retur").map((x) => [x.body.kodeBarang, x.body.jumlah])).toEqual([["A-1", 3], ["A-2", 50]]);
-    await expect(main.getByText("Disetujui sebagian", { exact: true })).toBeVisible();
-    const lihat = main.getByRole("button", { name: "Lihat faktur dan returnya" });
-    await expect(lihat, "barang yang cukup tidak punya riwayat").toHaveCount(1);
-    await lihat.click();
-    const faktur = main.getByRole("list", { name: "Faktur BARANG A-2" });
-    await expect(faktur).toContainText("INV/2611/1, 03/11/2026"); await expect(faktur).toContainText("1 KRT, sudah dikurangi 10 PCS");
+    await expect(main.getByText("Disetujui", { exact: true })).toBeVisible(); await expect(main.getByText("Disetujui sebagian", { exact: true })).toBeVisible();
+    await expect(main.getByRole("region", { name: "Permintaan retur" }).getByText(/Admin/), "tidak ada yang menunggu Admin").toHaveCount(0);
+    // Riwayatnya tanpa ditekan, dan hanya untuk barang yang kurang.
+    const faktur = main.getByRole("list", { name: "Faktur BARANG A-2" }), retur = main.getByRole("list", { name: "Retur BARANG A-2" });
+    await expect(main.getByRole("list", { name: /^(Faktur|Retur) BARANG A-1/ })).toHaveCount(0);
     await expect(main.getByText("2 KRT 14 PCS", { exact: true })).toBeVisible(); await expect(main.getByText("Termasuk diambil sebelum Accurate")).toBeVisible(); await expect(main.getByText("Termasuk diretur sebelum Accurate")).toBeVisible();
-    await expect(faktur.getByRole("listitem")).toHaveCount(20); await expect(faktur.getByRole("listitem").first()).toContainText("INV/2612/2");
-    await rapi(page, "retur-hasil-awal");
-    await main.getByRole("button", { name: "Tampilkan 4 faktur yang lebih lama" }).click();
-    await expect(faktur.getByRole("listitem")).toHaveCount(24); await expect(faktur.getByRole("listitem").last()).toContainText("INV/2003/AB0001, 01/03/2020");
-    await rapi(page, "retur-hasil");
-    // Admin menolak bagian yang tadinya disetujui: jumlah dan alasannya jelas, sisanya tetap menunggu.
-    const asal = k.retur; k.retur = (k.retur as { id: string; namaBarang: string }[]).map((r) => (r.id.endsWith("-sisa") || r.namaBarang !== "BARANG A-2" ? r : { ...r, status: "ditolak", catatanPutusan: "Barang bukan dari kita" }));
+    await expect(faktur.getByRole("listitem")).toHaveCount(5);
+    await expect(faktur.getByRole("listitem").first()).toContainText("INV/2612/2"); await expect(faktur.getByRole("listitem").first()).toContainText("04/12/2026. Diskon 4% + 2,25%. Potongan Rp 1.500. Program sabun beli 10 gratis 1");
+    await expect(faktur.getByRole("listitem").nth(1)).toContainText("10 PCS sudah diretur");
+    await expect(retur.getByRole("listitem")).toHaveCount(1); await expect(retur).toContainText("RJN/2611/AB00001"); await expect(retur).toContainText("20/11/2026. Diskon 4%. Kemasan rusak");
+    for (const lebar of [320, 344, 390]) { await page.setViewportSize({ width: lebar, height: 1200 }); await main.getByRole("region", { name: "Permintaan retur" }).evaluate((e) => e.scrollIntoView({ block: "start" })); await rapi(page, `retur-hasil-${lebar}`); }
+    await main.getByRole("button", { name: "Tampilkan 19 yang lebih lama" }).click();
+    await expect(faktur.getByRole("listitem")).toHaveCount(24); await expect(faktur.getByRole("listitem").last()).toContainText("INV/2003/AB0001");
+    // Riwayat belum selesai dibaca: isiannya tetap ada dan bisa diajukan ulang; sesudah terbaca, yang tidak pernah diambil langsung ditolak.
+    await main.getByRole("button", { name: "Tambah permintaan retur" }).click();
+    await isi(1, "A-3", "2"); await foto(1);
+    await main.getByRole("button", { name: "Ajukan retur" }).click();
+    await expect(main.getByText(/masih 12 dokumen/)).toBeVisible(); await rapi(page, "retur-belum-terbaca");
+    siap = true;
+    await main.getByRole("button", { name: "Ajukan retur" }).click();
+    await expect(main.getByText("PELANGGAN A belum pernah mengambil barang ini, jadi tidak bisa diretur.")).toBeVisible();
+    await expect(main.getByText("Ditolak", { exact: true })).toBeVisible(); await expect(main.getByRole("button", { name: "Batalkan retur BARANG A-3" })).toHaveCount(0);
+    // Admin menolak yang tadinya disetujui: alasannya jelas dan riwayatnya tidak tampil lagi.
+    const asal = k.retur; k.retur = (k.retur as { namaBarang: string }[]).map((r) => (r.namaBarang !== "BARANG A-2" ? r : { ...r, status: "ditolak", jumlahDisetujui: 0, diputusOleh: "adm", catatanPutusan: "Barang bukan dari kita" }));
     const muatUlang = async () => { await page.reload(NAV); await main.getByRole("button", { name: "Simpan & lanjut" }).click(NAV); };
     await muatUlang();
-    await expect(main.getByText("Diminta 2 KRT 2 PCS. Admin menolak 1 KRT 6 PCS; 20 PCS lagi menunggu Admin. ")).toBeVisible(NAV);
-    await expect(main.getByText("Catatan Admin: Barang bukan dari kita")).toBeVisible(); await expect(main.getByText("Ditolak sebagian", { exact: true })).toBeVisible();
-    await expect(main.getByText(/Jangan janjikan/)).toHaveCount(0);
+    await expect(main.getByText("Catatan Admin: Barang bukan dari kita")).toBeVisible(NAV); await expect(faktur).toHaveCount(0);
     await rapi(page, "retur-ditolak");
-    // Sisanya kemudian disetujui sebagian: jumlahnya disebut, catatan kedua putusan tampil.
-    k.retur = (k.retur as { id: string }[]).map((r) => (r.id.endsWith("-sisa") ? { ...r, status: "sebagian", jumlahDisetujui: 5, catatanPutusan: "Hanya 5 yang ada fakturnya" } : r));
-    await muatUlang();
-    await expect(main.getByText("20 PCS lagi disetujui sebagian 5 PCS.", { exact: false })).toBeVisible(NAV);
-    await expect(main.getByText("Catatan Admin: Barang bukan dari kita. Hanya 5 yang ada fakturnya")).toBeVisible(); await expect(main.getByText("Ditolak sebagian", { exact: true })).toBeVisible();
     k.retur = asal; await muatUlang();
     await main.getByRole("button", { name: "Batalkan retur BARANG A-2" }).click(NAV);
     await expect(main.getByText("Dibatalkan", { exact: true })).toBeVisible();
-    expect(k.tulis.filter((x) => x.body.putusan === "dibatalkan")).toHaveLength(2);
+    expect(k.tulis.filter((x) => x.body.putusan === "dibatalkan")).toHaveLength(1);
 });
 
 test("Tindak Lanjut: Admin memutus sebagian; toko ditinjau dan outlet tampil", async ({ page }) => {
@@ -319,4 +317,22 @@ test("Tindak Lanjut: Admin memutus sebagian; toko ditinjau dan outlet tampil", a
     await tolak.click();
     await expect.poll(() => tulis.length).toBe(1);
     expect(tulis[0]).toMatchObject({ id: "r2", putusan: "ditolak", catatan: "Barang bukan dari kita" });
+});
+
+for (const lebar of [320, 390]) test(`Toko tutup dipilih di langkah Stok: hasil tersimpan sekaligus, langsung ke foto bukti (${lebar} px)`, async ({ page }) => {
+    const k: K = { ao: {}, tulis: [] };
+    const main = await buka(page, k);
+    await page.setViewportSize({ width: lebar, height: 844 });
+    await main.getByRole("button", { name: "Stok tidak bisa dihitung" }).click();
+    await main.getByLabel("Alasan stok dilewati").selectOption("toko_tutup");
+    const simpan = main.getByRole("button", { name: "Simpan & ambil foto" });
+    await expect(simpan).toHaveAttribute("aria-disabled", "true");
+    await expect(main.getByLabel("Stok BARANG A-1 dalam KRT"), "isian stok tidak ikut tampil").toHaveCount(0); await expect(main.getByRole("button", { name: "Simpan stok" })).toHaveCount(0);
+    await main.getByLabel("Kondisi toko").selectOption("tutup_sementara");
+    await rapi(page, `toko-tutup-${lebar}`);
+    await simpan.click();
+    await expect(main.getByText(/^Langkah 5 dari 5/)).toBeVisible(NAV);
+    await rapi(page, `toko-tutup-foto-${lebar}`);
+    expect(k.tulis.map((t) => t.jalur)).toEqual(["stok", "ao-control"]);
+    expect(k.tulis[1].body).toMatchObject({ status: "not_order", noOrderReasonCode: "R15", kondisiToko: "tutup_sementara", kunjungan: true });
 });

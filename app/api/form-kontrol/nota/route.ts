@@ -5,7 +5,7 @@ import { divisiSalesSah } from "@/lib/form-kontrol/scope";
  *   menunggu: { [fakturId]: rupiah } } (P0.4: uang kunjungan lain yang sudah diterima tetapi belum diposting; dasar tagih = sisa − menunggu).
  *   Bawaan = data kita yang sudah dicocokkan dengan Accurate (sumber "data", owner 22 Des 2026); sapuan basi atau ?sumber=accurate = LANGSUNG dari
  *   Accurate (sisa sesudah pelunasan Incaso), cadangan cache bila Accurate tidak terbaca (sumber "sinkron").
- * Caller: app/(dashboard)/form-kontrol/visit/[custCode]/Nota.tsx (panel kunjungan + pertanyaan tagihan di langkah Status).
+ * Caller: app/(dashboard)/form-kontrol/visit/[custCode]/Nota.tsx (panel kunjungan + pertanyaan tagihan di langkah Hasil kunjungan).
  * Dependensi: lib/rbac/resolve (form_kontrol.view), lib/form-kontrol (resolveScope, canAccessSales), lib/form-kontrol/nota-db, lib/beranda witaToday.
  * Side Effects: SELECT cache, GET Accurate (baca-saja) bila perlu. Terpisah dari GET visit supaya kunjungan tetap terbuka cepat bila Accurate lambat.
  */

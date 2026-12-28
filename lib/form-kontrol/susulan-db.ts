@@ -10,7 +10,7 @@
  */
 import { and, desc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { aoControlDaily, jksMaster, kunjunganSusulan, salesProfile } from "@/db/schema";
+import { aoControlDaily, jksMaster, kunjunganSusulan, salesProfile, tawaranItemSuper } from "@/db/schema";
 import type { GalatOrder } from "@/lib/order-cabang";
 import { getAoForDate, getScopeForUser, writeKontrolAudit } from "./db";
 import { bacaFakturBayar } from "./nota-db";
@@ -20,7 +20,7 @@ import { tambahHari } from "./saran-stok";
 import { simpanStokKunjungan } from "./stok-db";
 import { gabungLangkah, kurangBukti, langkahAkhir, rencanaSusulan, uangLangkah, type FakturSusulan, type HasilLangkah, type IsianSusulan, type LangkahSusulan, type Nasib,
     type PilihanPelunasan, samaUang } from "./susulan";
-import { tulisCheckin, tulisCheckout, tulisStatus, type KonteksTulis } from "./tulis";
+import { tulisCheckin, tulisCheckout, tulisItemSuper, tulisStatus, type KonteksTulis } from "./tulis";
 import { sebabGalat } from "../sebab-galat";
 
 const t = kunjunganSusulan;
@@ -75,7 +75,15 @@ const notaLangkah = (l: Pick<LangkahSusulan, "jalur" | "body"> | undefined) => (
     .flatMap((n) => (Number.isSafeInteger(Number(n?.fakturId)) ? [{ fakturId: Number(n.fakturId), nomor: String(n.nomor ?? ""), nominal: Number(n.nominal) }] : []));
 /** Nota yang uangnya masih akan ditulis saat disahkan. */
 const uangRencana = (rencana: ReturnType<typeof rencanaSusulan>) => notaLangkah(rencana.find((l) => l.jalur === "ao-control" && l.selesai !== "tersimpan" && (l.nasib === "baru" || l.nasib === "ganti" || l.nasib === "uang_saja")));
-const aoKunjungan = async (r: Baris) => (await getAoForDate(r.salesCode, r.principle, r.tanggal)).find((x) => x.custCode === r.custCode);
+/** Kapan penawaran item super kunjungan-kunjungan ini terakhir disimpan di server. */
+const tawaranPada = (sales: string[], tanggal: string[]) => db.select({ salesCode: tawaranItemSuper.salesCode, custCode: tawaranItemSuper.custCode, principle: tawaranItemSuper.principle, tanggal: tawaranItemSuper.tanggal,
+    pada: sql`max(${tawaranItemSuper.diperbaruiPada})`.mapWith(tawaranItemSuper.diperbaruiPada) }).from(tawaranItemSuper).where(and(inArray(tawaranItemSuper.salesCode, sales), inArray(tawaranItemSuper.tanggal, tanggal)))
+    .groupBy(tawaranItemSuper.salesCode, tawaranItemSuper.custCode, tawaranItemSuper.principle, tawaranItemSuper.tanggal);
+const aoKunjungan = async (r: Baris) => {
+    const [ao, tawaran] = await Promise.all([getAoForDate(r.salesCode, r.principle, r.tanggal), tawaranPada([r.salesCode], [r.tanggal])]), milik = (x: { custCode: string; principle: string }) => x.custCode === r.custCode && x.principle === r.principle;
+    const a = ao.find(milik);
+    return a && { ...a, itemSuperPada: tawaran.find(milik)?.pada ?? null };
+};
 
 /** Yang menunggu (semua) + yang diputus 14 hari terakhir. `kode` null = semua Sales; `oleh` = hanya kiriman akun ini (layar Sales). */
 export async function daftarSusulan(kode: string[] | null, hariIni: string, oleh?: string): Promise<BarisSusulan[]> {
@@ -90,7 +98,8 @@ export async function daftarSusulan(kode: string[] | null, hariIni: string, oleh
         tagihNominal: aoControlDaily.tagihNominal, tagihNota: aoControlDaily.tagihNota }).from(aoControlDaily)
         .where(and(inArray(aoControlDaily.salesCode, sales), inArray(aoControlDaily.date, [...new Set(rows.map((r) => r.tanggal))])));
     const kunci = (x: { salesCode: string; custCode: string; principle: string }, d: string) => `${x.salesCode}|${x.custCode}|${x.principle}|${d}`;
-    const aoPer = new Map(ao.map((a) => [kunci(a, a.date), a]));
+    const tawaran = new Map((await tawaranPada(sales, [...new Set(rows.map((r) => r.tanggal))])).map((x) => [kunci(x, x.tanggal), x.pada]));
+    const aoPer = new Map(ao.map((a) => [kunci(a, a.date), { ...a, itemSuperPada: tawaran.get(kunci(a, a.date)) ?? null }]));
     return rows.map((r) => {
         const a = aoPer.get(kunci(r, r.tanggal)), menunggu = r.status === "menunggu", rencana = rencanaSusulan(r, a);
         return { id: r.id, salesCode: r.salesCode, salesName: nama.get(r.salesCode) ?? r.salesCode, custCode: r.custCode, custName: r.custName, principle: r.principle, tanggal: r.tanggal, sebab: r.sebab,
@@ -203,11 +212,11 @@ async function jalankanPutusan(r: Baris, p: PutusanSusulan, o: Pemeriksa & { har
         // Centang pelunasan hanya melekat pada langkah yang uangnya tertulis; check-in atau stok yang berhasil tidak mengakui pelunasan apa pun.
         const ditulis = { ...(tanpa ? { uang: 0, ...dulu?.ditulis } : { uang, ...(uang > 0 && p.pelunasan ? { pelunasan: p.pelunasan.milik } : {}) }), pada: l.dibuatPada };
         try {
-            const h: Tolak | object = l.jalur === "checkin" ? await tulisCheckin(body, c) : l.jalur === "checkout" ? await tulisCheckout(body, c)
+            const h: Tolak | object = l.jalur === "checkin" ? await tulisCheckin(body, c) : l.jalur === "checkout" ? await tulisCheckout(body, c) : l.jalur === "tawaran" ? await tulisItemSuper(body, c)
                 : l.jalur === "ao-control" ? await tulisStatus(body, { ...c, susulan: { ...susulan, hanyaTagih } }, o.oleh) : await tulisStok(l, kunci, r.dibuatOleh, o.hariIni);
             if ("galat" in h) { catat("gagal", (h as Tolak).galat.error.replace(/\.$/, "")); berhenti = true; continue; }
             const asing = (h as { dilewati?: string[] }).dilewati ?? [];
-            catat(tanpa ? "tanpa_tagih" : "tersimpan", asing.length ? `${asing.length} barang tidak ada di riwayat toko, stoknya tidak dicatat: ${asing.slice(0, 5).join(", ")}${asing.length > 5 ? ", …" : ""}` : undefined, ditulis);
+            catat(tanpa ? "tanpa_tagih" : "tersimpan", asing.length ? `${asing.length} barang ${l.jalur === "tawaran" ? "bukan lagi item super toko ini, jawabannya" : "tidak ada di riwayat toko, stoknya"} tidak dicatat: ${asing.slice(0, 5).join(", ")}${asing.length > 5 ? ", …" : ""}` : undefined, ditulis);
         } catch (e) {
             // Galat bisa muncul SESUDAH uangnya tertulis (mis. jejak audit gagal): bila server kini memuat uang kiriman ini, itu tulisan baris ini.
             console.error("Kunjungan susulan: langkah gagal ditulis", l.jalur, sebabGalat(e));

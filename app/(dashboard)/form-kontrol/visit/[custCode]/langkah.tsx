@@ -1,6 +1,6 @@
 /*
- * Tujuan: Bagian bersama wizard Kunjungan dan halaman order kunjungan (owner 14 Nov 2026): langkah kunjungan (owner 22 Des 2026: Stok sebelum Status;
- *   Order di antara Status dan Merchandising), alamat kedua layar, dan teks limit kredit toko.
+ * Tujuan: Bagian bersama wizard Kunjungan dan halaman order kunjungan (owner 14 Nov 2026): langkah kunjungan (owner 28 Des 2026: Stok, lalu Item super,
+ *   lalu Hasil kunjungan, supaya penawaran tercatat juga saat toko tidak order), alamat kedua layar, dan teks limit kredit toko.
  * Caller: ./Kunjungan.tsx, ./order/OrderKunjungan.tsx.
  * Dependensi: lib/form-kontrol/order-kunjungan (sisaLimit, LimitToko), lib/promo-ui (rupiah).
  * Main Functions: LANGKAH, urlKunjungan, urlOrderKunjungan, TeksLimit, bacaLimit, bacaKredit.
@@ -11,10 +11,10 @@ import { MERCHANDISING_AKTIF } from "@/lib/form-kontrol/constants";
 import { sisaLimit, type LimitToko } from "@/lib/form-kontrol/order-kunjungan";
 import type { KreditToko } from "@/lib/kredit/aturan";
 
-/** Langkah kunjungan. Order hanya untuk hasil ORDER; TIDAK ORDER melewatinya (toko tutup juga melewati Merchandising). */
-export const LANGKAH = ["Check-in", "Stok", "Status", "Order", "Merchandising", "Check-out"] as const;
-export const L = { checkin: 0, stok: 1, status: 2, order: 3, merch: 4, checkout: 5, selesai: 6 } as const;
-/** Langkah yang tampil di alur (owner 16 Nov 2026: Merchandising nonaktif = tidak tampil); indeks L tetap. */
+/** Langkah kunjungan. Order hanya untuk hasil ORDER yang barangnya diinput di web (INPUT_WEB_JKS); selain itu selesai di Hasil kunjungan. */
+export const LANGKAH = ["Check-in", "Stok", "Item super", "Hasil kunjungan", "Order", "Merchandising", "Check-out"] as const;
+export const L = { checkin: 0, stok: 1, super: 2, status: 3, order: 4, merch: 5, checkout: 6, selesai: 7 } as const;
+/** Langkah yang tampil di halaman order (owner 16 Nov 2026: Merchandising nonaktif = tidak tampil); indeks L tetap. */
 export const LANGKAH_TAMPIL = LANGKAH.filter((_, i) => MERCHANDISING_AKTIF || i !== L.merch);
 /** Langkah sesudah Order kunjungan (teks tombol/penjelasan halaman order). */
 export const SESUDAH_ORDER = MERCHANDISING_AKTIF ? "Merchandising" : "check-out";

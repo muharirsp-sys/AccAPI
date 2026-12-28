@@ -1,7 +1,7 @@
 import { divisiSalesSah } from "@/lib/form-kontrol/scope";
 /*
  * Tujuan: Saran item super satu kunjungan (owner 13 Nov 2026) — GET ?salesCode&custCode&principle&date -> { channel, wajib, lain, tersimpan,
- *   riwayatTerbaca, adaDaftar }. Dipakai langkah Merchandising di wizard Kunjungan.
+ *   riwayatTerbaca, adaDaftar }. Dipakai langkah Item super di wizard Kunjungan.
  * Caller: app/(dashboard)/form-kontrol/visit/[custCode]/Kunjungan.tsx.
  * Dependensi: lib/form-kontrol (resolveScope, canAccessSales), lib/form-kontrol/item-super-db (muatSaranKunjungan).
  * Side Effects: baca Postgres + SQLite History Penjualan.

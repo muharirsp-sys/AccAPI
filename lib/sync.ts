@@ -17,6 +17,7 @@ import { matchBranchAutoNumbers } from "./branch-auto-number";
 import { and, eq, getTableColumns, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { recordInvoiceRealization } from "./program-realization-store";
+import { diskonBaris, isiFaktur, isiRetur } from "./isi-faktur";
 import { GUDANG_STOK, cabangDariTag, normalNama, petaCabang, rasioSatuan, teksStok } from "./order-cabang";
 import { redactAccurateSecrets } from "./accurate-redact";
 import { SesiAccurateHabis, galat401, tokenMati } from "./accurate-401";
@@ -290,7 +291,7 @@ async function upsertSalesInvoiceRows(rows: Array<Record<string, unknown>>, q: P
         status: str(row.statusName),
         dueDate: str(row.dueDate),
         age: num(row.age),
-        rawData: JSON.stringify(row),
+        rawData: JSON.stringify(isiFaktur(row)),
         lastUpdate: str(row.lastUpdate) ?? new Date().toISOString(),
         lastUpdateAt: parseAccurateDateTime(row.lastUpdate),
         // createDate hanya dikirim detail.do (jalur webhook). Dari list.do nilainya null —
@@ -640,7 +641,7 @@ const SYNC_MODULES: Record<SyncModuleName, {
                 customerName: str(nested(row, "customer").name ?? row.customerName),
                 totalAmount: num(row.totalAmount),
                 status: str(row.status ?? row.statusName),
-                rawData: JSON.stringify(row),
+                rawData: JSON.stringify(isiRetur(row)),
                 lastUpdate: str(row.lastUpdate) ?? new Date().toISOString(),
             }));
             const isi = {
@@ -820,10 +821,10 @@ export async function simpanStokWebhook(stok: readonly StokWebhook[]): Promise<n
  * ponytail: retur tidak punya penanda coba-lagi seperti faktur. Simpan yang gagal diisi sync 4x sehari; hapus yang gagal meninggalkan barisnya
  * (seperti sebelum ada webhook retur). Tambah penanda bila baris sisa seperti itu benar-benar muncul.
  */
-/** Barang satu retur. Baris berharga nol = bonus: jumlahnya nol, sama dengan omzet_barang_hari. */
+/** Barang satu retur beserta diskon dan keterangannya. Baris berharga nol = bonus: jumlahnya nol, sama dengan omzet_barang_hari. */
 export const barangRetur = (rinci: readonly Record<string, unknown>[]) => rinci.flatMap((x) => {
     const no = String(nested(x, "item").no ?? "").trim(), harga = num(x.unitPrice) ?? 0;
-    return no ? [{ no, dpp: num(x.dppAmount) ?? 0, qty: harga === 0 ? 0 : num(x.quantityDefault) || (num(x.quantity) ?? 0) * (num(x.unitRatio) || 1) }] : [];
+    return no ? [{ no, dpp: num(x.dppAmount) ?? 0, qty: harga === 0 ? 0 : num(x.quantityDefault) || (num(x.quantity) ?? 0) * (num(x.unitRatio) || 1), ...diskonBaris(x) }] : [];
 });
 export async function upsertSalesReturnById(id: number, dihapus: boolean, creds: AccurateCredentials): Promise<{ kind: "sales_return"; id: number; code: string }> {
     const res = await fetchAccurate(creds, `/sales-return/detail.do?id=${id}`);
@@ -840,7 +841,7 @@ export async function upsertSalesReturnById(id: number, dihapus: boolean, creds:
     if (!code || !str(row.transDate) || num(row.totalAmount) == null) throw new Error(`detail.do retur ${id}: tanpa nomor, tanggal, atau nilai; tidak ditulis`);
     await SYNC_MODULES.sales_return.upsertPage([{ id, number: code, customer: row.customer, customerNo: row.customerNo, totalAmount: row.totalAmount, transDate: row.transDate, lastUpdate: row.lastUpdate }]);
     if (!Array.isArray(row.detailItem)) throw new Error(`detail.do retur ${id}: tanpa rincian barang`);
-    const isi = { total: num(row.totalAmount)!, barang: barangRetur(row.detailItem), diambilPada: new Date() };
+    const isi = { total: num(row.totalAmount)!, barang: barangRetur(row.detailItem), diskon: num(row.cashDiscount) ?? 0, keterangan: (str(row.description) ?? "").trim(), diambilPada: new Date() };
     await db.insert(returBarang).values({ returId: id, ...isi }).onConflictDoUpdate({ target: returBarang.returId, set: isi });
     return { kind: "sales_return", id, code };
 }

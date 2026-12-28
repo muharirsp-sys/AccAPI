@@ -74,7 +74,7 @@ test("Nota belum lunas tampil; tidak order + tidak tertagih wajib dicatat; langs
     await page.goto(URL_KUNJUNGAN, NAV);
     const main = page.locator("main");
     await lanjutTanpaStok(main);
-    await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible(NAV);
+    await expect(main.getByText("Langkah 4 dari 5 · Hasil kunjungan")).toBeVisible(NAV);
     await expect(main.getByRole("list", { name: "Langkah kunjungan" })).not.toContainText("Merchandising");
     // Ringkasan nota: jumlah, sisa, umur tertua, lewat tempo; rincian per nota + pembayaran Incaso.
     const ringkas = main.getByText("2 nota belum lunas · sisa");
@@ -100,10 +100,10 @@ test("Nota belum lunas tampil; tidak order + tidak tertagih wajib dicatat; langs
     await simpan.click();
 
     await expect(main.getByText("Langkah 5 dari 5 · Check-out")).toBeVisible(NAV);
-    await expect(page.getByRole("list", { name: "Langkah kunjungan" })).toContainText("Order dilewati");
+    await expect(page.getByRole("list", { name: "Langkah kunjungan" })).toContainText("Item super dilewati");
     await expect(main.getByText("Tidak tertagih · Janji bayar di kunjungan berikut")).toBeVisible();
     expect(postKe(tulis, "/ao-control")).toEqual([{ salesCode: "S-01", custCode: "C-01", principle: "CABANG A", date: HARI_INI, status: "not_order",
-        noOrderReasonCode: "R01", noOrderNote: "", kondisiToko: null, kondisiCatatan: null, tagihan: { status: "tidak_tertagih", alasan: "JANJI_BAYAR", catatan: "bayar Kamis" } }]);
+        noOrderReasonCode: "R01", noOrderNote: "", kondisiToko: null, kondisiCatatan: null, kunjungan: true, tagihan: { status: "tidak_tertagih", alasan: "JANJI_BAYAR", catatan: "bayar Kamis" } }]);
     expect(postKe(tulis, "/merchandising")).toHaveLength(0);
 });
 
@@ -273,7 +273,7 @@ test("Selfie check-in: kamera depan, wajah tidak cocok = pesan untuk salesman, k
     await expect(main.getByText("Wajah tidak cocok dengan foto acuan.")).toBeVisible(NAV);
     await expect(main.getByText("Kunjungan tetap tercatat, lanjutkan seperti biasa. SPV akan memeriksanya.")).toBeVisible();
     await lanjutTanpaStok(main);
-    await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible();
+    await expect(main.getByText("Langkah 4 dari 5 · Hasil kunjungan")).toBeVisible();
     expect(postKe(tulis, "/checkin")).toHaveLength(1);
     await noOverflow(page);
     await page.screenshot({ path: "test-results/nota-tagihan/selfie-beda-390.png", fullPage: true });
