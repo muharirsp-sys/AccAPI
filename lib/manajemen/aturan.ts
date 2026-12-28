@@ -95,6 +95,8 @@ export function bagiBiaya(biaya: readonly { divisi: string; kelompok: Kelompok; 
 
 // ---------------------------------------------------------------- kondisi tiap divisi (Q270, Q276, Q339)
 export const KONDISI = { baik: "Baik", lihat: "Perlu dilihat", tangani: "Perlu ditangani", kurang: "Data belum lengkap" } as const;
+/** Urutan beratnya, dari yang paling ringan. */
+export const BERAT = { baik: 0, kurang: 1, lihat: 2, tangani: 3 } as const;
 export type Kondisi = keyof typeof KONDISI;
 export type Masalah = { jenis: "turun" | "margin" | "rugi" | "retur"; teks: string; /** Kira-kira rupiah yang hilang dalam 28 hari. */ rupiah: number };
 export type BahanDivisi = { kini: Angka; dulu: Angka; /** Untung minimal yang ditetapkan, pecahan dari penjualan bersih; null = belum ditetapkan. */ batas: number | null; /** Barang yang terjual di bawah harga pokok, 28 hari. */ rugi: { barang: number; nilai: number } };

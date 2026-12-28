@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BAGI_BAWAAN, KOSONG, bagiBiaya, bisaDipakai, bulanMulai, hitungPos, kelebihan, kelompokAkun, kondisiDivisi, marginLaba, masalahDivisi, rancangBulanan, samarkan, sebabPerubahan, sebabRingkas, sebabUtama, simulasiEkspansi, simulasiHarga, sisaSampai, tambah, tercapai, totalBiaya, untung, type Ajuan, type Angka, type Sebab } from "./aturan.ts";
-import { ramalBulan, susunBulan } from "./ramal.ts";
+import { ramalBulan, ramalRinci, susunBulan } from "./ramal.ts";
 import { uraiJurnal, uraiRetur } from "./cermin.ts";
 import { bulanDisebut } from "../super-ai/keahlian.ts";
 
@@ -128,4 +128,14 @@ test("perkiraan: penjualan yang menumpuk di akhir bulan tidak dianggap tertingga
     const n = ramalBulan(b, 600, 12, 24)!; assert.ok(n.nilai > 600 + 1800 && n.nilai < 600 + 3600, "separuh jalan: bulan ini ikut menentukan, tidak seluruhnya");
     assert.deepEqual([ramalBulan(b, 0, 0, 24)!.nilai, ramalBulan(b, 5000, 24, 24)!.nilai, ramalBulan(b, 5000, 24, 24)!.tinggi], [4801, 5000, 5000]);
     assert.equal(ramalBulan(b.slice(1), 0, 0, 24), null, "riwayat kurang tidak ditebak");
+});
+
+test("Q324: perkiraan rinci hanya untuk yang cukup sering terjual, dan ramai tidaknya awal bulan tidak dipakai untuk toko", () => {
+    const lalu = Array(3).fill({ total: 4800, hari: 24, awal: 1200, akhir: 3600, potong: 12 }), kini = (berjalan: number, lewat = 12) => ({ berjalan, lewat, total: 24, totalDepan: 20 });
+    for (const t of ["barang", "toko"] as const) { const r = ramalRinci(t, lalu, kini(1200), 60); assert.deepEqual([r.kini.nilai, r.depan.nilai], [4800, 4000]); assert.ok(r.kini.rendah! >= 1200 && r.kini.rendah! < 4800 && r.kini.tinggi! > 4800); }
+    assert.deepEqual([ramalRinci("barang", lalu, kini(600), 60).kini.nilai, ramalRinci("toko", lalu, kini(600), 60).kini.nilai], [3525, 4200]);
+    assert.deepEqual([ramalRinci("barang", lalu, kini(1200), 39).kini.nilai, ramalRinci("toko", lalu, kini(1200), 11).depan.nilai, ramalRinci("toko", lalu, kini(1200), 12).kini.nilai], [null, null, 4800]);
+    assert.equal(ramalRinci("kota", [lalu[0], lalu[1], { ...lalu[2], total: 0, awal: 0, akhir: 0 }], kini(1200), 60).kini.nilai, null, "sebulan tanpa penjualan tidak ditebak");
+    assert.deepEqual(ramalRinci("principal", lalu.map((b) => ({ ...b, awal: 4800, akhir: 0, potong: 24 })), kini(5000, 24), 60).kini, { nilai: 5000, rendah: 5000, tinggi: 5000 }, "bulannya habis: sama dengan yang terjual");
+    assert.equal(ramalRinci("principal", lalu.map((b) => ({ ...b, awal: 0, akhir: 4800, potong: 0 })), kini(0, 0), 60).kini.nilai, 4800, "bulannya belum mulai");
 });

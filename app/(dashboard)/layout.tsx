@@ -14,6 +14,7 @@ import SidebarLayout from "@/components/SidebarLayout";
 import ServiceWorkerRegistration from "@/components/ServiceWorkerRegistration";
 import PWAInstallPrompt from "@/components/PWAInstallPrompt";
 import AccessDenied from "@/components/AccessDenied";
+import KunciKunjungan from "./form-kontrol/KunciKunjungan";
 import { fioriClass } from "@/components/fiori/Scope";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
@@ -71,11 +72,13 @@ export default async function DashboardLayout({
     const currentPath = requestHeaders.get("x-current-path") || "/";
 
     const allowed = canAccessPathWithKeys(currentPath, permKeys);
+    const isi = allowed ? children : <AccessDenied />;
 
     return (
         <>
             <SidebarLayout localAuthRole={isLocalDev ? role : null} permKeys={permKeys} primaryGroup={utama?.name ?? null} userId={userId || "local"} userName={session?.user.name || "Ruang kerja lokal"}>
-                {allowed ? children : <AccessDenied />}
+                {/* Sales yang sudah check-in tetap di kunjungannya sampai check-out (owner 28 Des 2026). */}
+                {isLocalDev || permKeys.includes("form_kontrol.submit") ? <KunciKunjungan userId={userId || "local"}>{isi}</KunciKunjungan> : isi}
             </SidebarLayout>
             {/* Di luar SidebarLayout: gerbang klien mengganti SELURUH children dengan Akses ditolak, jadi pemasangan PWA/SW tidak ikut hilang
                 di halaman terlarang (tinjauan susulan S7-sesi). */}

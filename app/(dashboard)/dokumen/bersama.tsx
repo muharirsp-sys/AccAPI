@@ -12,6 +12,7 @@ import { StatusBadge, type Tone } from "@/components/fiori/core";
 import { useLoad } from "@/components/fiori/interactive";
 import { BERMASA, STATUS_DOKUMEN, sisaHari, tahapIngat, type HakDokumen, type JenisDokumen, type StatusDokumen } from "@/lib/dokumen/aturan";
 import type { isiDokumen, pilihanDokumen, rinciDokumen } from "@/lib/dokumen/lihat";
+import type { isiLuar } from "@/lib/dokumen/luar";
 import { tanggalWita } from "@/lib/tampil";
 
 const URL_D = "/api/dokumen";
@@ -21,7 +22,7 @@ export type Dasar = DasarKerangka<Bagian>;
 export type Hak = HakDokumen & { id: string };
 type Umum = { hariIni: string; hak: Hak };
 export type IsiDaftar = { rows: Awaited<ReturnType<typeof isiDokumen>> } & Umum;
-export type IsiRinci = NonNullable<Awaited<ReturnType<typeof rinciDokumen>>> & Umum;
+export type IsiRinci = NonNullable<Awaited<ReturnType<typeof rinciDokumen>>> & { luar: Awaited<ReturnType<typeof isiLuar>> } & Umum;
 export type IsiPilihan = Awaited<ReturnType<typeof pilihanDokumen>>;
 export type D = IsiRinci["d"];
 export const tindak = kirimHr(URL_D);

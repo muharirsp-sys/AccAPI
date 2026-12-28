@@ -1,7 +1,7 @@
 /*
  * Tujuan: Data Manajemen disiapkan di belakang layar. Tiap 10 menit, di luar jam sinkron, paling banyak tiga tanggal dibaca dari Accurate; harga pokok tanggal itu dibagi ke barangnya; lalu angka laba dan perkiraan dihitung ulang bila datanya berubah atau harinya berganti.
  *   Sekali semalam jumlahnya dibandingkan dengan saldo akun di Accurate. Tiap langkah berdiri sendiri: satu gagal, yang lain tetap jalan.
- * Caller: instrumentation.ts. Uji: ./manajemen-pg.test.ts (putaranManajemen). Dependensi: ./cermin, ./hitung, lib/kas/jadwal (sibuk), lib/accurate-session. Main Functions: putaranManajemen, mulaiJadwalManajemen. Side Effects: lihat ./cermin dan ./hitung.
+ * Caller: instrumentation.ts. Uji: ./manajemen-pg.test.ts (putaranManajemen). Dependensi: ./cermin, ./hitung, ./rinci, lib/kas/jadwal (sibuk), lib/accurate-session. Main Functions: putaranManajemen, mulaiJadwalManajemen. Side Effects: lihat ./cermin dan ./hitung.
  */
 import { sql } from "drizzle-orm";
 import { hariIniWita } from "@/lib/accurate-baca";
@@ -14,6 +14,7 @@ import { sebabGalat } from "@/lib/sebab-galat";
 import { SEJAK } from "./aturan";
 import { bacaAkun, bacaHari, cocokkanSaldo, hariBaca } from "./cermin";
 import { hitungAngka, hitungBarang, hitungRamal } from "./hitung";
+import { hitungRinci } from "./rinci";
 
 const JEDA_MS = 10 * 60_000, HITUNG_MS = 3 * 3_600_000, MAKS_HARI = 3;
 const putar = pelangkah("manajemen");
@@ -36,7 +37,7 @@ export async function putaranManajemen(kini = Date.now(), buka = resolveSyncCred
     for (const { t } of await langkah("tanggal barang", () => baris<{ t: string }>(sql`SELECT h.tanggal::text AS t FROM laba_hari h LEFT JOIN (SELECT s.trans_date AS t, max(b.diambil_pada) AS pada FROM retur_barang b JOIN sales_return s ON s.id = b.retur_id GROUP BY 1) r ON r.t = to_char(h.tanggal, 'DD/MM/YYYY')
         WHERE h.barang_pada IS NULL OR h.barang_pada < h.dibaca_pada OR h.barang_pada < r.pada ORDER BY 1 DESC LIMIT 20`)) ?? []) await langkah(`barang ${t}`, () => hitungBarang(t));
     await langkah("angka laba", () => hitungAngka(dasar));
-    if (s.dasar !== dasar || lama(s.ramal)) await langkah("perkiraan penjualan", () => hitungRamal(hariIni));
+    if (s.dasar !== dasar || lama(s.ramal)) { await langkah("perkiraan penjualan", () => hitungRamal(hariIni)); await langkah("perkiraan rinci", () => hitungRinci(hariIni)); }
     return hasil();
 }
 const g = globalThis as { __jadwalManajemen?: ReturnType<typeof setInterval>; __manajemenJalan?: boolean };

@@ -12,13 +12,14 @@ import { KELOMPOK, totalBiaya, type Biaya, type Kelompok } from "@/lib/manajemen
 import { TINGKAT, URUT, type Tingkat, type Urut } from "@/lib/manajemen/pilihan";
 import type { BarisRinci, BarisTelusur, IsiLaba } from "@/lib/manajemen/lihat";
 import { tanggalWita } from "@/lib/tampil";
+import { UntungModal } from "./UntungModal";
 import { BatangSebab, SampaiKapan, TanyaAi, angka, bandingkan, bulanTeks, useManajemen, useSamar, type Dasar, type Tujuan } from "./bersama";
 
 /** Harga pokok di tingkat ini hasil pembagian faktur ke barangnya. */
 const KIRA: readonly Tingkat[] = ["principal", "kategori", "merek", "barang"];
 const namaMasa = (p: string) => (p === "28" ? "28 hari terakhir" : bulanTeks(p));
 const isiBiaya = (b: Biaya, uang: (n: number) => string): BarisNilai[] => (Object.keys(KELOMPOK) as Kelompok[]).flatMap((k) => (b[k] ? [{ key: k, nama: KELOMPOK[k], nilai: uang(-b[k]!) }] : []));
-export default function Laba({ awal, buka }: Dasar & { awal: Tujuan }) {
+export default function Laba({ awal, buka, ingat }: Dasar & { awal: Tujuan }) {
     const [periode, setPeriode] = useState(awal.periode ?? ""), [load, ulang] = useManajemen<IsiLaba>({ bagian: "laba", ...(periode ? { periode } : {}) }), d = load.data, { uang, bagian, ubah } = useSamar();
     if (!d) return <Tunggu load={load} ulang={ulang} label="Laba" />;
     if (!d.masa) return <div className="grid gap-4"><SampaiKapan k={d.kepala} /><EmptyState title="Belum ada bulan yang terhitung" message="Laba dihitung sejak September 2026 dan muncul sesudah jurnalnya terbaca." /></div>;
@@ -30,7 +31,7 @@ export default function Laba({ awal, buka }: Dasar & { awal: Tujuan }) {
         <div className="grid gap-4">
             <Tunggu load={load} ulang={ulang} label="Laba" />
             <SampaiKapan k={d.kepala} />
-            <div className="flex flex-wrap items-end gap-3" data-tanpa-cetak><div style={{ flex: "1 1 200px", maxWidth: 320 }}><FormField label="Masa">{(a) => <select {...a} className="fi-input" value={m.periode} onChange={(e) => setPeriode(e.target.value)}>{d.bulan.map((b) => <option key={b.periode} value={b.periode}>{bulanTeks(b.periode)}</option>)}<option value="28">28 hari terakhir</option></select>}</FormField></div><TanyaAi tanya={`Jelaskan laba ${nama} dan penyebab perubahannya.`} /></div>
+            <div className="flex flex-wrap items-end gap-3" data-tanpa-cetak><div style={{ flex: "1 1 200px", maxWidth: 320 }}><FormField label="Masa">{(a) => <select {...a} className="fi-input" value={m.periode} onChange={(e) => { setPeriode(e.target.value); ingat({ periode: e.target.value === d.bulan[0]?.periode ? "" : e.target.value }); }}>{d.bulan.map((b) => <option key={b.periode} value={b.periode}>{bulanTeks(b.periode)}</option>)}<option value="28">28 hari terakhir</option></select>}</FormField></div><TanyaAi tanya={`Jelaskan laba ${nama} dan penyebab perubahannya.`} /></div>
             <div className="grid gap-4 xl:grid-cols-2" style={{ alignItems: "start" }}>
                 <Section title={`Susunan laba ${nama}`} subtitle={`${tanggalWita(m.dari)} sampai ${tanggalWita(m.sampai)}${pembanding ? `, dibanding ${pembanding}` : ""}`}><div className="fi-sect-in"><DaftarNilai label="Susunan laba" items={susunan} /></div></Section>
                 {d.sebab && x && <Section title="Penyebab perubahannya" subtitle={`Untung sesudah biaya ${k.akhir < x.akhir ? "turun" : "naik"} ${uang(Math.abs(k.akhir - x.akhir))} dibanding ${pembanding}`}><div className="fi-sect-in"><BatangSebab label="Penyebab perubahan" rows={d.sebab.map((s) => ({ ...s, ket: s.isi.length ? `Paling berpengaruh: ${s.isi.slice(0, 3).map((y) => `${y.nama} ${ubah(y.nilai)}`).join(", ")}` : undefined }))} /><p className="fi-small fi-muted" style={{ margin: 0 }}>Jumlah semua baris ini tepat sama dengan perubahan untungnya. Angkanya menunjukkan dari mana perubahan itu datang, bukan kenapa toko membeli lebih banyak atau lebih sedikit.</p></div></Section>}
@@ -42,7 +43,8 @@ export default function Laba({ awal, buka }: Dasar & { awal: Tujuan }) {
                     mobileItem={(r) => <ListItem nama={r.divisi} amount={uang(r.akhir)} title={`Sesudah biaya. Untung kotornya ${uang(r.untung)}, ${bagian(r.margin)} dari penjualan`} />} />
                 {totalBiaya(d.sisaBagi) !== 0 && <p className="fi-small fi-muted" style={{ margin: "8px 12px 12px" }}>{uang(totalBiaya(d.sisaBagi))} tidak dibagi ke divisi: {isiBiaya(d.sisaBagi, uang).map((b) => String(b.nama).toLowerCase()).join(", ")}.</p>}
             </Section>
-            <Rinci periode={m.periode} nama={nama} awal={Object.hasOwn(TINGKAT, awal.tingkat ?? "") ? awal.tingkat as Tingkat : "principal"} dicari={awal.cari ?? ""} />
+            <UntungModal />
+            <Rinci periode={m.periode} nama={nama} ingat={ingat} awal={Object.hasOwn(TINGKAT, awal.tingkat ?? "") ? awal.tingkat as Tingkat : "principal"} dicari={awal.cari ?? ""} />
             <Section title="Biaya menurut akun" subtitle={`${nama}, dari jurnal Accurate`}>
                 <ResponsiveTable title="Akun" count={d.akun.length} rows={d.akun} rowKey={(r) => r.akun} empty={{ title: "Belum ada biaya yang tercatat" }} rincian={{ nama: (r) => r.nama, isi: (r) => <JurnalBiaya periode={m.periode} akun={r.akun} /> }}
                     columns={[{ key: "nama", header: "Nama akun", cell: (r) => <>{r.nama} <span className="fi-kode">{r.akun}</span></> }, { key: "kelompok", header: "Kelompok", secondary: true, cell: (r) => KELOMPOK[r.kelompok] }, { key: "nilai", header: "Mengurangi untung", align: "end", cell: (r) => uang(r.nilai) }, { key: "dulu", header: "Sebelumnya", align: "end", secondary: true, cell: (r) => (x ? uang(r.dulu) : "-") }]}
@@ -58,16 +60,17 @@ export default function Laba({ awal, buka }: Dasar & { awal: Tujuan }) {
     );
 }
 /** `dicari` = nama yang dibawa dari Ringkasan, supaya langsung terbuka di divisi itu. */
-function Rinci({ periode, nama: masa, awal, dicari }: { periode: string; nama: string; awal: Tingkat; dicari: string }) {
+function Rinci({ periode, nama: masa, awal, dicari, ingat }: Pick<Dasar, "ingat"> & { periode: string; nama: string; awal: Tingkat; dicari: string }) {
     const [tingkat, setTingkat] = useState<Tingkat>(awal), [urut, setUrut] = useState<Urut>("penjualan"), [ketik, setKetik] = useState(dicari), [cari, setCari] = useState(dicari), [load, ulang] = useManajemen<{ rows: BarisRinci[]; semua: number }>({ bagian: "rinci", periode, tingkat, urut, cari }), rows = load.data?.rows ?? [], { uang, bagian, nama, samar } = useSamar();
     const { tampil, lagi } = useSebagian(rows, `${periode}|${tingkat}|${urut}|${cari}`), judul = (r: BarisRinci) => (tingkat === "toko" ? nama(r.nama) : r.nama), kode = (r: BarisRinci) => ((tingkat === "barang" || (tingkat === "toko" && !samar)) && r.kunci && r.kunci !== r.nama ? <span className="fi-kode"> {r.kunci}</span> : null);
+    const pilih = (t: Tingkat, c: string) => { setTingkat(t); setCari(c); setKetik(c); ingat({ tingkat: t, cari: c }); };
     return (
         <Section title="Rincian laba" subtitle={`${masa}, menurut ${TINGKAT[tingkat].toLowerCase()}${cari ? `, yang cocok dengan "${cari}"` : ""}`}>
-            <form className="fi-sect-in" role="search" onSubmit={(e) => { e.preventDefault(); setCari(ketik.trim()); }}><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" style={{ alignItems: "end" }} data-tanpa-cetak>
-                <FormField label="Menurut">{(a) => <select {...a} className="fi-input" value={tingkat} onChange={(e) => { setTingkat(e.target.value as Tingkat); setCari(""); setKetik(""); }}>{Object.entries(TINGKAT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}</FormField>
+            <form className="fi-sect-in" role="search" onSubmit={(e) => { e.preventDefault(); pilih(tingkat, ketik.trim()); }}><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" style={{ alignItems: "end" }} data-tanpa-cetak>
+                <FormField label="Menurut">{(a) => <select {...a} className="fi-input" value={tingkat} onChange={(e) => pilih(e.target.value as Tingkat, "")}>{Object.entries(TINGKAT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}</FormField>
                 <FormField label="Urutkan">{(a) => <select {...a} className="fi-input" value={urut} onChange={(e) => setUrut(e.target.value as Urut)}>{Object.entries(URUT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}</FormField>
                 <FormField label="Cari nama atau kode">{(a) => <input {...a} type="search" enterKeyHint="search" autoComplete="off" className="fi-input" value={ketik} onChange={(e) => setKetik(e.target.value)} />}</FormField>
-                <span className="fi-btnrow"><Button type="submit" busy={load.status === "memuat" && load.data !== undefined}>Cari</Button>{cari && <Button variant="tertiary" onClick={() => { setCari(""); setKetik(""); }}>Hapus pencarian</Button>}</span></div>
+                <span className="fi-btnrow"><Button type="submit" busy={load.status === "memuat" && load.data !== undefined}>Cari</Button>{cari && <Button variant="tertiary" onClick={() => pilih(tingkat, "")}>Hapus pencarian</Button>}</span></div>
                 {(KIRA.includes(tingkat) || urut === "margin") && <p className="fi-small fi-muted" style={{ margin: 0 }}>{KIRA.includes(tingkat) && "Harga pokok faktur dibagi ke barangnya menurut jumlah dan harga beli, jadi untung di sini perkiraan. Jumlah semuanya sama dengan jurnal yang sudah terbaca. "}{urut === "margin" && "Hanya yang penjualannya di atas nilai tengah."}</p>}
             </form>
             {!load.data ? <Tunggu load={load} ulang={ulang} label="Rincian laba" /> : <>

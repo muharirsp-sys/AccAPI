@@ -15,7 +15,7 @@ import type { BarisDivisi, IsiRingkas } from "@/lib/manajemen/lihat";
 import { tanggalWita } from "@/lib/tampil";
 import { BatangSebab, SampaiKapan, TanyaAi, angka, bandingkan, bulanTeks, useManajemen, useSamar, type Dasar, type Hak } from "./bersama";
 
-const NADA: Record<Kondisi, Tone> = { baik: "pos", lihat: "warn", tangani: "neg", kurang: "neu" };
+export const NADA: Record<Kondisi, Tone> = { baik: "pos", lihat: "warn", tangani: "neg", kurang: "neu" };
 export const TandaKondisi = ({ d }: { d: Pick<BarisDivisi, "kondisi" | "ditangani"> }) => <span className="inline-flex flex-wrap gap-1.5"><StatusBadge tone={NADA[d.kondisi]}>{KONDISI[d.kondisi]}</StatusBadge>{d.ditangani.length > 0 && <StatusBadge tone="info">Sedang dikerjakan</StatusBadge>}</span>;
 /** Bagian yang boleh dipindah atau disembunyikan. "Divisi" dan "Menunggu keputusan" hanya bisa dipindah (Q335). */
 const ISI = { posisi: "Posisi hari ini", sebab: "Yang mengubah untung sesudah biaya bulan ini", divisi: "Kondisi tiap divisi", tunggu: "Menunggu keputusan", stok: "Penjualan yang hilang karena stok kosong" } as const;

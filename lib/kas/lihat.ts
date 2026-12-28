@@ -218,7 +218,7 @@ export async function tokoIni(kode: string, hariIni: string) {
 export type BarisModal = { bulan: string; divisi: string } & Modal & ReturnType<typeof umurModal>;
 export async function modalKerja() {
     const r = await baris<{ bulan: string; divisi: string } & Modal>(sql`SELECT bulan, divisi, piutang::float8 AS piutang, penjualan::float8 AS penjualan, persediaan::float8 AS persediaan, pokok::float8 AS pokok, utang::float8 AS utang, pembelian::float8 AS pembelian FROM kas_modal ORDER BY bulan DESC, divisi`);
-    const bulan = [...new Set(r.map((x) => x.bulan))], hitung = (x: { bulan: string; divisi: string } & Modal): BarisModal => ({ ...x, ...umurModal(x) });
+    const bulan = [...new Set(r.map((x) => x.bulan))], hitung = (x: { bulan: string; divisi: string } & Modal): BarisModal => ({ ...x, divisi: x.divisi === "?" ? "Divisi belum diketahui" : x.divisi, ...umurModal(x) });
     const total = (b: string): BarisModal => { const x = r.filter((y) => y.bulan === b), j = (k: keyof Modal) => jumlah(x, (y) => y[k]); return hitung({ bulan: b, divisi: "", piutang: j("piutang"), penjualan: j("penjualan"), persediaan: j("persediaan"), pokok: j("pokok"), utang: j("utang"), pembelian: j("pembelian") }); };
     const [cakupan] = await baris<{ ada: number; semua: number }>(sql`SELECT count(*) FILTER (WHERE harga > 0)::int AS ada, count(*)::int AS semua FROM gudang_lpb WHERE tanggal > (now() AT TIME ZONE 'Asia/Makassar')::date - 90`);
     return { bulan, total: bulan.map(total), rows: r.filter((x) => x.bulan === bulan[0]).map(hitung), lalu: r.filter((x) => x.bulan === bulan[1]).map(hitung), cakupan };

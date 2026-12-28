@@ -9,7 +9,7 @@ import { db } from "@/lib/db";
 import { id as idSah, tanggal, teks } from "@/lib/gudang/aturan";
 import type { Tx } from "@/lib/gudang/cermin";
 import { tanggalWita } from "@/lib/tampil";
-import { JAM, KEGIATAN, geser, saat, tanggalKerja, type JamHari, type SudahMasuk } from "./aturan";
+import { JAM, KEGIATAN, geser, namaOrang, namaTampil, saat, tanggalKerja, type JamHari, type SudahMasuk } from "./aturan";
 import { ASING, BERUBAH, SUDAH_ADA, baris, catat, isiSama, kunci, luarMasa, muatKaryawan, tolak, tolakMasa, type Aktor, type Isian, type Karyawan, type Tolak } from "./dasar";
 import { BACAAN_AKHIR, BACAAN_TERBARU, hitungKehadiran, jadwalOrang, muatJadwal } from "./hitung";
 import { bacaBukuMesin, urutkanKetukan } from "./mesin";
@@ -100,11 +100,14 @@ export async function imporMesin(v: Isian, isi: Buffer | null, a: Aktor, hariIni
     const urut = h.ketukan.map((k) => k.tanggal).sort(), dari = urut[0], sampai = urut[urut.length - 1];
     if (sampai > hariIni) return tolak(400, `Ada absen bertanggal ${tanggalWita(sampai)}, padahal belum terjadi. Periksa bentuk tanggal di laporannya.`);
     if (dari < geser(sampai, -62)) return tolak(400, `Laporan ini memuat ${tanggalWita(dari)} sampai ${tanggalWita(sampai)}. Kirim paling banyak 62 hari sekaligus.`);
-    const orang = await baris<{ id: string; mesin: string; userId: string | null }>(sql`SELECT id, ltrim(nomor_mesin, '0') AS mesin, user_id AS "userId" FROM hr.karyawan WHERE nomor_mesin IS NOT NULL AND digabung_ke IS NULL`), milik = new Map(orang.map((o) => [o.mesin, o]));
-    let sendiri = 0; const asing = new Map<string, { nama: string; n: number }>(), per = new Map<string, typeof h.ketukan>();
-    for (const k of h.ketukan) { const o = milik.get(k.pin); if (!o) { const x = asing.get(k.pin); asing.set(k.pin, { nama: k.nama || x?.nama || "", n: (x?.n ?? 0) + 1 }); } else if (o.userId === a.id) sendiri++; else per.set(o.id, [...(per.get(o.id) ?? []), k]); }
+    const orang = await baris<{ id: string; nomor: string; nama: string; mesin: string | null; userId: string | null }>(sql`SELECT id, nomor, nama, ltrim(nomor_mesin, '0') AS mesin, user_id AS "userId" FROM hr.karyawan WHERE digabung_ke IS NULL`), milik = new Map(orang.flatMap((o) => (o.mesin ? [[o.mesin, o] as const] : [])));
+    let sendiri = 0; const jumlah = new Map<string, number>(), per = new Map<string, typeof h.ketukan>();
+    for (const k of h.ketukan) { const o = milik.get(k.pin); if (!o) jumlah.set(k.pin, (jumlah.get(k.pin) ?? 0) + 1); else if (o.userId === a.id) sendiri++; else per.set(o.id, [...(per.get(o.id) ?? []), k]); }
+    // `mirip` = karyawan bernama sama yang belum punya nomor mesin; `terpasang` = karyawan bernama sama yang sudah punya nomor mesin lain; `kembar` = nama itu dipakai dua nomor mesin. Yang memutuskan orangnya tetap petugas (Q353).
+    const nama = h.orang.map((o) => namaOrang(o.nama)), kenal = orang.map((o) => ({ id: o.id, nomor: o.nomor, nama: o.nama, mesin: o.mesin, kunci: namaOrang(o.nama) }));
+    const asing = h.orang.flatMap((o, i) => (milik.has(o.pin) ? [] : [{ pin: o.pin, nama: namaTampil(o.nama), bagian: o.bagian, n: jumlah.get(o.pin) ?? 0, kembar: !!nama[i] && nama.indexOf(nama[i]) !== nama.lastIndexOf(nama[i]), mirip: kenal.filter((t) => !t.mesin && t.kunci && t.kunci === nama[i]).map(({ id, nomor, nama }) => ({ id, nomor, nama })), terpasang: kenal.find((t) => t.mesin && t.kunci && t.kunci === nama[i])?.nomor ?? null }])).sort((p, q) => p.nama.localeCompare(q.nama));
     const jadwal = await muatJadwal(geser(dari, -2), geser(sampai, 2)), rows = [...per].flatMap(([id, k]) => urutkanKetukan(k, jadwalOrang(jadwal, id)).map((x) => ({ ...x, karyawanId: id })));
-    const tanpaJadwal = new Set(rows.filter((r) => jadwalOrang(jadwal, r.karyawanId)(r.tanggal) === "belum").map((r) => r.karyawanId)).size, ringkas = { dari, sampai, orang: per.size, catatan: rows.length, tanpaJadwal, sendiri, lewat: h.lewat, asing: [...asing].map(([pin, x]) => ({ pin, ...x })).sort((p, q) => q.n - p.n).slice(0, 200) };
+    const tanpaJadwal = new Set(rows.filter((r) => jadwalOrang(jadwal, r.karyawanId)(r.tanggal) === "belum").map((r) => r.karyawanId)).size, ringkas = { dari, sampai, orang: per.size, catatan: rows.length, tanpaJadwal, sendiri, lewat: h.lewat, alasan: h.alasan.slice(0, 12), asing };
     if (v.simpan !== true) return { ...ringkas, disimpan: false };
     if (!rows.length) return tolak(400, sendiri ? "Laporan ini hanya memuat absen Anda sendiri. Minta petugas lain yang memasukkannya." : "Belum ada nomor mesin yang cocok dengan karyawan. Isi dulu nomor mesin di data karyawannya.");
     return db.transaction(async (tx) => {

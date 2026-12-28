@@ -94,6 +94,8 @@ export default function SidebarLayout({ children, localAuthRole, permKeys, prima
         } catch { /* tanpa service worker / penyimpanan */ }
         const hasil = await authClient.signOut().catch((galat: unknown) => ({ error: galat }));
         if (hasil?.error) { setKeluar("gagal"); return; }
+        // Baru dibuang sesudah benar-benar keluar: keluar yang gagal karena tanpa sinyal tidak boleh membuka kunci kunjungan yang belum selesai.
+        try { for (const k of Object.keys(localStorage)) if (k.startsWith("fk-terbuka-")) localStorage.removeItem(k); } catch { /* tanpa penyimpanan */ }
         window.location.href = "/login";
     };
 

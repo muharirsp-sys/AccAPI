@@ -390,7 +390,7 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
                 {pratinjau?.status === "siap" && pratinjau.result && net !== null && (
                     <Section title="Perkiraan" subtitle="angka ini tidak berubah lagi sesudah order disimpan">
                         <div className="fi-sect-in">
-                            <PanelPromo result={pratinjau.result} suggestions={pratinjau.suggestions} nTanpaHarga={nTanpaHarga} saranRingkasan={saranRingkasan} namaBarang={namaBarang} ppn
+                            <PanelPromo result={pratinjau.result} untung={pratinjau.untung} suggestions={pratinjau.suggestions} nTanpaHarga={nTanpaHarga} saranRingkasan={saranRingkasan} namaBarang={namaBarang} ppn
                                 catatan={`Perkiraan memakai harga master${nPetugas ? `; ${nPetugas} barang memakai harga petugas (harga master belum ada)` : ""}. Angka akhir faktur dihitung Accurate saat Kirim.`} />
                         </div>
                     </Section>

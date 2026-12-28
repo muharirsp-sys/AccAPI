@@ -1,11 +1,12 @@
 """Tujuan: Kontrak promo terbit dan kalkulator deterministik untuk order.
 Caller: Summary library, simulator, integrasi order berikutnya.
-Dependensi: Pydantic, Decimal stdlib. Main Functions: Program, validate_programs, outlet_allows, calculate, compile_programs, suggestions.
+Dependensi: Pydantic, Decimal stdlib. Main Functions: Program, validate_programs, outlet_allows, calculate, dukungan_principal, compile_programs, suggestions.
 Side Effects: Tidak ada I/O; uang dibulatkan dua desimal, tidak memakai float untuk aritmetika.
 """
 import re
 from datetime import date
 from fractions import Fraction
+from functools import lru_cache
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, ROUND_UP
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -475,6 +476,63 @@ def calculate(programs, raw_lines, order_date, channel, outlet_classes=(), known
     if terpakai:
         hasil["kuota"] = [dict(surat_program=s, code=c, quantity=teks_kuota(q), unit=satuan_kuota[(s, c)])
                           for (s, c), q in sorted(terpakai.items())]
+    return hasil
+
+
+def _porsi_principal(calon, persen):
+    """Bagian principal terkecil, 0 sampai 1, dari semua susunan program yang rantai persennya sama dengan yang tersimpan di satu baris. Yang tidak
+    bisa digabung berdiri sendiri, seperti `calculate`. Tidak ada yang cocok = 0. Hasil antara diingat, supaya banyak program berpersen sama tetap cepat."""
+    @lru_cache(None)
+    def terkecil(i, sisa, gabungan):
+        if not sisa:
+            return Decimal(0)
+        if i == len(calon):
+            return None
+        gabung, tahap = calon[i]
+        pilihan, lanjut, nilai, milik = [terkecil(i + 1, sisa, gabungan)], list(sisa), Decimal(1), Decimal(0)
+        if gabung or (not gabungan and len(tahap) == len(sisa)):
+            for p, principal in tahap:
+                if p not in lanjut:
+                    break
+                lanjut.remove(p)
+                potong = nilai * p / 100
+                nilai, milik = nilai - potong, milik + (potong if principal else 0)
+            else:
+                ekor = terkecil(i + 1, tuple(lanjut), True)
+                if ekor is not None:
+                    pilihan.append(milik + nilai * ekor)
+        return min((x for x in pilihan if x is not None), default=None)
+    sisa = Decimal(1)
+    for p in persen:
+        sisa *= 1 - p / 100
+    return (terkecil(0, tuple(sorted(persen)), False) or 0) / (1 - sisa) if sisa < 1 else Decimal(0)
+
+
+def dukungan_principal(rules, result):
+    """Bagian potongan tiap baris yang ditanggung principal (owner Q301), untuk menilai untung order. {"KODE|SATUAN": rupiah}.
+
+    `rules` = aturan yang dipakai order itu (pratinjau maupun yang sudah dibekukan), `result` = hasil `calculate`. Beban kosong = principal,
+    sama dengan `jenis_posisi`; potongan rupiah (`cash`) = principal. Programnya dicari per baris, karena program yang memuat kode itu belum tentu
+    memotongnya (tidak bisa digabung, belum sampai batas, kuota habis). Beberapa program berpersen sama = dipakai yang porsi principalnya paling
+    kecil, dan rantai persen yang tidak bisa dijelaskan = tidak dianggap diganti, supaya untung tidak terlihat lebih besar dari sebenarnya. Tidak mengubah `result`, jadi sidik order tidak ikut berubah.
+    """
+    program, calon, hasil, sudah = {rule["id"]: rule for rule in rules}, [], {}, set()
+    for pakai in result.get("applications") or []:
+        aturan = program.get(pakai["program_id"]) or {}
+        tier = next((t for t in aturan.get("tiers") or [] if t["minimum"] == pakai["minimum"]), None)
+        beban = (tier or {}).get("beban") or []
+        tahap = [(number(p), not beban or beban[i] == "P") for i, p in enumerate((tier or {}).get("percentages") or []) if number(p) > 0]
+        # Program per barang tercatat sekali untuk tiap barangnya, tetapi memotong satu baris paling banyak sekali.
+        if tahap and number(pakai["discount"]) > 0 and (pakai["program_id"], pakai["minimum"]) not in sudah:
+            sudah.add((pakai["program_id"], pakai["minimum"]))
+            calon.append((set(aturan.get("codes") or []), (bool(aturan.get("stacking")), tahap)))
+    for line in result.get("lines") or []:
+        rupiah = number(line.get("cash") or 0)
+        porsi = _porsi_principal([c for kode, c in calon if line["code"] in kode], [number(p) for p in line.get("percents") or [] if number(p) > 0])
+        nilai = rupiah + (number(line["gross"]) - number(line["net"]) - rupiah) * porsi
+        nilai = nilai.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if nilai > 0:
+            hasil[f"{line['code']}|{line['unit']}"] = str(nilai)
     return hasil
 
 

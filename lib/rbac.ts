@@ -190,6 +190,8 @@ export const permissionActions = [
     "angka",
     // Pemeriksaan (Q587-Q633): label saja (registry periksa; bukan AppModule). `lihat`, `catat`, dan `atur` dipakai bersama modul lain.
     "tanggapi", "rahasia",
+    // Dokumen (Q743): label saja (registry dokumen; bukan AppModule).
+    "bagikan",
     // Rapat (Q764-Q773): label saja (registry rapat; bukan AppModule).
     "buat", "semua",
     // Karyawan (Q343-Q371): label saja (registry karyawan; bukan AppModule). `lihat`, `kelola`, dan `atur` dipakai bersama modul lain.
@@ -301,6 +303,7 @@ export const actionLabels: Record<PermissionAction, string> = {
     setuju: "Setujui Pengajuan Orang Lain (Gudang: selisih hitung stok; Dana Marketing, Manajemen, dan Tutup Buku: usulan dan pengesahan; Urusan Umum: pembelian sampai batas nilai)",
     tanggapi: "Jawab Temuan yang Ditugaskan kepadanya",
     rahasia: "Lihat Temuan Sensitif dan Dokumen Rahasia (hanya yang ditunjuk)",
+    bagikan: "Buat Tautan Dokumen untuk Pihak Luar",
     harga: "Lihat Harga Beli, Nilai Pesanan, dan Margin",
     pribadi: "Lihat dan Ubah Data Pribadi serta Dokumen Karyawan",
     hadir: "Petugas Kehadiran: Laporan Mesin, Pembetulan, dan Jam Kerja",

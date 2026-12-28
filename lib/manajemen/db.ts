@@ -29,7 +29,7 @@ export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const BERUBAH = tolak(409, "Data ini baru saja diubah orang lain. Muat ulang layar, lalu periksa lagi."), ASING = tolak(400, "Isian ini tidak dikenal. Muat ulang layar."), SUDAH_PUTUS = tolak(409, "Usulan ini sudah diputuskan. Muat ulang layar.");
 const SENDIRI = tolak(400, "Ini usulan Anda sendiri. Tulis alasan menyetujuinya.");
 const uang = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= BATAS.uang ? Math.round(v * 100) / 100 : null);
-const kunci = (tx: Tx, k: string) => tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('manajemen'), hashtext(${k}))`);
+export const kunci = (tx: Tx, k: string) => tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('manajemen'), hashtext(${k}))`);
 const catat = (tx: Tx, entity: string, id: string, aksi: string, a: Aktor, isi: unknown) => tulisJejak(tx, `manajemen_${entity}`, id, aksi, a, isi);
 export const daftarDivisi = async (x: Pick<Tx, "execute"> = db) => (await baris<{ d: string }>(sql`SELECT kunci AS d FROM laba_angka WHERE tingkat = 'divisi' GROUP BY 1 ORDER BY 1`, x)).map((r) => r.d);
 

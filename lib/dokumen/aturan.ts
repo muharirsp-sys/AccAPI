@@ -1,13 +1,13 @@
 /*
- * Tujuan: Aturan murni pusat dokumen (owner Q490, Q521, Q540-Q542, Q734-Q742): izin, jenis dan isian khususnya, alur penerimaan sampai berakhir, siapa yang boleh membuka, dan pengingat masa berlaku.
+ * Tujuan: Aturan murni pusat dokumen (owner Q490, Q521, Q540-Q542, Q734-Q743, Q801): izin, jenis dan isian khususnya, alur penerimaan sampai berakhir, siapa yang boleh membuka, tautan untuk pihak luar, dan pengingat masa berlaku.
  * Caller: lib/rbac, lib/dokumen/*, app/api/dokumen, app/(dashboard)/dokumen, lib/beranda, db/schema (tipe). Uji: ./aturan.test.ts. Dependensi: lib/hr/aturan (selisihHari).
- * Main Functions: alurDokumen, bolehBuka, sisaHari, tahapIngat, bedaVersi, uraiRingkas. Side Effects: tidak ada.
+ * Main Functions: alurDokumen, bolehBuka, tolakBagikan, keadaanTautan, sisaHari, tahapIngat, bedaVersi, uraiRingkas. Side Effects: tidak ada.
  */
 import { selisihHari } from "../hr/aturan";
 
-export const IZIN_DOKUMEN = { lihat: "dokumen.lihat", kelola: "dokumen.kelola", sahkan: "dokumen.sahkan", rahasia: "dokumen.rahasia" } as const;
+export const IZIN_DOKUMEN = { lihat: "dokumen.lihat", kelola: "dokumen.kelola", sahkan: "dokumen.sahkan", rahasia: "dokumen.rahasia", bagikan: "dokumen.bagikan" } as const;
 export const IZIN_DOKUMEN_SEMUA: readonly string[] = Object.values(IZIN_DOKUMEN);
-export type HakDokumen = { lihat: boolean; kelola: boolean; sahkan: boolean; rahasia: boolean };
+export type HakDokumen = { lihat: boolean; kelola: boolean; sahkan: boolean; rahasia: boolean; bagikan: boolean };
 
 export const JENIS_DOKUMEN = { kontrak: "Kontrak dan perjanjian", izin: "Izin usaha", kendaraan: "Surat kendaraan", asuransi: "Asuransi", langganan: "Langganan digital", masuk: "Surat masuk", keluar: "Surat keluar", kebijakan: "SOP dan kebijakan", lain: "Lainnya" } as const;
 export type JenisDokumen = keyof typeof JENIS_DOKUMEN;
@@ -38,6 +38,22 @@ export function alurDokumen(status: StatusDokumen, l: LangkahDokumen, p: { penca
 /** Dokumen rahasia hanya untuk penanggung jawab, pencatat, dan pemegang izin rahasia. Selain itu cukup izin dokumen, atau ia penanggung jawabnya. */
 export const bolehBuka = (d: { rahasia: boolean; picId: string | null; olehId: string }, a: { id: string; karyawanId: string | null; hak: HakDokumen }): boolean =>
     d.olehId === a.id || (d.picId !== null && d.picId === a.karyawanId) || (d.rahasia ? a.hak.rahasia : Object.values(a.hak).some(Boolean));
+
+// ---------------------------------------------------------------- pihak luar dan persetujuan (Q743, Q801)
+export const BATAS_TAUTAN = { /** Paling lama sekian hari. */ hari: 30, /** Kode salah sebanyak ini mengunci tautannya. */ salah: 5, halaman: 40 } as const;
+export const LAMA_TAUTAN = [1, 3, 7, 14, 30] as const;
+/** Yang bisa ditampilkan sebagai gambar halaman. Word dan Excel hanya bisa diunduh. */
+export const bisaDitampilkan = (tipe: string) => tipe === "application/pdf" || tipe.startsWith("image/");
+/** null = boleh dibagikan. Dokumen rahasia tidak pernah keluar lewat tautan. */
+export function tolakBagikan(d: { status: StatusDokumen; rahasia: boolean; berkasId: string | null }): string | null {
+    return d.rahasia ? "Dokumen rahasia tidak bisa dibagikan ke pihak luar." : d.status !== "berlaku" ? "Yang bisa dibagikan hanya dokumen yang berlaku." : d.berkasId ? null : "Berkasnya belum dilampirkan.";
+}
+export const KEADAAN_TAUTAN = { aktif: "Bisa dibuka", lewat: "Sudah lewat waktunya", cabut: "Dicabut", kunci: "Terkunci, kode salah berkali-kali", tutup: "Tertutup, dokumennya tidak berlaku lagi" } as const;
+export type KeadaanTautan = keyof typeof KEADAAN_TAUTAN;
+/** Dihitung saat dibuka, jadi dokumen yang diganti, diakhiri, atau dirahasiakan langsung menutup tautannya. Yang dirahasiakan juga dicabut (./db samakanRahasia). */
+export const keadaanTautan = (t: { sampai: Date; cabutPada: Date | null; salah: number }, d: { status: StatusDokumen; rahasia: boolean }, kini: Date): KeadaanTautan =>
+    t.cabutPada ? "cabut" : t.sampai <= kini ? "lewat" : d.status !== "berlaku" || d.rahasia ? "tutup" : t.salah >= BATAS_TAUTAN.salah ? "kunci" : "aktif";
+export const PERNYATAAN = "Saya sudah membaca dan menyetujui isi dokumen ini.";
 
 // ---------------------------------------------------------------- pengingat (Q521, Q542)
 export const TAHAP_INGAT = [60, 30, 14, 7] as const;

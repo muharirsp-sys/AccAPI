@@ -33,7 +33,7 @@ export async function POST(req: Request) {
             // namanya tidak boleh menjadikan wajahnya acuan salesman.
             const menggantikan = sedangMenggantikan(scope, salesCode);
             const hasil = await tulisCheckin(body, { petugas: { id: session.user.id, nama: session.user.name ?? session.user.id }, hariIni: witaToday(), pemilik: scope.salesCode === salesCode,
-                menggantikan, lokasiBebas: gate.perms?.has(IZIN_LOKASI_BEBAS) === true,
+                menggantikan, satuPerSatu: Boolean(scope.salesCode), lokasiBebas: gate.perms?.has(IZIN_LOKASI_BEBAS) === true,
                 wajah: scope.salesCode && (scope.salesCode === salesCode || menggantikan) ? { acuanSales: scope.salesCode, cookie: req.headers.get("cookie") } : undefined });
             if ("galat" in hasil) return jawabGalat(hasil.galat);
             return NextResponse.json({ success: true, id: hasil.id, diajukanKeIt: hasil.diajukanKeIt, wajah: hasil.wajah });

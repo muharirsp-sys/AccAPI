@@ -111,9 +111,13 @@ test("Sales melaporkan toko sudah bayar dengan foto, dan hanya melihat pengajuan
     expect(kirim).toHaveLength(1); expect(kirim[0]).toMatchObject({ aksi: "ajukan", sebab: "sudah_bayar", buktiRef: "TRF-77", buktiNominal: 1_250_000, buktiTanggal: "2026-12-20", orderRef: "", berkas: "bukti.png" }); expect(kirim[0].customerNo).toBeTruthy();
 });
 test("tautan dari kunjungan membuka formulir dengan tokonya terisi", async ({ page }) => {
-    await mockOrderCabang(page, { peran: "sales" }); await mockKredit(page, { izin: SALES, rows: [] }); await page.setViewportSize({ width: 390, height: 844 });
+    await mockOrderCabang(page, { peran: "sales" }); const kirim = await mockKredit(page, { izin: SALES, rows: [] }); await page.setViewportSize({ width: 390, height: 844 });
     const pel = page.waitForResponse((r) => r.url().includes("/api/customers/search"), NAV); await page.goto("/kredit?lapor=C-01", NAV); const j = await (await pel).json() as { items: { customerNo: string; name: string }[] };
     const d = page.getByRole("dialog"); await expect(d.getByText(j.items.some((x) => x.customerNo === "C-01") ? j.items.find((x) => x.customerNo === "C-01")!.name : /C-01/).first()).toBeVisible(NAV);
+    // Sesudah terkirim alamatnya tetap yang boleh dibuka selama kunjungan belum check-out, jadi kabarnya terbaca.
+    if (await d.getByText("Pilih tokonya dulu").isVisible()) await pilihPelanggan(d, "PELANG", "PELANGGAN A");
+    await d.getByLabel("Nomor bukti bayar").fill("TRF-78"); await d.getByLabel("Nominal").fill("250.000"); await d.getByLabel("Tanggal bayar").fill("2026-12-20"); await d.getByLabel("Foto bukti").setInputFiles({ name: "bukti.png", mimeType: "image/png", buffer: Buffer.from("89504e470d0a1a0a", "hex") }); await d.getByLabel("Keterangan").fill("Dibayar lewat transfer"); await d.getByRole("button", { name: "Ajukan" }).click();
+    await expect(page.locator("main").getByText("Pengajuan terkirim.")).toBeVisible(); expect(kirim).toHaveLength(1); expect(new URL(page.url()).searchParams.get("lapor")).toBe("C-01");
 });
 
 test("Antrean Faktur: order yang diperiksa tidak bisa dikirim; order ditolak karena piutang bisa diajukan", async ({ page }) => {

@@ -14,6 +14,8 @@ import { Plus } from "lucide-react";
 import { Button, KeyValues, StatusBadge } from "@/components/fiori/core";
 import { PPN } from "@/lib/principal-validation";
 import { persen, rupiah } from "@/lib/promo-ui";
+import type { TandaUntung } from "@/lib/manajemen/untung-order";
+import { UntungTipis } from "./UntungTipis";
 import { bacaSaran, namaProgramTerpakai, promoBaris, ringkasPromo, type KartuSaran, type Result, type Suggestion } from "./order-cabang";
 
 /** Promo satu baris: tampil hanya bila server menghitung baris itu (hasil ada). Tanpa diskon dinyatakan "Tanpa diskon promo", bukan dikosongkan. */
@@ -90,12 +92,14 @@ type PanelProps = {
     /** Saran tingkat order (program nilai / tak ada baris yang cocok): kartu tanpa tombol di ringkasan. */
     saranRingkasan?: Suggestion[];
     namaBarang?: (code: string) => string;
+    /** Barang yang untungnya di bawah batas perusahaan (Q301). */
+    untung?: readonly TandaUntung[];
 };
 
 const PPN_TEKS = `PPN ${Math.round(PPN * 100)}%`;
 
 /** Ringkasan per order. `aria-label="Perkiraan nilai order"` dipakai uji dan pembaca layar. */
-export function PanelPromo({ result, suggestions = [], nTanpaHarga = 0, ppn, catatan, saranRingkasan = [], namaBarang = (code) => code }: PanelProps) {
+export function PanelPromo({ result, suggestions = [], nTanpaHarga = 0, ppn, catatan, saranRingkasan = [], namaBarang = (code) => code, untung }: PanelProps) {
     const r = ringkasPromo(result, suggestions);
     if (!r) return null;
     return (
@@ -106,6 +110,7 @@ export function PanelPromo({ result, suggestions = [], nTanpaHarga = 0, ppn, cat
                 ["Netto estimasi (sebelum PPN)", rupiah(r.net)],
                 ...(ppn ? [[PPN_TEKS, rupiah(Math.round(r.net * PPN))], ["Total faktur (estimasi)", rupiah(Math.round(r.net * (1 + PPN)))]] as Array<[string, string]> : []),
             ]} />
+            <UntungTipis rows={untung} />
             {r.program.length > 0 && (
                 <div>
                     <p className="fi-small"><b>Program promo yang berlaku</b></p>

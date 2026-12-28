@@ -27,7 +27,8 @@ export default function Kredit({ bagianAwal, idAwal, tokoAwal, lapor }: { bagian
     const [pilih, setPilih] = useState(bagianAwal as Bagian), [kabar, setKabar] = useState(""), [ajuan, setAjuan] = useState<Ajuan | null>(lapor ? { sebab: ["sudah_bayar"], kode: lapor } : null), [selesai, setSelesai] = useState(false);
     const [load, ulang] = useLoad(useCallback(() => bacaKredit<{ rows: BarisPengajuan[]; izin: IzinKredit }>({ bagian: "pengajuan", ...(selesai ? { selesai: "1" } : {}) }), [selesai]), { pertahankan: true }), izin = load.data?.izin;
     const boleh = izin?.rincian ? Object.keys(BAGIAN) as Bagian[] : ["pengajuan" as const], bagian = boleh.includes(pilih) ? pilih : "pengajuan";
-    const alamat = (q: string) => window.history.replaceState(null, "", `/kredit${q}`), pindah = (b: Bagian) => { setPilih(b); setKabar(""); alamat(`?bagian=${b}`); };
+    // `lapor` tetap di alamat: dibuka dari kunjungan yang belum check-out, dan tanpa itu halamannya ditutup lagi (lib/form-kontrol/terbuka.ts) sebelum kabarnya terbaca.
+    const alamat = (q: string) => window.history.replaceState(null, "", `/kredit${q}${lapor ? `${q ? "&" : "?"}lapor=${encodeURIComponent(lapor)}` : ""}`), pindah = (b: Bagian) => { setPilih(b); setKabar(""); alamat(`?bagian=${b}`); };
     return (
         <div className="fi-page">
             <header className="fi-page-head">

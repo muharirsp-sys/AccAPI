@@ -1,6 +1,6 @@
 /*
  * Tujuan: Kehadiran (owner Q360-Q367, Q371): satu tanggal untuk semua orang, yang perlu ditanyakan tujuh hari terakhir, membetulkan absen, memasukkan laporan mesin, dan rekap sebulan.
- * Caller: ./Karyawan. Dependensi: GET ?bagian=hadir, GET /api/karyawan/rekap, POST betulkan|tanya|mesin. Main Functions: Hadir (default). Side Effects: HTTP, unduh Excel.
+ * Caller: ./Karyawan. Dependensi: GET ?bagian=hadir, GET /api/karyawan/rekap, POST betulkan|tanya|mesin|orangMesin. Main Functions: Hadir (default). Side Effects: HTTP, unduh Excel.
  */
 "use client";
 
@@ -55,7 +55,7 @@ function Harian({ kabar, jaga, buka }: Dasar) {
                 {lagi}</>}
             {di?.jenis === "betul" && <Betul h={di.h} tanggal={d.tanggal} {...form} />}
             {di?.jenis === "tanya" && <Tanya j={di.j} {...form} />}
-            {di?.jenis === "mesin" && <Mesin {...form} />}
+            {di?.jenis === "mesin" && <Mesin kelola={hak.kelola} {...form} />}
         </>
     );
 }
@@ -80,18 +80,39 @@ function Tanya({ j, jaga, onTutup, onJadi }: Bentuk & { j: Janggal }) {
     const [catatan, setCatatan] = useState(""), [id] = useState(uuid);
     return <DialogIsian jaga={jaga} terisi={catatan !== ""} open onClose={onTutup} title={`Penjelasan ${j.nama}`} description={`${tanggalWita(j.tanggal)}. ${j.rinci}`} confirmLabel="Simpan penjelasan" confirmDisabled={catatan.trim() ? undefined : "Tulis penjelasannya"} onConfirm={async () => { await tindak("tanya", { id, karyawanId: j.karyawanId, tanggal: j.tanggal, jenis: j.jenis, catatan }); onJadi(`Penjelasan ${j.nama} tersimpan.`); }}><IsianPanjang label="Penjelasannya" required maks={300} nilai={catatan} onUbah={setCatatan} /></DialogIsian>;
 }
-type HasilMesin = { dari: string; sampai: string; orang: number; catatan: number; lewat: number; tanpaJadwal: number; sendiri: number; asing: { pin: string; nama: string; n: number }[]; baru?: number };
-/** Dua langkah: isinya diperlihatkan dulu, baru disimpan. */
-function Mesin({ jaga, onTutup, onJadi }: Bentuk) {
-    const [berkas, setBerkas] = useState<File | null>(null), [h, setH] = useState<HasilMesin | null>(null);
+type OrangAsing = { pin: string; nama: string; bagian: string; n: number; kembar: boolean; mirip: { id: string; nomor: string; nama: string }[]; terpasang: string | null };
+type HasilMesin = { dari: string; sampai: string; orang: number; catatan: number; lewat: number; tanpaJadwal: number; sendiri: number; alasan: [string, number][]; asing: OrangAsing[]; baru?: number };
+const SEMBUNYI = { margin: "6px 0 0", paddingLeft: 18, maxHeight: 180, overflowY: "auto" } as const;
+/** Isinya diperlihatkan dulu, baru disimpan. Orang yang belum dikenal bisa didaftarkan dari laporan yang sama, lalu laporannya diperiksa lagi. */
+function Mesin({ kelola, jaga, onTutup, onJadi }: Bentuk & { kelola: boolean }) {
+    const [berkas, setBerkas] = useState<File | null>(null), [h, setH] = useState<HasilMesin | null>(null), [orang, setOrang] = useState(false), [kabar, setKabar] = useState("");
+    const periksa = async () => { setH(await tindak("mesin", { simpan: false }, berkas) as unknown as HasilMesin); };
+    if (orang && h) return <OrangMesin asing={h.asing} jaga={jaga} onTutup={() => setOrang(false)} onJadi={async (x) => { setKabar(x); setH(null); setOrang(false); await periksa(); }} />;
     return (
         <DialogIsian jaga={jaga} terisi={berkas !== null} open onClose={onTutup} title="Masukkan laporan mesin absensi" confirmLabel={h ? `Simpan ${angka(h.catatan)} catatan` : "Periksa isinya"} confirmDisabled={!berkas ? "Pilih berkasnya" : h && !h.catatan ? h.sendiri ? "Hanya memuat absen Anda sendiri" : "Belum ada nomor mesin yang cocok" : undefined}
-            onConfirm={async () => { const r = await tindak("mesin", { simpan: h !== null }, berkas) as unknown as HasilMesin; if (h) onJadi(`${angka(r.baru ?? 0)} catatan baru dari laporan mesin tersimpan${r.catatan > (r.baru ?? 0) ? `, ${angka(r.catatan - (r.baru ?? 0))} sudah ada sebelumnya` : ""}.`); else setH(r); }}>
-            <IsianBerkas label="Laporan mesin" wajib berkas={berkas} terima=".xlsx,.xls,.csv,.txt" help="Excel atau CSV yang memuat nomor di mesin, tanggal, dan jam. Paling banyak 62 hari. Bila jam kerja dibetulkan, masukkan lagi laporan yang sama." onUbah={(f) => { setBerkas(f); setH(null); }} />
+            onConfirm={async () => { if (!h) return periksa(); const r = await tindak("mesin", { simpan: true }, berkas) as unknown as HasilMesin; onJadi(`${angka(r.baru ?? 0)} catatan baru dari laporan mesin tersimpan${r.catatan > (r.baru ?? 0) ? `, ${angka(r.catatan - (r.baru ?? 0))} sudah ada sebelumnya` : ""}.`); }}>
+            <IsianBerkas label="Laporan mesin" wajib berkas={berkas} terima=".xlsx,.xls,.csv,.txt" help="Excel atau CSV yang memuat nomor di mesin, tanggal, dan jam scan. Paling banyak 62 hari. Bila jam kerja dibetulkan, masukkan lagi laporan yang sama." onUbah={(f) => { setBerkas(f); setH(null); setKabar(""); }} />
+            {kabar && <MessageStrip tone="pos">{kabar}</MessageStrip>}
             {h && <><KeyValues items={[["Tanggal", `${tanggalWita(h.dari)} sampai ${tanggalWita(h.sampai)}`], ["Karyawan yang cocok", angka(h.orang)], ["Catatan masuk dan pulang", angka(h.catatan)], ...(h.lewat ? [["Baris yang tidak terbaca", angka(h.lewat)] as [string, string]] : [])]} />
                 {h.sendiri > 0 && <div><b>Absen Anda sendiri tidak ikut tersimpan</b><Catatan>Minta petugas lain memasukkan laporan yang sama.</Catatan></div>}
                 {h.tanpaJadwal > 0 && <div><b>{angka(h.tanpaJadwal)} karyawan belum punya jam kerja pada tanggal itu</b><Catatan>Shift malam dan keterlambatannya belum bisa dibaca. Tetapkan jam kerjanya, lalu masukkan lagi laporan yang sama.</Catatan></div>}
-                {h.asing.length > 0 && <div><b>{angka(h.asing.length)} nomor mesin belum ada pemiliknya</b><Catatan>Tidak ikut tersimpan. Isi nomornya di profil karyawan, lalu masukkan lagi laporan yang sama.</Catatan><ul style={{ margin: "6px 0 0", paddingLeft: 18, maxHeight: 180, overflowY: "auto" }}>{h.asing.map((x) => <li key={x.pin}>{x.pin}{x.nama && `, ${x.nama}`}</li>)}</ul></div>}</>}
+                {h.alasan.length > 0 && <div><b>Keterangan tidak masuk di mesin: {h.alasan.map(([k, n]) => `${k} ${angka(n)}`).join(", ")}</b><Catatan>Belum tercatat sebagai cuti, izin, atau sakit. Catat di bagian Pengajuan supaya ada yang menyetujuinya.</Catatan></div>}
+                {h.asing.length > 0 && <div><b>{angka(h.asing.length)} orang di mesin belum dikenal</b><Catatan>Absennya tidak ikut tersimpan. {kelola ? "Daftarkan dulu, lalu laporannya diperiksa lagi." : "Minta HRD mendaftarkannya dari laporan yang sama."}</Catatan>{kelola && <span className="fi-btnrow fi-btnrow--teks" style={{ marginTop: 6 }}><Button onClick={() => setOrang(true)}>Daftarkan dari laporan ini</Button></span>}<ul style={SEMBUNYI}>{h.asing.map((x) => <li key={x.pin}>{x.pin}{x.nama && `, ${x.nama}`}{x.bagian && `, ${x.bagian}`}</li>)}</ul></div>}</>}
+        </DialogIsian>
+    );
+}
+/** Nama yang belum ada di data karyawan sudah tercentang. Yang namanya sama dengan karyawan lama tidak pernah disambungkan sendiri (Q353), dan yang meragukan diisi lewat profilnya. */
+function OrangMesin({ asing, jaga, onTutup, onJadi }: { asing: OrangAsing[]; jaga: Jaga; onTutup: () => void; onJadi: (teks: string) => Promise<void> }) {
+    const ragu = asing.filter((x) => !x.nama || x.kembar || x.terpasang || x.mirip.length > 1), jelas = asing.filter((x) => !ragu.includes(x)), baru = jelas.filter((x) => !x.mirip.length), lama = jelas.filter((x) => x.mirip.length);
+    const [semula] = useState(() => new Set(baru.map((x) => x.pin))), [pilih, setPilih] = useState<ReadonlySet<string>>(semula), [nomor] = useState(() => new Map(baru.map((x) => [x.pin, uuid()]))), terpilih = jelas.filter((x) => pilih.has(x.pin)), semua = baru.every((x) => pilih.has(x.pin));
+    const ganti = (pin: string[], ya: boolean) => setPilih((s) => { const b = new Set(s); for (const p of pin) if (ya) b.add(p); else b.delete(p); return b; });
+    const satu = (x: OrangAsing, ket: string) => <label key={x.pin} className="fi-check"><input type="checkbox" checked={pilih.has(x.pin)} onChange={(e) => ganti([x.pin], e.target.checked)} /> <span style={{ overflowWrap: "anywhere" }}>{x.nama}<span className="fi-small fi-muted"> {ket}</span></span></label>, ket = (x: OrangAsing) => [`nomor mesin ${x.pin}`, x.bagian].filter(Boolean).join(", "), kotak = { border: 0, padding: 0, margin: 0, minWidth: 0 } as const, gulir = { maxHeight: 260, overflowY: "auto" } as const;
+    return (
+        <DialogIsian jaga={jaga} terisi={pilih !== semula} open onClose={onTutup} title="Daftarkan dari laporan mesin" description="Nomor mesinnya langsung terpasang. Status kerja dan jabatannya diisi sesudahnya di profil masing-masing." confirmLabel={terpilih.length ? `Simpan ${angka(terpilih.length)} orang` : "Simpan"} confirmDisabled={terpilih.length ? undefined : "Centang dulu orangnya"}
+            onConfirm={async () => { const r = await tindak("orangMesin", { orang: terpilih.map((x) => ({ id: x.mirip[0]?.id ?? nomor.get(x.pin), pin: x.pin, nama: x.nama, lama: x.mirip.length > 0 })) }), n = Number(r.baru), m = Number(r.terhubung); await onJadi(`${[n && `${angka(n)} orang didaftarkan`, m && `${angka(m)} disambungkan ke data lamanya`].filter(Boolean).join(", ") || "Semuanya sudah tersimpan sebelumnya"}. Laporannya sudah diperiksa lagi.`); }}>
+            {baru.length > 0 && <fieldset style={kotak}><legend className="fi-label" style={{ padding: 0 }}>Belum ada di data karyawan</legend>{baru.length > 1 && <label className="fi-check"><input type="checkbox" checked={semua} onChange={(e) => ganti(baru.map((x) => x.pin), e.target.checked)} /> <b>Semua, {angka(baru.length)} orang</b></label>}<div style={gulir}>{baru.map((x) => satu(x, ket(x)))}</div></fieldset>}
+            {lama.length > 0 && <fieldset style={kotak}><legend className="fi-label" style={{ padding: 0 }}>Namanya sama dengan karyawan yang sudah terdaftar</legend><Catatan>Centang hanya bila orangnya memang sama. Bila berbeda, daftarkan sendiri di bagian Karyawan.</Catatan><div style={gulir}>{lama.map((x) => satu(x, `${ket(x)}, sambungkan ke ${x.mirip[0].nomor}`))}</div></fieldset>}
+            {ragu.length > 0 && <div><b>{angka(ragu.length)} orang tidak bisa didaftarkan dari sini</b><Catatan>Tanpa nama, atau nama itu dipakai lebih dari satu orang atau nomor mesin. Kalau karyawannya sudah terdaftar, ganti nomor mesin di profilnya. Kalau belum, tambahkan di bagian Karyawan.</Catatan><ul style={SEMBUNYI}>{ragu.map((x) => <li key={x.pin}>{x.pin}{x.nama && `, ${x.nama}`}{x.bagian && `, ${x.bagian}`}{x.terpasang && `, sama dengan ${x.terpasang}`}</li>)}</ul></div>}
         </DialogIsian>
     );
 }

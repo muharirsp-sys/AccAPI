@@ -115,6 +115,8 @@ PERMISSION_MODULES = [
     "summary",
     "validator",
     "users",
+    # Dicek routers/dokumen_halaman.py (28 Des 2026); aksi `bagikan`-nya ada di PERMISSION_ACTIONS.
+    "dokumen",
 ]
 PERMISSION_ACTIONS = [
     "view",
@@ -143,6 +145,12 @@ PERMISSION_ACTIONS = [
     "sync",
     "manage",
     "send",
+    # Izin dokumen (28 Des 2026): FastAPI hanya mengecek `bagikan`; sisanya didaftarkan supaya tidak dibuang diam-diam (test_rbac_parity).
+    "lihat",
+    "kelola",
+    "sahkan",
+    "rahasia",
+    "bagikan",
     # order.robot_dome (3 Des 2026): kunci kapabilitas robot Heinz yang menulis di Dome; ditegakkan Next.js, tidak dicek FastAPI.
     # Didaftarkan supaya normalize_permissions tidak membuangnya diam-diam (test_rbac_parity).
     "robot_dome",

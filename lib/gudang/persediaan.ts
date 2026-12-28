@@ -105,6 +105,8 @@ const susunTugas = (h: Hitungan, barcode: number, a: Aktor): Tugas[] => {
     ];
 };
 export const tugasGudang = async (gudang: string, a: Aktor): Promise<Tugas[]> => susunTugas(await hitungKerja(gudang), a.atur ? (await daftarBarcode()).length : 0, a);
+/** Seluruh pekerjaan gudang tanpa melihat siapa yang membuka, untuk halaman Setiap bagian di Manajemen. */
+export const tugasSemua = async (): Promise<Tugas[]> => susunTugas(await hitungKerja(null), (await daftarBarcode()).length, { id: "", nama: "", angka: true, catat: true, atur: true, setuju: true });
 /** Angka untuk Beranda: banyaknya pekerjaan akun ini di semua gudang. */
 export const jumlahTugas = async (a: Aktor): Promise<number> => susunTugas(await hitungKerja(null), a.atur ? (await daftarBarcode()).length : 0, a).reduce((n, t) => n + t.jumlah, 0);
 

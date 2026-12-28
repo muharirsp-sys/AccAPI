@@ -7,6 +7,7 @@
  * Izin: `order.create` (petugas internal) ATAU `websales.create` (sales). Sales HARUS melihat nilai transaksi dan promo; yang dilarang
  *   adalah klien MENENTUKAN harga — `price` per baris hanya diterima dari `order.create` (harga petugas Order Baru).
  * Main Functions: POST.
+ *   `untung` = barang yang untungnya di bawah batas perusahaan (Q301, lib/manajemen/untung-order); gagal dihitung tidak menghalangi pratinjau.
  * Side Effects: DB read-only; satu panggilan HTTP ke backend promo. Tidak menyimpan order.
  *
  * O1 (owner 12 Okt 2026): cabang harga = cabang PELANGGAN dibaca server. Pemeriksaannya SAMA dengan saat order disimpan
@@ -15,8 +16,11 @@
  * dihitung, dulu tidak -> pratinjau beda dengan simpan); jawaban membawa `sidik`, `sources`, `channel_masalah`.
  */
 import { NextRequest, NextResponse } from "next/server";
+import { IZIN_MANAJEMEN } from "@/lib/manajemen/aturan";
+import { untungTipis } from "@/lib/manajemen/untung-order";
 import { cakupanCabang, jawabGalat, periksaBonus, periksaOrder, sumberHarga } from "@/lib/order-cabang";
 import { resolveRequestPermissions } from "@/lib/rbac/resolve";
+import { sebabGalat } from "@/lib/sebab-galat";
 
 export const runtime = "nodejs";
 
@@ -114,9 +118,10 @@ export async function POST(request: NextRequest) {
     // Barang bonus hasil promo = syarat barang order (butir 7), keputusan SAMA dengan simpan/tarik (/api/orders/harga `bonus`).
     const bonusBuruk = await periksaBonus(cek.pelanggan, ((data.result?.bonuses ?? []) as Array<{ code?: string }>).map((b) => String(b.code ?? "")));
     if (bonusBuruk) return jawabGalat(bonusBuruk);
+    const untung = await untungTipis(data.result?.lines ?? [], data.dukungan ?? {}, gate.perms.has(IZIN_MANAJEMEN.lihat)).catch((e) => { console.error("[order] untung", sebabGalat(e)); return []; });
     return NextResponse.json({
         ok: true, lines, prices: priceInfo, result: data.result ?? null, suggestions: data.suggestions ?? [], sources: data.sources ?? [],
-        channel_masalah: String(data.channel_masalah ?? ""), sidik: data.sidik ?? null,
+        channel_masalah: String(data.channel_masalah ?? ""), sidik: data.sidik ?? null, untung,
         pelanggan: { customerNo: cek.pelanggan.customerNo, name: cek.pelanggan.name, branchId: cek.pelanggan.branchId, branchName: cek.pelanggan.branchName },
     });
 }

@@ -616,7 +616,7 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
                                 {pratinjau?.status === "barang" && <MessageStrip tone="neg" title={`${pratinjau.galat.judul}.`}>{pratinjau.galat.tindakan}</MessageStrip>}
                                 {pratinjau?.status === "siap" && pratinjau.catatan && <MessageStrip tone="warn" title="Perkiraan belum bisa dihitung.">{kalimatGalat(pratinjau.catatan)}{" "}<Button variant="tertiary" onClick={hitungUlang}>Hitung ulang</Button></MessageStrip>}
                                 {pratinjau?.status === "siap" && pratinjau.result && (
-                                    <PanelPromo result={pratinjau.result} suggestions={pratinjau.suggestions} nTanpaHarga={nTanpaHarga} saranRingkasan={saranRingkasan} namaBarang={namaBarang}
+                                    <PanelPromo result={pratinjau.result} untung={pratinjau.untung} suggestions={pratinjau.suggestions} nTanpaHarga={nTanpaHarga} saranRingkasan={saranRingkasan} namaBarang={namaBarang}
                                         catatan="Perkiraan memakai promo yang berlaku sekarang. Angka akhirnya ditetapkan saat order ditarik petugas." />
                                 )}
                                 {pratinjau?.status === "siap" && !pratinjau.result && nTanpaHarga > 0 && (

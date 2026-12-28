@@ -10,6 +10,7 @@
  *   menyimpan apa pun).
  */
 import { ambilJson } from "@/app/(dashboard)/form-kontrol/lapangan";
+import type { TandaUntung } from "@/lib/manajemen/untung-order";
 import {
     bacaBarang, bacaPelanggan, galatDariJawaban, kunciHarga, urlCariBarang, urlCariPelanggan,
     type BarangPilih, type Cakupan, type Galat, type PelangganPilih, type Peran, type PriceInfo, type Result, type Suggestion,
@@ -125,7 +126,7 @@ export type WrongUnit = { code: string; unit: string; known_units: string[] };
  */
 export type Pratinjau =
     | { status: "memuat" }
-    | { status: "siap"; result: Result | null; suggestions: Suggestion[]; prices: PriceInfo[]; tanpaHarga: string[]; sidik: string | null; channelMasalah: string; catatan?: Galat }
+    | { status: "siap"; result: Result | null; suggestions: Suggestion[]; prices: PriceInfo[]; tanpaHarga: string[]; sidik: string | null; channelMasalah: string; /** Barang yang untungnya di bawah batas perusahaan. */ untung?: TandaUntung[]; catatan?: Galat }
     | { status: "satuan"; wrong: WrongUnit[]; galat: Galat }
     | { status: "barang"; galat: Galat }
     | { status: "galat"; galat: Galat };
@@ -146,7 +147,7 @@ export async function hitungPratinjau(o: { channel: string; orderDate: string; c
     const siap = (d: Record<string, unknown>, tanpaHarga: string[], catatan?: Galat): Pratinjau => ({
         status: "siap", result: (d.result as Result) ?? null, suggestions: (d.suggestions as Suggestion[]) ?? [], prices: (d.prices as PriceInfo[]) ?? [], tanpaHarga,
         sidik: tanpaHarga.length === 0 && !catatan && typeof d.sidik === "string" && d.sidik ? d.sidik : null,
-        channelMasalah: typeof d.channel_masalah === "string" ? d.channel_masalah : "", catatan,
+        channelMasalah: typeof d.channel_masalah === "string" ? d.channel_masalah : "", untung: Array.isArray(d.untung) ? d.untung as TandaUntung[] : [], catatan,
     });
     const j = await panggil(o.lines);
     if (j.status >= 200 && j.status < 300 && j.data?.ok) return siap(j.data, []);

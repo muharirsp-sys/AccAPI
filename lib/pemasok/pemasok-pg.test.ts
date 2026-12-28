@@ -1,4 +1,4 @@
-/* Uji Postgres EVALUASI (AM040_DATABASE_URL, bukan produksi) paket 0088: pemasok, dokumen, ruangan dan pemesanan, pemeriksaan tempat, biaya rutin. Skema SEKALI-PAKAI seperti lib/umum/umum-pg.test.ts dan di-DROP di akhir.
+/* Uji Postgres EVALUASI (AM040_DATABASE_URL, bukan produksi) paket 0088: pemasok, dokumen, ruangan dan pemesanan, pemeriksaan tempat, biaya rutin; dan 0093: dokumen untuk pihak luar serta persetujuan. Skema SEKALI-PAKAI seperti lib/umum/umum-pg.test.ts dan di-DROP di akhir.
  * Route ASLI dengan hak basis aplikasi, sesi Better Auth dipalsukan, Accurate ditiru (hanya GET). Semua nama, nomor, dan angka di sini karangan.
  * Yang dijaga: rekening tidak pernah berlaku tanpa orang kedua; pemasok yang ditahan tidak bisa dibeli; versi lama tetap berlaku sampai versi barunya disahkan; dokumen rahasia tidak bocor; dua orang tidak mendapat ruangan yang sama;
  *   temuan yang masih terbuka tidak dilaporkan dua kali; nilai biaya rutin dari jurnal Accurate, bukan ketikan. */
@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
+import { tandaRsa } from "../dokumen/uji/tanda.ts";
 import { geser } from "../hr/aturan.ts";
 import { HALAMAN_SAYA, buangPeran, buatPeran, migrasiUji } from "../hr/uji-peran.ts";
 
@@ -19,8 +20,10 @@ pg.Client.prototype.query = function (this: pg.Client, q: unknown, ...sisa: unkn
 type J = { kode: number; error?: string } & Record<string, ReturnType<JSON["parse"]>>;
 type Rute = { GET: (r: Request) => Promise<Response>; POST: (r: Request) => Promise<Response> };
 type Satu = { GET: (r: Request, c: { params: Promise<{ id: string }> }) => Promise<Response> };
+type Gambar = { POST: (r: Request) => Promise<Response> };
 type Vendor = { id: number; name: string; vendorNo: string; suspended?: boolean; lastUpdate: string } & Record<string, unknown>;
-let admin: pg.Pool, pool: pg.Pool, berkas: Satu, sesi: { id: string; name: string } | null = null, cermin: typeof import("./cermin.ts"), vendor: Vendor[] = [], dibuka: string[] = [];
+let admin: pg.Pool, pool: pg.Pool, berkas: Satu, berbagi: Gambar, sesi: { id: string; name: string } | null = null, cermin: typeof import("./cermin.ts"), vendor: Vendor[] = [], dibuka: string[] = [], sandiDicek = 0;
+const digambar: { cap: string; tipe: string; cookie: string }[] = [];
 const fetchAsli = globalThis.fetch, creds = { accessToken: "t", sessionHost: ASAL, sessionId: "s" } as never, rute = {} as Record<"pemasok" | "dokumen" | "umum" | "saya", Rute>, id = randomUUID, q = async (s: string, v: unknown[] = []) => (await pool.query(s, v)).rows;
 const HARI = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(new Date()), Y = HARI.slice(0, 4), O: Record<string, string> = {};
 const bungkus = async (r: Response): Promise<J> => ({ ...(r.headers.get("content-type")?.includes("json") ? await r.json() : { berkas: (await r.arrayBuffer()).byteLength }), kode: r.status }), sebagai = (u: string) => { sesi = { id: u, name: u.toUpperCase() }; };
@@ -53,7 +56,7 @@ before(async () => {
     await buatPeran(admin, skema, PERAN); const wa = new URL(PG_URL); wa.searchParams.set("options", `-c search_path=${skema} -c role=${PERAN}`);
     pool = new pg.Pool({ connectionString: w.toString(), max: 4 });
     for (const f of ["0084_karyawan", "0085_gaji", "0086_kinerja_rekrutmen_pelatihan", "0087_urusan_umum", "0088_pemasok_dokumen_ruangan", "0088_pemasok_dokumen_ruangan", ...HALAMAN_SAYA]) await pool.query(await migrasiUji(f, PERAN)); // 0088 dua kali: bisa diulang
-    for (const [u, ...izin] of [["beli", "pemasok.kelola"], ["beli2", "pemasok.kelola", "pemasok.sahkan"], ["sah", "pemasok.sahkan", "dokumen.sahkan"], ["lihat", "pemasok.lihat", "dokumen.lihat"], ["arsip", "dokumen.kelola"], ["arsip2", "dokumen.kelola", "dokumen.sahkan"], ["direksi", "dokumen.rahasia"], ["ga", "umum.kelola"], ["setuju", "umum.setuju"], ["atas", "umum.setuju_atas"], ["atur", "umum.atur", "umum.kelola"], ["ani"], ["budi"], ["luar"]]) {
+    for (const [u, ...izin] of [["beli", "pemasok.kelola"], ["beli2", "pemasok.kelola", "pemasok.sahkan"], ["sah", "pemasok.sahkan", "dokumen.sahkan"], ["lihat", "pemasok.lihat", "dokumen.lihat"], ["arsip", "dokumen.kelola"], ["arsip2", "dokumen.kelola", "dokumen.sahkan"], ["direksi", "dokumen.rahasia"], ["ga", "umum.kelola"], ["setuju", "umum.setuju"], ["atas", "umum.setuju_atas"], ["atur", "umum.atur", "umum.kelola"], ["ani"], ["budi"], ["luar"], ["bagi", "dokumen.bagikan"]]) {
         await q(`INSERT INTO "user" (id, name, email, role, "createdAt") VALUES ($1, upper($1), $1 || '@uji.invalid', 'staff', now())`, [u]); await q(`INSERT INTO user_group (user_id, group_id) VALUES ($1, $1)`, [u]);
         for (const k of izin) await q(`INSERT INTO group_permission (group_id, permission_key) VALUES ($1, $2)`, [u, k]);
     }
@@ -70,14 +73,17 @@ before(async () => {
     (globalThis as Record<string, unknown>).AsyncLocalStorage ??= AsyncLocalStorage;
     const { auth } = await import("../auth.ts");
     Object.defineProperty(auth.api, "getSession", { configurable: true, value: async () => (sesi ? { user: { ...sesi, role: "staff", email: `${sesi.id}@uji.invalid` }, session: { id: "s" } } : null) });
+    Object.defineProperty(auth.api, "verifyPassword", { configurable: true, value: async ({ body }: { body: { password: string } }) => { sandiDicek++; if (body.password !== "sandi-uji") throw Object.assign(new Error("salah"), { statusCode: 400 }); return { status: true }; } });
     globalThis.fetch = (async (alamat: string | URL, init?: RequestInit) => {
         const u = new URL(String(alamat)), balas = (x: object) => new Response(JSON.stringify(x), { headers: { "content-type": "application/json" } });
+        // Layanan Python yang menggambar halaman; ujinya sendiri di python_backend/test_dokumen_halaman.py.
+        if (u.pathname === "/dokumen/halaman") { const fd = init!.body as FormData; digambar.push({ cap: String(fd.get("cap")), tipe: (fd.get("berkas") as File).type, cookie: new Headers(init!.headers).get("cookie") ?? "" }); return balas({ halaman: ["aGFsYW1hbiBzYXR1", "aGFsYW1hbiBkdWE="] }); }
         assert.equal(u.origin, ASAL, "uji tidak boleh keluar"); assert.equal((init?.method ?? "GET").toUpperCase(), "GET", "Accurate hanya dibaca");
         if (u.pathname.endsWith("/vendor/detail.do")) { const i = u.searchParams.get("id")!; dibuka.push(i); return balas({ s: true, d: vendor.find((x) => String(x.id) === i) }); }
         assert.match(u.pathname, /\/vendor\/list\.do$/); return balas({ s: true, d: vendor.map(({ id: i, vendorNo, name, suspended, lastUpdate }) => ({ id: i, vendorNo, name, suspended: suspended ?? false, lastUpdate })), sp: { pageCount: 1, rowCount: vendor.length } });
     }) as typeof fetch;
     Object.assign(rute, { pemasok: await import("../../app/api/pemasok/route.ts"), dokumen: await import("../../app/api/dokumen/route.ts"), umum: await import("../../app/api/umum/route.ts"), saya: await import("../../app/api/saya/route.ts") });
-    berkas = await import("../../app/api/dokumen/berkas/[id]/route.ts"); cermin = await import("./cermin.ts");
+    berkas = await import("../../app/api/dokumen/berkas/[id]/route.ts"); berbagi = await import("../../app/api/berbagi/route.ts"); cermin = await import("./cermin.ts");
 });
 after(async () => { if (!PG_URL) return; globalThis.fetch = fetchAsli; await (await import("../db.ts")).pool?.end?.(); await pool.end(); await admin.query(`DROP SCHEMA ${skema} CASCADE`); await admin.query(`DROP SCHEMA IF EXISTS ${HR} CASCADE`); await buangPeran(admin, PERAN); await admin.end(); });
 
@@ -174,6 +180,41 @@ test("Q734-Q741: dokumen berlaku sesudah diperiksa, versi lama tetap berlaku sam
     const s = isiDk({ jenis: "masuk", judul: "Undangan", sampai: "", nilai: null }); await ok(post("arsip2", "dokumen", "simpan", s)); const sv = (await rinci("arsip2", "dokumen", s.id)).d.diubah; await tolak(post("arsip2", "dokumen", "langkah", { id: s.id, langkah: "sah", versi: sv }), 409, /mengesahkannya sendiri/); await ok(post("arsip2", "dokumen", "langkah", { id: s.id, langkah: "sah", ket: "Yang lain cuti", versi: sv }));
 });
 
+/** Penerima di luar perusahaan: tidak ada sesi sama sekali. */
+const luar = async (aksi: string, b: object = {}) => { sesi = null; const r = await berbagi.POST(new Request("http://app.test/api/berbagi", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.7, 10.0.0.1", "user-agent": "Ponsel uji" }, body: JSON.stringify({ aksi, ...b }) })); assert.equal(r.headers.get("cache-control"), "private, no-store"); return bungkus(r); };
+test("Q743: tautan dibuka dengan kode, tercatat, dan menutup sendiri saat dokumennya tidak boleh keluar lagi", { skip }, async () => {
+    const a = isiDk({ judul: "Perjanjian untuk mitra", nomorAsli: "77/LUAR", ket: "catatan dalam" }); await ok(post("arsip", "dokumen", "simpan", a, pdf("mitra")));
+    const isi = (x: object = {}) => ({ id: id(), dokumenId: a.id, penerima: "PT Mitra Uji", kontak: "", hari: 7, unduh: false, minta: true, ...x });
+    await tolak(post("arsip", "dokumen", "bagikan", isi()), 403, /tindakan ini/); await tolak(post("bagi", "dokumen", "bagikan", isi()), 409, /berlaku/); await sahkan(a.id);
+    await tolak(post("bagi", "dokumen", "bagikan", isi({ hari: 365 })), 400, /berapa lama/); await tolak(post("bagi", "dokumen", "bagikan", isi({ penerima: " " })), 400, /penerimanya/);
+    const x = isi(), r = await ok(post("bagi", "dokumen", "bagikan", x)), k = { token: r.token as string, kode: r.kodeBuka as string }, salah = { ...k, kode: k.kode === "000000" ? "000001" : "000000" }; assert.match(k.token, /^[A-Za-z0-9_-]{43}$/); assert.match(k.kode, /^\d{6}$/); assert.deepEqual([digambar.at(-1)!.cap, digambar.at(-1)!.tipe], ["Untuk PT Mitra Uji", "application/pdf"]); await tolak(post("bagi", "dokumen", "bagikan", x), 409, /./);
+    const simpan = JSON.stringify(await q("SELECT * FROM dokumen_tautan")) + JSON.stringify(await q("SELECT * FROM umum_jejak")); assert.ok(!simpan.includes(k.token) && !new RegExp(`"${k.kode}"`).test(simpan), "tautan dan kode tidak tersimpan");
+    // Penerima: tanpa kunci, tanpa kode, lalu benar. Yang terkirim hanya isi dokumennya sendiri.
+    await tolak(luar("buka", { token: "x", kode: k.kode }), 404, /tidak dikenal/); await tolak(luar("buka", { token: "A".repeat(43), kode: k.kode }), 404, /tidak dikenal/); await tolak(luar("buka", { token: k.token }), 400, /6 angka/); await tolak(luar("toString", k), 400, /./); await tolak(luar("buka", salah), 403, /Sisa 4 kali/); await tolak(luar("halaman", { ...salah, n: 1 }), 403, /Sisa 3 kali/);
+    const { ok: _ok, kode: _kode, sampai, ...b } = await ok(luar("buka", k)); assert.deepEqual(b, { judul: "Perjanjian untuk mitra", nomor: "77/LUAR", tanggal: HARI, penerima: "PT Mitra Uji", halaman: 2, unduh: null, minta: true, setuju: null }); assert.ok(new Date(sampai) > new Date()); assert.equal((await luar("halaman", { ...k, n: 2 })).berkas, 11); await tolak(luar("halaman", { ...k, n: 3 }), 404, /./); await tolak(luar("berkas", k), 403, /tidak mengizinkan/);
+    await tolak(luar("setuju", { ...k, nama: "Rina Uji" }), 400, /menyetujui/); await ok(luar("setuju", { ...k, nama: "Rina Uji", jabatan: "Direktur", setuju: true })); await ok(luar("setuju", { ...k, nama: "Rina Uji", setuju: true })); await tolak(luar("setuju", { ...k, nama: "Orang Lain", setuju: true }), 409, /atas nama Rina Uji/);
+    let d = await rinci("bagi", "dokumen", a.id); const t = d.luar.tautan[0]; assert.deepEqual([t.keadaan, t.dibuka, t.diunduh, t.salah, d.luar.setuju.map((s: { nama: string; luar: boolean; penerima: string; cocok: boolean }) => [s.nama, s.luar, s.penerima, s.cocok])], ["aktif", 1, 0, 0, [["Rina Uji", true, "PT Mitra Uji", true]]]); assert.equal((await rinci("lihat", "dokumen", a.id)).luar.tautan, null, "yang hanya melihat tidak tahu siapa penerimanya");
+    assert.deepEqual((await q("SELECT jenis, alamat, perangkat FROM dokumen_tautan_catat WHERE tautan_id = $1 ORDER BY pada", [x.id])).map((c) => [c.jenis, c.alamat, c.perangkat]), [["salah", "203.0.113.7", "Ponsel uji"], ["salah", "203.0.113.7", "Ponsel uji"], ["buka", "203.0.113.7", "Ponsel uji"], ["setuju", "203.0.113.7", "Ponsel uji"]]);
+    // Menebak kode bersamaan tetap berhenti di hitungan kelima, dan sesudah itu kode yang benar pun ditolak.
+    const y = isi({ penerima: "Lain", unduh: true }), ry = await ok(post("bagi", "dokumen", "bagikan", y)), ky = { token: ry.token, kode: ry.kodeBuka }; assert.ok((await luar("berkas", ky)).berkas > 10);
+    // Membaca halamannya langsung tanpa membuka dulu tetap tercatat, sekali untuk satu jam.
+    for (const n of [1, 2, 1]) assert.equal((await luar("halaman", { ...ky, n })).berkas, n === 1 ? 12 : 11); assert.deepEqual((await q("SELECT jenis FROM dokumen_tautan_catat WHERE tautan_id = $1 ORDER BY pada", [y.id])).map((c) => c.jenis), ["unduh", "buka"]);
+    const tebak = await Promise.all(Array.from({ length: 12 }, () => luar("buka", { token: ry.token, kode: ry.kodeBuka === "111111" ? "222222" : "111111" }))); assert.deepEqual([tebak.filter((h) => h.kode === 403).length, tebak.filter((h) => h.kode === 410).length], [5, 7]); await tolak(luar("buka", ky), 410, /tidak bisa dibuka lagi/);
+    // Lewat waktu, dicabut, dirahasiakan, dan diganti versi baru.
+    const buat = async () => { const z = isi(), h = await ok(post("bagi", "dokumen", "bagikan", z)); return { id: z.id, token: h.token, kode: h.kodeBuka }; }, [l, c, s] = [await buat(), await buat(), await buat()]; await q("UPDATE dokumen_tautan SET pada = now() - interval '8 days', sampai = now() - interval '1 second' WHERE id = $1", [l.id]); await tolak(luar("buka", l), 410, /./);
+    await tolak(post("bagi", "dokumen", "cabutTautan", { id: c.id }), 400, /alasan/); await tolak(post("lihat", "dokumen", "cabutTautan", { id: c.id, ket: "x" }), 403, /./); await ok(post("arsip", "dokumen", "cabutTautan", { id: c.id, ket: "Salah kirim" })); await tolak(luar("buka", c), 410, /./); assert.equal((await satu("SELECT count(*)::int AS n FROM dokumen_tautan_halaman WHERE tautan_id = $1", [c.id])).n, 0, "gambarnya ikut dibuang");
+    const atur = async (rahasia: boolean) => ok(post("arsip", "dokumen", "atur", { id: a.id, picId: "", bagian: "", simpanDi: "", evaluasi: "", ket: "", rahasia, versi: (await rinci("arsip", "dokumen", a.id)).d.diubah })); await atur(true); await tolak(luar("buka", s), 410, /./); await tolak(post("bagi", "dokumen", "bagikan", isi()), 404, /./); await atur(false); await tolak(luar("buka", s), 410, /./); const s2 = await buat(); await ok(luar("buka", s2));
+    const v2 = { ...a, id: id(), gantiId: a.id, sampai: geser(HARI, 300) }; await ok(post("arsip", "dokumen", "simpan", v2, pdf("mitra 2"))); await ok(luar("buka", s2)); await sahkan(v2.id); await tolak(luar("buka", s2), 410, /./); d = await rinci("bagi", "dokumen", a.id); assert.deepEqual([s, s2].map((x) => d.luar.tautan.find((z: { id: string }) => z.id === x.id).keadaan), ["cabut", "tutup"]); await ok(post("arsip", "dokumen", "langkah", { id: v2.id, langkah: "akhiri", ket: "Uji selesai", versi: (await rinci("arsip", "dokumen", v2.id)).d.diubah }));
+});
+test("Q801: menyetujui memakai sandi akun, dan tanda tangan di dalam PDF dikenali saat dilampirkan", { skip }, async () => {
+    const a = isiDk({ jenis: "keluar", judul: "Berita acara", sampai: "", nilai: null }); await ok(post("arsip", "dokumen", "simpan", a, { nama: "bertanda.pdf", isi: tandaRsa })); let d = await rinci("lihat", "dokumen", a.id); assert.deepEqual([d.d.tanda.rows[0].nama, d.d.tanda.rows[0].utuh, d.luar.setuju], ["Budi Contoh", true, []]);
+    const b = { dokumenId: a.id, berkasId: d.d.berkasId, jabatan: "Admin" }; await tolak(post("ani", "dokumen", "setujui", { ...b, sandi: "sandi-uji" }), 403, /./); await tolak(post("lihat", "dokumen", "setujui", b), 400, /sandi/); await tolak(post("lihat", "dokumen", "setujui", { ...b, sandi: "keliru" }), 403, /Sandinya salah/); await tolak(post("lihat", "dokumen", "setujui", { ...b, berkasId: id(), sandi: "sandi-uji" }), 409, /baru saja diganti/);
+    await ok(post("lihat", "dokumen", "setujui", { ...b, sandi: "sandi-uji" })); await ok(post("lihat", "dokumen", "setujui", { ...b, sandi: "sandi-uji" })); d = await rinci("lihat", "dokumen", a.id); assert.deepEqual(d.luar.setuju.map((s: { nama: string; saya: boolean; luar: boolean; cocok: boolean }) => [s.nama, s.saya, s.luar, s.cocok]), [["LIHAT", true, false, true]]); assert.ok(!JSON.stringify(await q("SELECT * FROM umum_jejak WHERE ref_id = $1", [a.id])).includes("sandi-uji"));
+    // Berkas yang diganti sebelum disahkan: persetujuan lama tetap tercatat untuk berkas lamanya.
+    await ok(post("arsip", "dokumen", "simpan", { ...a, baru: false, versi: d.d.diubah }, pdf("berita acara baru"))); d = await rinci("lihat", "dokumen", a.id); assert.deepEqual([d.luar.setuju[0].cocok, d.d.tanda], [false, null]);
+    sandiDicek = 0; for (let i = 0; i < 8; i++) await post("sah", "dokumen", "setujui", { ...b, berkasId: d.d.berkasId, sandi: "keliru" }); assert.equal(sandiDicek, 6, "sesudah enam kali salah sandinya tidak diperiksa lagi"); await tolak(post("sah", "dokumen", "setujui", { ...b, berkasId: d.d.berkasId, sandi: "sandi-uji" }), 429, /15 menit/);
+    await ok(post("arsip", "dokumen", "langkah", { id: a.id, langkah: "batal", ket: "Uji selesai", versi: (await rinci("arsip", "dokumen", a.id)).d.diubah }));
+});
 test("Q737, Q742: Word dan Excel disimpan apa adanya dan diunduh, dokumen rahasia tidak bocor, dan dokumen asli dilacak", { skip }, async () => {
     const zip = (n: string) => ({ nama: n, isi: Buffer.concat([Buffer.from("PK\u0003\u0004", "latin1"), Buffer.from(n)]) }), w = isiDk({ jenis: "keluar", judul: "Surat jalan", sampai: "", nilai: null }); await tolak(post("arsip", "dokumen", "simpan", w, zip("isi.zip")), 400, /harus PDF/); await ok(post("arsip", "dokumen", "simpan", w, zip("Surat.docx"))); assert.deepEqual(await buka("arsip", (await rinci("arsip", "dokumen", w.id)).d.berkasId), [200, "attachment"]);
     const x = isiDk({ judul: "Perjanjian tertutup", rahasia: true, picId: O.budi, sampai: geser(HARI, 10) }); await ok(post("arsip", "dokumen", "simpan", x, pdf("rahasia"))); await tolak(get("sah", "dokumen", `bagian=rinci&id=${x.id}`), 404, /./); assert.equal((await ok(get("lihat", "dokumen", "bagian=daftar"))).rows.some((y: { id: string }) => y.id === x.id), false); const r = await rinci("direksi", "dokumen", x.id); assert.deepEqual([(await buka("lihat", r.d.berkasId))[0], (await buka("budi", r.d.berkasId))[0], (await buka("ani", r.d.berkasId))[0]], [404, 200, 404], "penanggung jawabnya boleh membuka tanpa izin dokumen");
