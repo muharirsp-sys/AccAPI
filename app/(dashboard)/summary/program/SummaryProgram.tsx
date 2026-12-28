@@ -13,7 +13,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { Check, FileText, ShieldCheck, Trash2, Upload } from "lucide-react";
-import { Button, EmptyState, MessageStrip, ObjectPageHeader, ResponsiveTable, Section, StatusBadge, type Column } from "@/components/fiori/core";
+import { Button, EmptyState, ListItem, MessageStrip, ObjectPageHeader, ResponsiveTable, Section, StatusBadge, type Column } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { isianPolos } from "@/lib/angka-lokal";
 import { hariIniWita, sebabHttp, tanggalWita } from "@/lib/tampil";
@@ -125,12 +125,14 @@ export default function SummaryProgram({ permKeys }: { permKeys: string[] }) {
         else setPesan({ tone: "neg", teks: r.error });
     }
 
+    const ketentuan = (r: Rule) => `${r.ketentuan.min ?? "tanpa minimum"}${r.ketentuan.max ? `–${r.ketentuan.max}` : ""} ${r.ketentuan.satuan ?? ""}`.trim();
+    const tanda = (r: Rule) => { const n = tahan.filter((f) => f.rule_id === r.rule_id).length; return n ? <StatusBadge tone="warn">{n}</StatusBadge> : null; };
     const kolom: Column<Rule>[] = [
         { key: "surat", header: "Surat", secondary: true, cell: (r) => <span className="fi-mono fi-small">{noSurat(r.program_id)}</span> },
         { key: "barang", header: "Barang", cell: (r) => <>{r.barang.nama_di_surat}<div className="fi-small fi-subtle">{r.barang.kode_barang.length} kode · {r.barang.kelompok_barang}</div></> },
-        { key: "ketentuan", header: "Ketentuan", cell: (r) => `${r.ketentuan.min ?? "tanpa minimum"}${r.ketentuan.max ? `–${r.ketentuan.max}` : ""} ${r.ketentuan.satuan ?? ""}` },
+        { key: "ketentuan", header: "Ketentuan", cell: ketentuan },
         { key: "benefit", header: "Manfaat", cell: (r) => r.benefit.teks_tampilan },
-        { key: "tanda", header: "Peringatan", align: "end", cell: (r) => { const n = tahan.filter((f) => f.rule_id === r.rule_id).length; return n ? <StatusBadge tone="warn">{n}</StatusBadge> : null; } },
+        { key: "tanda", header: "Peringatan", align: "end", cell: tanda },
     ];
     const status = !doc ? <StatusBadge tone="neu">Belum dibaca</StatusBadge> : disetujui ? <StatusBadge tone="pos">Disetujui</StatusBadge>
         : tahan.length ? <StatusBadge tone="warn">{tahan.length} peringatan</StatusBadge> : <StatusBadge tone="pos">Siap disetujui</StatusBadge>;
@@ -192,7 +194,7 @@ export default function SummaryProgram({ permKeys }: { permKeys: string[] }) {
 
             {doc && (
                 <ResponsiveTable title="Baris aturan" count={doc.item_rules.length} columns={kolom} rows={doc.item_rules} rowKey={(r) => r.rule_id}
-                    mobileItem={(r) => <div>{r.barang.nama_di_surat} · {r.benefit.teks_tampilan}</div>} empty={{ title: "Tidak ada baris aturan" }} />
+                    mobileItem={(r) => <ListItem doc={noSurat(r.program_id)} title={r.barang.nama_di_surat} meta={`${ketentuan(r)} · ${r.benefit.teks_tampilan}`} badge={tanda(r)} />} empty={{ title: "Tidak ada baris aturan" }} />
             )}
 
             {doc && (
