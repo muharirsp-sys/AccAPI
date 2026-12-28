@@ -114,6 +114,8 @@ test("langkah gabungan tidak terbuka selama ada yang ditolak dan belum selesai d
     }
     // Perbaikan yang hanya mengulang satu cabang tidak menahan cabang lain.
     const c2 = [a, l("b", [YA, "Tolak>p"]), l("p", ["Beres>b"]), l("c", ["Ya>e"]), l("e", [YA]), l("d", ["Bayar>", "Tolak>a"])]; assert.equal(lihat(jalan(c2, ["a", "Kirim"], ["b", "Tolak"], ["c", "Ya"])), "p:buka e:buka");
+    // Pemeriksaan tambahan keliru ditulis sesudah pengesahan: pemeriksa yang harus mengulang tetap didahulukan dari pengesahan.
+    const w = [a, l("b", [YA, "Tolak>p"]), l("c", [YA, "Tolak>e"]), l("d", ["Setuju>", "Tolak>e"]), l("p", ["Beres>b"]), l("e", ["Aman>d"])]; assert.equal(lihat(jalan(w, ["a", "Kirim"], ["c", "Tolak"], ["b", "Tolak"], ["e", "Aman"], ["p", "Beres"])), "d:tunggu b2:buka");
     // Dua perbaikan yang terpisah selesai dulu, baru pekerjaannya diperiksa ulang sekali.
     const y = [a, l("b", [YA, "Tolak>p"]), l("c", [YA, "Tolak>q"]), d, l("p", ["Beres>a"]), l("q", ["Beres>a"])]; assert.equal(lihat(jalan(y, ["a", "Kirim"], ["b", "Tolak"], ["c", "Tolak"], ["p", "Beres"])), "q:buka a2:tunggu"); assert.equal(lihat(jalan(y, ["a", "Kirim"], ["b", "Tolak"], ["c", "Tolak"], ["p", "Beres"], ["q", "Beres"])), "a2:buka");
     // Perbaikan yang baru diminta selagi pekerjaannya diulang langsung dimulai, dan pemeriksaan ulangnya menunggu perbaikan itu.

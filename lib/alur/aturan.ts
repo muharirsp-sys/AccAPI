@@ -149,8 +149,9 @@ function buka(semua: readonly Langkah[], tugas: Tugas[], catat?: Catat) {
     /** Hasil terakhir langkahnya; yang sudah diulang tidak dihitung lagi. */
     const terakhir = (u: number, t: Tugas) => sekaligus(u) || !tugas.some((x) => x !== t && x.langkah === kode(u) && x.putaran > tugas[u - 1].putaran && x.status !== "lewat");
     const diulang = (u: number, t: Tugas) => { const lalu = leluhur(tugas, [u], semua); return !sekaligus(u) && tugas.some((x) => x !== t && aktif(x) && sampai(x.langkah).has(kode(u)) && lebihBaru(tugas, leluhur(tugas, [x.urut]), lalu)); };
-    /** Masih ada pekerjaan yang pasti sampai ke langkah yang dikembalikan ini juga, misalnya perbaikan lain. Bila arahnya hanya mengikuti urutan tulis, yang mungkin sampai pun ditunggu, supaya urutan yang keliru tidak melewatkan pemeriksa. */
-    const adaLagi = (t: Tugas) => tugas.some((x) => x !== t && x.status === "buka" && !karenaItu(x, t) && (ragu.has(t.langkah) ? sampai(x.langkah).has(t.langkah) : pasti(x.langkah, t.langkah)));
+    /** `x` akan sampai ke langkah yang dikembalikan ini juga, misalnya perbaikan lain, jadi ditunggu supaya diulang sekali. Bila arahnya hanya mengikuti urutan tulis, yang mungkin sampai pun ditunggu, supaya urutan yang keliru tidak melewatkan pemeriksa. */
+    const keSini = (x: Tugas, t: Tugas) => x !== t && !karenaItu(x, t) && (ragu.has(t.langkah) ? sampai(x.langkah).has(t.langkah) : pasti(x.langkah, t.langkah));
+    const adaLagi = (t: Tugas) => tugas.some((x) => x.status === "buka" && keSini(x, t));
     for (let ubah = true; ubah;) {
         ubah = false;
         const dikembalikan: Tugas[] = [];
@@ -164,8 +165,8 @@ function buka(semua: readonly Langkah[], tugas: Tugas[], catat?: Catat) {
             else t.status = "lewat";
             ubah = true;
         }
-        // Yang dikembalikan langsung dibetulkan, tanpa menunggu pemeriksa lain. Diputuskan sesudah yang lain terbuka, supaya semua yang sedang berjalan terlihat.
-        const siap = ubah ? undefined : dikembalikan.find((t) => !adaLagi(t));
+        // Yang dikembalikan langsung dibetulkan, tanpa menunggu pemeriksa lain. Diputuskan sesudah yang lain terbuka, supaya semua yang sedang berjalan terlihat. Bila ada beberapa, yang tidak dituju yang lain didahulukan.
+        const boleh = ubah ? [] : dikembalikan.filter((t) => !adaLagi(t)), siap = boleh.find((t) => !dikembalikan.some((x) => keSini(x, t))) ?? boleh[0];
         if (siap) { bukakan(siap); ubah = true; }
         // Langkah yang saling menunggu tidak boleh menghentikan pekerjaannya. Yang hasil biasanya, hasil yang ditulis pertama, berujung mengembalikan pekerjaan dibuka lebih dulu, juga bila perbaikannya beberapa langkah: pengesahan tidak mendahului perbaikan yang diminta seorang pemeriksa. Kecuali ada yang pasti menuju ke sana. Selebihnya yang paling awal pada susunannya.
         if (!ubah && !tugas.some((t) => t.status === "buka")) {
