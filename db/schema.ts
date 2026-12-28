@@ -4661,7 +4661,7 @@ export const labaAngka = pgTable("laba_angka", {
     periode: text("periode").notNull(), tingkat: text("tingkat").notNull(), kunci: text("kunci").notNull(), nama: text("nama").notNull(), bruto: uang("bruto").notNull(), dpp: uang("dpp").notNull(), pokok: uang("pokok").notNull(), retur: uang("retur").notNull(), returPokok: uang("retur_pokok").notNull(),
     qty: banyak("qty").notNull(), faktur: integer("faktur").notNull(), dari: date("dari").notNull(), sampai: date("sampai").notNull(), dihitungPada: waktu("dihitung_pada").notNull(),
 }, (t) => [primaryKey({ name: "laba_angka_pkey", columns: [t.periode, t.tingkat, t.kunci] })]);
-/** Penjualan harian sebelum rincian Accurate lengkap, dari berkas owner. Dimuat dari luar aplikasi. */
+/** Penjualan harian sebelum PPN, Desember 2025 sampai Mei 2026 (sebelum `omzet_barang_hari`). Sampai tanggal tiap divisi pindah ke Accurate dari arsip owner, sesudahnya dari faktur Accurate. Dimuat sekali dari luar aplikasi. */
 export const jualLama = pgTable("jual_lama", { tanggal: date("tanggal").notNull(), divisi: text("divisi").notNull(), nilai: uang("nilai").notNull() }, (t) => [primaryKey({ name: "jual_lama_pkey", columns: [t.tanggal, t.divisi] })]);
 /** Perkiraan penjualan satu bulan menurut data sampai `dasar`. Divisi kosong = seluruh perusahaan. */
 export const ramalJual = pgTable("ramal_jual", {

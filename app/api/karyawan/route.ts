@@ -11,7 +11,7 @@ import { JENIS_SURAT, type JenisSurat } from "@/lib/hr/aturan";
 import { IZIN_GAJI } from "@/lib/gaji/aturan";
 import { TIADA, karyawanAkun, masukHr, muatKaryawan, type Aktor, type Isian } from "@/lib/hr/dasar";
 import { daftarAkun, isiAjuan, isiAtur, isiCocokkan, isiHadir, isiKaryawan, isiProfil, isiRangkaian, isiSurat, isiSusunan, jumlahHr } from "@/lib/hr/lihat";
-import { akhiriMasa, akhiriTugas, aturKode, batalMasa, batalTugas, daftarkan, daftarkanBanyak, gabungkan, mulaiMasa, simpanBagian, simpanBerkas, simpanJabatan, simpanTugas, tutupBerkas, ubahKaryawan, ubahPribadi, type BerkasMasuk } from "@/lib/hr/orang";
+import { akhiriMasa, akhiriTugas, aturKode, batalMasa, batalTugas, daftarkan, daftarkanBanyak, gabungkan, mulaiMasa, orangMesin, simpanBagian, simpanBerkas, simpanJabatan, simpanTugas, tutupBerkas, ubahKaryawan, ubahPribadi, type BerkasMasuk } from "@/lib/hr/orang";
 import { aturPj, buatRangkaian, isiButir, tambahButir, tutupRangkaian } from "@/lib/hr/rangkaian";
 import { isiRingkasan } from "@/lib/hr/ringkasan";
 import { simpanSetelan } from "@/lib/hr/setelan";
@@ -57,7 +57,7 @@ const hadir = { boleh: (a: Aktor) => a.hadir, tolak: "Tindakan ini hanya untuk p
 /** Mengajukan untuk orang lain dipakai HRD bagi karyawan yang tidak punya akun atau sedang tidak bisa mengajukan sendiri. */
 const ajukanUntuk: Tindakan["jalan"] = async (b, a, h, f) => { const k = await muatKaryawan(id(b.karyawanId)); return k ? ajukan(b, f, k, a, h) : TIADA; };
 const TINDAKAN: Record<string, Tindakan> = {
-    bagian: { ...hrd, jalan: simpanBagian }, jabatan: { ...hrd, jalan: simpanJabatan }, daftarkan: { ...hrd, jalan: daftarkan }, daftarkanBanyak: { ...hrd, jalan: daftarkanBanyak }, ubah: { ...hrd, jalan: ubahKaryawan }, kode: { ...hrd, jalan: aturKode }, gabungkan: { ...hrd, jalan: gabungkan },
+    bagian: { ...hrd, jalan: simpanBagian }, jabatan: { ...hrd, jalan: simpanJabatan }, daftarkan: { ...hrd, jalan: daftarkan }, daftarkanBanyak: { ...hrd, jalan: daftarkanBanyak }, orangMesin: { ...hrd, jalan: orangMesin }, ubah: { ...hrd, jalan: ubahKaryawan }, kode: { ...hrd, jalan: aturKode }, gabungkan: { ...hrd, jalan: gabungkan },
     mulaiMasa: { ...hrd, jalan: mulaiMasa }, akhiriMasa: { ...hrd, jalan: akhiriMasa }, batalMasa: { ...hrd, jalan: batalMasa }, tugas: { ...hrd, jalan: simpanTugas }, akhiriTugas: { ...hrd, jalan: akhiriTugas }, batalTugas: { ...hrd, jalan: batalTugas },
     rangkaian: { ...hrd, jalan: buatRangkaian }, pj: { ...hrd, jalan: aturPj }, tambahButir: { ...hrd, jalan: tambahButir }, tutupRangkaian: { ...hrd, jalan: tutupRangkaian }, butir: { ...hrd, jalan: isiButir },
     ajukan: { ...hrd, berkas: true, jalan: ajukanUntuk }, putus: { ...hrd, jalan: async (b, a, h) => putuskan(b, a, await karyawanAkun(a.id), h) }, cuti: { ...hrd, jalan: ubahCuti },

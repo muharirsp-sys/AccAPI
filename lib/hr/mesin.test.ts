@@ -3,9 +3,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as XLSX from "xlsx";
 import { geser, jamHari, type JamHari, type Pola } from "./aturan.ts";
-import { bacaBukuMesin, bacaMesin, urutkanKetukan, type Ketukan } from "./mesin.ts";
+import { bacaBukuMesin, bacaMesin, urutkanKetukan, type IsiMesin, type Ketukan } from "./mesin.ts";
 
-const baca = (r: unknown[][]) => { const h = bacaMesin(r); assert.notEqual(typeof h, "string", String(h)); return h as { ketukan: Ketukan[]; lewat: number }; };
+const baca = (r: unknown[][]) => { const h = bacaMesin(r); assert.notEqual(typeof h, "string", String(h)); return h as IsiMesin; };
 test("satu baris per ketukan: judul di bawah kepala laporan, nomor berawalan nol, dan baris rusak dihitung", () => {
     const h = baca([["Laporan Absensi"], [], ["AC-No.", "Nama", "Waktu", "Status"], ["007", "Rina Contoh", "09/12/2026 07:55:10", "C/In"], ["007", "Rina Contoh", "09/12/2026 17:03", "C/Out"], ["8", "Budi Contoh", "kosong", ""]]);
     assert.deepEqual(h.ketukan.map((k) => [k.pin, k.tanggal, k.jam, k.arah]), [["7", "2026-12-09", "07:55", "masuk"], ["7", "2026-12-09", "17:03", "pulang"]]); assert.equal(h.lewat, 1);
@@ -25,6 +25,19 @@ test("satu baris per hari dari Excel: jam berupa angka Excel, hari kosong dilewa
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["No. ID", "Nama", "Tanggal", "Scan Masuk", "Scan Pulang"], [12, "Rina Contoh", hari, 8 / 24, 17.5 / 24], [12, "Rina Contoh", hari + 1, null, null]]), "Lembar");
     const h = bacaBukuMesin(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer) as { ketukan: Ketukan[]; lewat: number };
     assert.deepEqual(h.ketukan.map((k) => [k.pin, k.tanggal, k.jam, k.arah]), [["12", "2026-12-09", "08:00", "masuk"], ["12", "2026-12-09", "17:30", "pulang"]]); assert.equal(h.lewat, 0);
+});
+/** Susunan kolom laporan asli: jadwal berdampingan dengan scan, dan "Emp No." berdampingan dengan "No. ID". */
+const ASLI = ["Emp No.", "No. ID", "NIK", "Nama", "Auto-Assign", "Tanggal", "Jam Kerja", "Jam Masuk", "Jam Pulang", "Scan Masuk", "Scan Pulang", "Normal", "Riil", "Terlambat", "Plg. Cepat", "Absent", "Lembur", "Jml Jam Kerja", "Pengecualian", "Harus C/In", "Harus C/Out", "Departemen"];
+const asli = (emp: string, no: string, nama: string, tgl: string, masuk: string, pulang: string, x: { absen?: string; sebab?: string; bagian?: string } = {}) => [emp, no, "7300000000000000", nama, "", tgl, "NORMAL", "08:00", "17:00", masuk, pulang, "1", "1", "", "", x.absen ?? "", "", "", x.sebab ?? "", "True", "True", x.bagian ?? "GUDANG"];
+test("laporan yang memuat jadwal dan scan berdampingan: yang dibaca jam scan, bukan jadwal, dan yang tidak masuk tetap tanpa catatan", () => {
+    const h = baca([ASLI, asli("91", "0012", "RINA CONTOH", "26-11-2026", "07:51", "17:09"), asli("91", "0012", "RINA CONTOH", "27-11-2026", "", "", { absen: "True", sebab: "Sakit" }), asli("92", "0013", "BUDI CONTOH", "26-11-2026", "08:14", ""), asli("93", "0014", "SITI CONTOH", "26-11-2026", "", "", { absen: "True", sebab: "Sakit", bagian: "KASIR" })]);
+    assert.deepEqual(h.ketukan.map((k) => [k.pin, k.tanggal, k.jam, k.arah]), [["12", "2026-11-26", "07:51", "masuk"], ["12", "2026-11-26", "17:09", "pulang"], ["13", "2026-11-26", "08:14", "masuk"]]); assert.equal(h.lewat, 0);
+    assert.deepEqual(h.orang, [{ pin: "12", nama: "RINA CONTOH", bagian: "GUDANG" }, { pin: "13", nama: "BUDI CONTOH", bagian: "GUDANG" }, { pin: "14", nama: "SITI CONTOH", bagian: "KASIR" }], "yang tidak pernah absen tetap terlihat"); assert.deepEqual(h.alasan, [["Sakit", 2]]);
+    assert.doesNotMatch(JSON.stringify(h), /7300000000000000/, "nomor KTP tidak ikut terbaca");
+});
+test("jadwal yang terbaca sebagai jam absen ditolak, bukan disimpan sebagai hadir tepat waktu", () => {
+    const orang = (n: number, jam: (i: number) => string) => bacaMesin([["No. ID", "Tanggal", "Jam Masuk", "Jam Pulang"], ...Array.from({ length: n }, (_, i) => [String(i + 1), "26-11-2026", jam(i), "17:00"])]);
+    assert.match(orang(12, () => "08:00") as string, /08\.00\. Kolom itu tampaknya jadwal/); assert.equal((orang(12, (i) => (i ? "08:00" : "08:01")) as { ketukan: Ketukan[] }).ketukan.length, 24); assert.equal((orang(3, () => "08:00") as { ketukan: Ketukan[] }).ketukan.length, 6, "tiga orang bisa saja benar-benar bersamaan");
 });
 test("laporan yang tidak dikenal menyebut apa yang dibutuhkan", () => { assert.match(bacaMesin([["Produk", "Harga"], ["A", 1]]) as string, /Judul kolomnya tidak dikenal/); assert.match(bacaMesin([["PIN", "Waktu"]]) as string, /Tidak ada jam absen/); });
 test("ketukan tanpa keterangan: pertama masuk, terakhir pulang, berulang dianggap satu, dan pulang pagi milik shift kemarin", () => {

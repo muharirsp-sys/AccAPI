@@ -213,7 +213,7 @@ export const bukanOrang = (nama: string) => /^(OFFICE|MTR|SPV|KANTOR|MOTORIS)$/.
 /** Nama untuk ditampilkan: tanpa kode rute, "NAMA BELAKANG, DEPAN" dibalik. */
 export function namaTampil(nama: string): string {
     const dasar = (nama.includes("_ ") ? nama.slice(0, nama.lastIndexOf("_ ")) : nama).trim(), [b, d] = dasar.split(",").map((s) => s.trim());
-    return (d ? `${d} ${b}` : dasar).replace(/\s+/g, " ").toLowerCase().replace(/(^|[\s.'-])([a-z])/g, (_, a: string, c: string) => a + c.toUpperCase());
+    return (d ? `${d} ${b}` : dasar).replace(/\s+/g, " ").toLowerCase().replace(/(^|[\s.'(-])([a-z])/g, (_, a: string, c: string) => a + c.toUpperCase());
 }
 
 // ---------------------------------------------------------------- contoh surat (Q355)

@@ -114,6 +114,32 @@ export async function daftarkanBanyak(v: Isian, a: Aktor): Promise<object | Tola
         });
     } catch (e) { if (e && typeof e === "object" && "galat" in e) return e as Tolak; throw e; }
 }
+/** Orang di laporan mesin yang belum dikenal: didaftarkan baru, atau nomornya dipasang ke karyawan yang dicentang petugas. Semua atau tidak sama sekali. */
+export async function orangMesin(v: Isian, a: Aktor): Promise<object | Tolak> {
+    const semua = (Array.isArray(v.orang) ? v.orang as Isian[] : []).map((x) => ({ id: idSah(x.id), pin: teks(x.pin, 40).replace(/^0+(?=.)/, ""), nama: teks(x.nama, 120), lama: x.lama === true }));
+    if (!semua.length || semua.length > 500 || semua.some((x) => !x.id || !x.pin || !x.nama)) return tolak(400, "Centang orang yang akan didaftarkan, paling banyak 500 sekali simpan.");
+    if (new Set(semua.map((x) => x.id)).size !== semua.length || new Set(semua.map((x) => x.pin)).size !== semua.length) return tolak(400, "Ada orang atau nomor mesin yang dipakai dua kali.");
+    try {
+        return await db.transaction(async (tx) => {
+            await kunci(tx);
+            const pemilik = new Map((await baris<{ id: string; nama: string; mesin: string }>(sql`SELECT id, nama, ltrim(nomor_mesin, '0') AS mesin FROM hr.karyawan WHERE ltrim(nomor_mesin, '0') = ANY(${sql.param(semua.map((x) => x.pin))}::text[])`, tx)).map((x) => [x.mesin, x]));
+            let baru = 0, terhubung = 0;
+            for (const x of semua) {
+                const p = pemilik.get(x.pin);
+                if (p?.id === x.id) continue; // kiriman ulang
+                if (p) throw tolak(409, `Nomor mesin ${x.pin} sudah dipakai ${p.nama}.`);
+                const k = await muatKaryawan(x.id!, tx);
+                if (x.lama !== !!k) throw BERUBAH;
+                if (k?.nomorMesin) throw tolak(409, `${k.nama} sudah punya nomor mesin ${k.nomorMesin}.`);
+                if (k && k.userId === a.id) throw SENDIRI;
+                if (!k) { const r = await daftarkanSatu(tx, { id: x.id!, nama: x.nama, noHp: "", userId: null, kode: [] }, a); if ("galat" in r) throw r; baru++; } else terhubung++;
+                await tx.update(hrKaryawan).set({ nomorMesin: x.pin, diubahPada: new Date() }).where(eq(hrKaryawan.id, x.id!));
+                await catat(tx, x.id!, "ubah", `Nomor mesin absensi ${x.pin} dipasang dari laporan mesin`, a, { isi: { nomorMesin: x.pin } });
+            }
+            return { baru, terhubung };
+        });
+    } catch (e) { if (e && typeof e === "object" && "galat" in e) return e as Tolak; throw e; }
+}
 /** Isi yang hanya boleh dibuka pemiliknya dan pemegang izin data pribadi. */
 const adaPribadi = async (tx: Tx, k: Karyawan) => Object.keys(k.pribadi).length > 0 || (await baris<{ ya: boolean }>(sql`SELECT (EXISTS (SELECT 1 FROM hr.berkas WHERE karyawan_id = ${k.id}::uuid) OR EXISTS (SELECT 1 FROM hr.ajuan WHERE karyawan_id = ${k.id}::uuid AND (jenis = 'data' OR lampiran_id IS NOT NULL))) AS ya`, tx))[0].ya;
 /** Akun menentukan siapa yang membuka data, dokumen, dan pengajuan orang ini di Halaman Saya. */
