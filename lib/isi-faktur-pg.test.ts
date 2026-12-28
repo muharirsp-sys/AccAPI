@@ -84,3 +84,12 @@ test("PG faktur lama dan retur tanpa keterangan: toko rute dulu lalu terbaru, sa
     urut.length = 0; const isiR = async (id: number) => { urut.push(id); await pool.query("INSERT INTO retur_barang (retur_id, total, barang, keterangan) VALUES ($1, 10, '[]', '') ON CONFLICT (retur_id) DO UPDATE SET total = 10, keterangan = ''", [id]); };
     assert.equal((await sg.isiReturLama(isiR, Date.now(), 0)).terisi, 3); assert.deepEqual(urut, [4, 1, 2]); assert.equal((await sg.isiReturLama(isiR, Date.now(), 0)).kosong, 0);
 });
+
+test("PG skrip: nomor dengan panjang angka berbeda dibaca berurutan sampai habis, tanpa ada yang terlewat", { skip }, async () => {
+    const id = [...Array.from({ length: 130 }, (_, i) => 950 + i), ...Array.from({ length: 130 }, (_, i) => 99_950 + i)];
+    await pool.query("INSERT INTO sales_invoice (id, number, raw_data, synced_at, jumlah_item) SELECT v.id, 'INV/2604/UR', to_jsonb(v.isi), now(), 1 FROM unnest($1::bigint[], $2::text[]) AS v(id, isi)", [id, id.map((n) => JSON.stringify(utuh(n)))]);
+    const cek = await ringkas(pool, { cek: true, jedaMs: 0, log: () => {} }), h = await ringkas(pool, { jedaMs: 0, log: () => {} });
+    assert.deepEqual([cek.sales_invoice.diringkas >= id.length, h.sales_invoice.diringkas >= id.length], [true, true]);
+    assert.equal((await pool.query("SELECT 1 FROM sales_invoice WHERE number = 'INV/2604/UR' AND length(raw_data::text) > 1500")).rowCount, 0);
+    assert.equal((await ringkas(pool, { jedaMs: 0, log: () => {} })).sales_invoice.diringkas, 0);
+});
