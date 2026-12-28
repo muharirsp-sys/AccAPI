@@ -6,12 +6,14 @@
 import { createHash } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { persetujuanPutus, persetujuanTanya, persetujuanWakil } from "@/db/schema";
+import { aktorAturan } from "@/lib/aturan/aturan";
+import { kembalikan, putusKecuali, sahkan } from "@/lib/aturan/db";
 import { akunBuku, putusAturan, putusRancangan } from "@/lib/buku/db";
 import { akunDana, putusPindah } from "@/lib/dana/db";
 import { db } from "@/lib/db";
 import { id as idSah, tanggal, teks } from "@/lib/gudang/aturan";
 import { SUDAH_ADA, akunGudang, baris, isiSama, jalankan, putusBarcode, tolak, type Tolak } from "@/lib/gudang/db";
-import { berlakuPada } from "@/lib/hr/dasar";
+import { AKTIF, berlakuPada } from "@/lib/hr/dasar";
 import { akunManajemen, putusAjuan, putusAnggaran } from "@/lib/manajemen/db";
 import { akunPemasok, putusUsul } from "@/lib/pemasok/db";
 import { putusKemasan } from "@/lib/pusat-barang/db";
@@ -27,7 +29,7 @@ import { muatTunggu } from "./sumber";
 type Isian = Record<string, unknown>;
 type Sesi = { user: { id: string; name?: string | null } };
 export type AktorSetuju = { id: string; nama: string; izin: ReadonlySet<string>; wakil: { w: Wakil; izin: ReadonlySet<string> }[] };
-export const AKTIF = sql`NOT (coalesce(u.banned, false) AND (u."banExpires" IS NULL OR u."banExpires" > now()))`;
+export { AKTIF };
 const KOLOM_WAKIL = sql`w.id::text AS id, w.dari_id AS "dariId", w.dari_nama AS "dariNama", w.ke_id AS "keId", w.ke_nama AS "keNama", w.jenis, w.batas::float8 AS batas, to_char(w.mulai, 'YYYY-MM-DD') AS mulai, to_char(w.sampai, 'YYYY-MM-DD') AS sampai, w.cabut_pada IS NOT NULL AS dicabut`;
 export type BarisWakil = Wakil & { alasan: string; pada: string; cabutNama: string | null };
 export const daftarWakil = (akunId: string) => baris<BarisWakil>(sql`SELECT ${KOLOM_WAKIL}, w.alasan, to_char(w.pada AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS pada, w.cabut_nama AS "cabutNama" FROM persetujuan_wakil w WHERE w.dari_id = ${akunId} OR w.ke_id = ${akunId} ORDER BY w.cabut_pada IS NOT NULL, w.sampai DESC, w.pada DESC LIMIT 100`);
@@ -72,6 +74,8 @@ const jalan: Record<JenisSetuju, (b: BarisTunggu, setuju: boolean, alasan: strin
     butuh: async (b, y, alasan, s, izin) => langkahButuh({ id: b.id, langkah: y ? "setuju" : "tolak", alasan }, akunRekrut(s, izin)),
     kemasan: async (b, y, catatan, s) => putusKemasan({ id: Number(b.id), keputusan: y ? "sah" : "ditolak", catatan }, { id: s.user.id, nama: s.user.name ?? s.user.id }),
     barcode: async (b, y, _alasan, s, izin) => { const a = akunGudang(s, izin); return a ? putusBarcode(Number(b.id), y, a) : TUTUP; },
+    aturan_usaha: async (b, y, catatan, s, izin, hariIni) => (y ? sahkan : kembalikan)({ id: b.id, versi: b.cek, catatan }, aktorAturan(s.user, izin), hariIni),
+    kecuali: async (b, y, catatan, s, izin, hariIni) => putusKecuali({ id: b.id, versi: b.cek, setuju: y, catatan }, aktorAturan(s.user, izin), hariIni),
 };
 const jabatanAkun = async (akunId: string, hariIni: string) => (await baris<{ jabatan: string }>(sql`SELECT j.nama AS jabatan FROM hr.karyawan k JOIN hr.tugas t ON t.karyawan_id = k.id AND t.jenis = 'utama' AND ${berlakuPada(hariIni)} JOIN hr.jabatan j ON j.id = t.jabatan_id WHERE k.user_id = ${akunId} AND k.digabung_ke IS NULL LIMIT 1`))[0]?.jabatan ?? "";
 const HILANG = tolak(409, "Pengajuan ini sudah diputuskan atau ditarik. Muat ulang layar."), P = persetujuanPutus;

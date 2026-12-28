@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BAWAAN, kosakata } from "./panduan";
-import { buatKosakata, pasangKembali, periksaKeluar, samarkan } from "./samar";
+import { buatKosakata, pasangKembali, periksaKeluar, samarkan, satukanAngka } from "./samar";
 
 test("nama toko, orang, kode, dan angka menjadi sandi; kata umum tetap; sandi dipasang kembali", () => {
     const s = samarkan("Kenapa Toko Melati Jaya kode C-MJ0099 order 1.250.000 tertahan? Tanya Budiman, toko melati jaya lagi", kosakata);
@@ -25,4 +25,8 @@ test("pemeriksaan akhir menolak nominal, kontak, dan nilai asli; tanggal dan per
 test("panduan bawaan aman dikirim: tanpa nominal, kontak, atau nama pemasok", () => {
     const bocor = BAWAAN.filter((a) => a.bolehAi && periksaKeluar(`${a.judul} ${a.isi}`, ["godrej", "reckitt", "heinz", "priskila", "cussons", "surya perkasa"]));
     assert.deepEqual(bocor.map((a) => a.judul), []);
+});
+test("angka berkoma dan berjuta ditulis utuh sebelum disamarkan, bukan terpotong di koma", () => {
+    assert.deepEqual(["di atas 7,5 juta", "di atas 1.5jt", "di atas Rp500rb", "di atas 1.250 juta", "2 miliar", "terpakai 87,5 persen", "1,5 hari", "umur 30,60 hari", "5.000.000", "3 rbg"].map(satukanAngka), ["di atas 7.500.000", "di atas 1.500.000", "di atas Rp500.000", "di atas 1.250.000.000", "2.000.000.000", "terpakai 87.5 persen", "1.5 hari", "umur 30,60 hari", "5.000.000", "3 rbg"]);
+    assert.deepEqual(Object.values(samarkan(satukanAngka("di atas 7,5 juta"), kosakata).ganti), ["7.500.000"]);
 });

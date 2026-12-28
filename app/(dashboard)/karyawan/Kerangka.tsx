@@ -32,7 +32,7 @@ export default function Kerangka<B extends string>({ judul, alamat, bagian, awal
             {teks && <MessageStrip tone="pos" onClose={() => setTeks("")}>{teks}</MessageStrip>}
             <Isi di={di} kabar={setTeks} jaga={jaga} buka={buka} />
             {/* Selalu terpasang: saat ditutup, fokus kembali ke isian yang ditinggalkan. */}
-            <ConfirmDialog open={lanjut !== null} onClose={() => setLanjut(null)} title="Tinggalkan isian ini?" description="Yang sudah diisi belum disimpan dan akan hilang." confirmLabel="Tinggalkan" cancelLabel="Lanjut mengisi" tone="negative" onConfirm={() => { setLanjut(null); lanjut?.(); }} />
+            <ConfirmDialog open={lanjut !== null} onClose={() => setLanjut(null)} title="Tinggalkan isian ini?" description="Yang sudah diisi belum disimpan dan akan hilang." confirmLabel="Tinggalkan" cancelLabel="Lanjut mengisi" tone="negative" onConfirm={() => { setLanjut(null); jaga.isian(false); lanjut?.(); }} />
         </div>
     );
 }
