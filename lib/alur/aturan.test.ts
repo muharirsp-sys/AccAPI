@@ -1,7 +1,7 @@
 /* Uji ./aturan: bentuk isian, susunan yang salah, mesin langkah (bersamaan, tiga syarat membuka, mengulang, menutup), percobaan semua jalur, dan pembandingan versi. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bacaLangkah, kembaliKe, kurangCoba, lanjutnya, maju, masihJalan, mulaiAlur, pengembali, periksaAlur, putarUlang, susunGambar, tahanPindah, telusuri, type Langkah, type Tugas, type Tunggu } from "./aturan.ts";
+import { bacaLangkah, ikutUrutan, kembaliKe, kurangCoba, lanjutnya, maju, masihJalan, mulaiAlur, pengembali, periksaAlur, putarUlang, susunGambar, tahanPindah, telusuri, type Langkah, type Tugas, type Tunggu } from "./aturan.ts";
 
 /** "Lengkap>b,c" = lanjut ke b dan c; "Selesai>" = cabang berakhir; "Tolak!" = seluruh pekerjaan berakhir. */
 const l = (kode: string, hasil: string[], tunggu: Partial<Tunggu> = {}): Langkah => ({ kode, nama: kode.toUpperCase(), tugas: "Periksa", petugas: { jenis: "pemulai", id: "", nama: "" }, jam: 4, tunggu: { jenis: "semua", n: 0, ...tunggu }, bersama: null, hasil: hasil.map((h) => { const [nama, ke = ""] = h.replace("!", "").split(">"); return { nama, ke: ke ? ke.split(",") : [], tutup: h.endsWith("!") }; }) });
@@ -97,6 +97,13 @@ test("langkah gabungan tidak terbuka selama ada yang ditolak dan belum selesai d
         const w = [l("a", awal), l("b", ["Ya>c"]), l("c", ["Ya>d,e", ...batal]), l("d", ["Ya>s"]), l("e", ["Ya>s"]), l("s", ["Setuju>", "Tolak>c"])]; assert.deepEqual(susunGambar(w).garis.filter((x) => x.balik).map((x) => x.dari + x.ke), ["sc"]);
         assert.equal(lihat(jalan(w, ["a", "Biasa"], ["b", "Ya"], ["c", "Ya"], ["d", "Ya"])), "e:buka s:tunggu"); assert.equal(lihat(jalan(w, ["a", "Mendesak"], ["s", "Tolak"], ["c", "Ya"], ["e", "Ya"])), "d:buka s2:tunggu"); assert.equal(lanjutnya(w[5].hasil[1], w, "s"), "kembali ke C"); assert.equal(lanjutnya(w[3].hasil[0], w, "d"), "lanjut ke S");
     }
+    // Sama, dan pemeriksa pertamanya juga bisa mengembalikan ke yang memulai.
+    const u = [l("a", ["Biasa>c", "Mendesak>s"]), l("c", ["Ya>d,e", "Kurang>a"]), l("d", ["Ya>s"]), l("e", ["Ya>s", "Tidak perlu>"]), l("s", ["Setuju>", "Tolak>c"])]; assert.deepEqual(susunGambar(u).garis.filter((x) => x.balik).map((x) => x.dari + x.ke), ["ca", "sc"]);
+    assert.equal(lihat(jalan(u, ["a", "Biasa"], ["c", "Ya"])), "d:buka e:buka"); assert.equal(lihat(jalan(u, ["a", "Biasa"], ["c", "Ya"], ["d", "Ya"])), "e:buka s:tunggu"); assert.equal(lihat(jalan(u, ["a", "Biasa"], ["c", "Ya"], ["d", "Ya"], ["e", "Tidak perlu"])), "s:buka");
+    // Pengesahannya keliru ditulis lebih dulu: arahnya terbaca lain, tetapi pemeriksa lain tetap ditunggu, dan percobaannya menyebutkannya.
+    const v = [u[0], u[4], u[1], u[2], u[3]]; assert.equal(lihat(jalan(v, ["a", "Biasa"], ["c", "Ya"])), "d:buka e:buka"); assert.equal(lihat(jalan(v, ["a", "Biasa"], ["c", "Ya"], ["d", "Ya"])), "e:buka s:tunggu"); assert.deepEqual(ikutUrutan(v).map((x) => x.kode), ["s"]); assert.deepEqual([ikutUrutan(m), ikutUrutan(p), ikutUrutan(u).map((x) => x.kode)], [[], [], ["c"]]);
+    // Perbaikan yang hanya mengulang satu cabang tidak menahan cabang lain.
+    const c2 = [a, l("b", [YA, "Tolak>p"]), l("p", ["Beres>b"]), l("c", ["Ya>e"]), l("e", [YA]), l("d", ["Bayar>", "Tolak>a"])]; assert.equal(lihat(jalan(c2, ["a", "Kirim"], ["b", "Tolak"], ["c", "Ya"])), "p:buka e:buka");
     // Dua perbaikan yang terpisah selesai dulu, baru pekerjaannya diperiksa ulang sekali.
     const y = [a, l("b", [YA, "Tolak>p"]), l("c", [YA, "Tolak>q"]), d, l("p", ["Beres>a"]), l("q", ["Beres>a"])]; assert.equal(lihat(jalan(y, ["a", "Kirim"], ["b", "Tolak"], ["c", "Tolak"], ["p", "Beres"])), "q:buka a2:tunggu"); assert.equal(lihat(jalan(y, ["a", "Kirim"], ["b", "Tolak"], ["c", "Tolak"], ["p", "Beres"], ["q", "Beres"])), "a2:buka");
     // Perbaikan yang baru diminta selagi pekerjaannya diulang langsung dimulai, dan pemeriksaan ulangnya menunggu perbaikan itu.
