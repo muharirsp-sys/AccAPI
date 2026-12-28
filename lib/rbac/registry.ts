@@ -178,8 +178,8 @@ export const PERMISSION_REGISTRY = {
     umum: ["kelola", "setuju", "setuju_atas", "bayar", "atur"],
     // Pemasok (owner Q478-Q491): kelola = mendaftarkan, membetulkan, dan mengusulkan rekening atau penggabungan; sahkan = memutuskan usulan orang lain dan menahan pemasok (kunci kapabilitas). Aturan: lib/pemasok/aturan.ts.
     pemasok: ["lihat", "kelola", "sahkan"],
-    // Dokumen (owner Q521, Q541, Q542, Q734-Q742): kelola = mencatat, memperbarui, dan meminjamkan; sahkan = menyatakan berlaku; rahasia = membuka dokumen rahasia orang lain. sahkan dan rahasia = kunci kapabilitas. Aturan: lib/dokumen/aturan.ts.
-    dokumen: ["lihat", "kelola", "sahkan", "rahasia"],
+    // Dokumen (owner Q521, Q541, Q542, Q734-Q742): kelola = mencatat, memperbarui, dan meminjamkan; sahkan = menyatakan berlaku; rahasia = membuka dokumen rahasia orang lain; bagikan = membuat tautan untuk pihak luar (Q743). sahkan, rahasia, dan bagikan = kunci kapabilitas. Aturan: lib/dokumen/aturan.ts.
+    dokumen: ["lihat", "kelola", "sahkan", "rahasia", "bagikan"],
     // Rapat (owner Q764-Q773): buat = menjadwalkan; semua = membaca semua rapat, termasuk direksi, dan memeriksa hasilnya bila ketuanya sudah tidak ada (kunci kapabilitas). Tanpa izin pun tiap akun membuka rapat yang diikutinya. Aturan: lib/rapat/aturan.ts.
     rapat: ["buat", "semua"],
     // Pekerjaan Otomatis (owner Q834-Q843): view = keadaan tiap pekerjaan; atur = menetapkan pemilik dan menjeda. Aturan: lib/otomatis/aturan.ts.
@@ -233,7 +233,7 @@ export const CAPABILITY_KEYS: ReadonlySet<string> = new Set([
     "claim_workflow.tax_review", "karyawan.pribadi", "karyawan.aduan",
     "gaji.lihat", "gaji.kelola", "gaji.periksa", "gaji.sahkan", "gaji.unduh", "gaji.bayar",
     "umum.setuju", "umum.setuju_atas", "umum.bayar",
-    "pemasok.sahkan", "dokumen.sahkan", "dokumen.rahasia", "rapat.semua", "aturan.sahkan", "alur.sahkan",
+    "pemasok.sahkan", "dokumen.sahkan", "dokumen.rahasia", "dokumen.bagikan", "rapat.semua", "aturan.sahkan", "alur.sahkan",
 ]);
 
 const moduleKeys = (mod: PermissionModule) => PERMISSION_REGISTRY[mod].map((a) => `${mod}.${a}`);

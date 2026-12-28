@@ -15,6 +15,7 @@ import type { CaraLepas, HasilCek, HasilHitung, JenisBarang, JenisCatat, JenisGe
 import type { ButirTempat, HasilButir, KelompokRutin, StatusPesan } from "../lib/umum/tempat-aturan";
 import type { BankAccurate, Bentuk, IsiUsul, JenisUsul, KelompokPemasok, StatusPemasok, StatusUsul } from "../lib/pemasok/aturan";
 import type { JenisDokumen, Ringkas, StatusDokumen as DokumenKantor } from "../lib/dokumen/aturan";
+import type { TandaPdf } from "../lib/dokumen/sertifikat";
 import type { IsiBaris, JenisSetuju } from "../lib/persetujuan/aturan";
 import type { Agenda, JenisRapat, Notulen, Peserta, StatusKeputusanRapat, StatusRapat } from "../lib/rapat/aturan";
 import type { HasilPerbaikan, Per, StatusPerbaikan, Ukur, Widget } from "../lib/perbaikan/aturan";
@@ -5015,9 +5016,9 @@ export const umumJejak = pgTable("umum_jejak", {
 }, (t) => [index("idx_umum_jejak_ref").on(t.refId, t.urut)]);
 
 // ---------------------------------------------------------------- pemasok, dokumen, ruangan, biaya rutin (0088)
-/** Berkas asli dokumen dan bukti pemasok (0088); tidak pernah ditimpa. `sidik` = SHA-256 isinya, untuk mengenali berkas yang sama (Q737, Q738). */
+/** Berkas asli dokumen dan bukti pemasok (0088); tidak pernah ditimpa. `sidik` = SHA-256 isinya, untuk mengenali berkas yang sama (Q737, Q738). `tanda` = tanda tangan bersertifikat di dalam PDF-nya (Q801, 0093), dibaca saat disimpan. */
 export const dokumenBerkas = pgTable("dokumen_berkas", {
-    id: uuid("id").primaryKey(), nama: text("nama").notNull(), tipe: text("tipe").notNull(), ukuran: integer("ukuran").notNull(), sidik: text("sidik").notNull(), isi: bytea("isi").notNull(), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(),
+    id: uuid("id").primaryKey(), nama: text("nama").notNull(), tipe: text("tipe").notNull(), ukuran: integer("ukuran").notNull(), sidik: text("sidik").notNull(), isi: bytea("isi").notNull(), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(), tanda: jsonb("tanda").$type<TandaPdf>(),
 }, (t) => [index("idx_dokumen_berkas_sidik").on(t.sidik), check("dokumen_berkas_isi", sql`${t.ukuran} > 0 AND ${t.sidik} ~ '^[0-9a-f]{64}$'`)]);
 /** Satu pemasok (Q478, 0088). `gabungKe` = sudah digabung ke pemasok lain; riwayatnya tetap utuh. `sahNama` kosong = belum diperiksa. */
 export const pemasok = pgTable("pemasok", {
@@ -5050,6 +5051,23 @@ export const dokumen = pgTable("dokumen", {
     status: text("status").$type<DokumenKantor>().notNull().default("diterima"), statusKet: text("status_ket").notNull().default(""), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(), diubahNama: text("diubah_nama").notNull(), diubahPada: waktu("diubah_pada").notNull(),
     putusId: text("putus_id"), putusNama: text("putus_nama"), putusPada: waktu("putus_pada"),
 }, (t) => [uniqueIndex("uq_dokumen_versi").on(t.rangkai, t.versi), uniqueIndex("uq_dokumen_berlaku").on(t.rangkai).where(sql`${t.status} = 'berlaku'`), uniqueIndex("uq_dokumen_tunggu").on(t.rangkai).where(sql`${t.status} = 'diterima'`), index("idx_dokumen_sampai").on(t.sampai).where(sql`${t.status} = 'berlaku'`), check("dokumen_isi", sql`${t.nomor} ~ '^DK-[0-9]{4}-[0-9]{3,}$' AND ${t.versi} > 0 AND btrim(${t.judul}) <> '' AND ${t.jenis} IN ('kontrak', 'izin', 'kendaraan', 'asuransi', 'langganan', 'masuk', 'keluar', 'kebijakan', 'lain') AND (${t.sampai} IS NULL OR ${t.mulai} IS NULL OR ${t.sampai} >= ${t.mulai}) AND NOT (${t.tanpaBatas} AND ${t.sampai} IS NOT NULL) AND (${t.nilai} IS NULL OR ${t.nilai} >= 0) AND ${t.status} IN ('diterima', 'berlaku', 'diganti', 'berakhir', 'ditolak', 'batal') AND (${t.status} NOT IN ('ditolak', 'batal', 'berakhir') OR btrim(${t.statusKet}) <> '') AND (${t.pinjamId} IS NULL) = (${t.pinjamPada} IS NULL) AND jsonb_typeof(${t.ringkas}) = 'object'`)]);
+/** Satu tautan dokumen untuk satu pihak luar (Q743, 0093). Kuncinya dan kode bukanya tidak disimpan, hanya sidiknya. */
+export const dokumenTautan = pgTable("dokumen_tautan", {
+    id: uuid("id").primaryKey(), dokumenId: uuid("dokumen_id").notNull().references(() => dokumen.id), sidik: text("sidik").notNull(), kodeSidik: text("kode_sidik").notNull(), penerima: text("penerima").notNull(), kontak: text("kontak").notNull().default(""),
+    unduh: boolean("unduh").notNull().default(false), minta: boolean("minta").notNull().default(false), sampai: waktu("sampai").notNull(), halaman: integer("halaman").notNull().default(0), salah: integer("salah").notNull().default(0),
+    olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(), cabutNama: text("cabut_nama"), cabutPada: waktu("cabut_pada"), cabutKet: text("cabut_ket").notNull().default(""),
+}, (t) => [uniqueIndex("uq_dokumen_tautan_sidik").on(t.sidik), index("idx_dokumen_tautan_dokumen").on(t.dokumenId), check("dokumen_tautan_isi", sql`${t.sidik} ~ '^[0-9a-f]{64}$' AND ${t.kodeSidik} ~ '^[0-9a-f]{64}$' AND btrim(${t.penerima}) <> '' AND ${t.sampai} > ${t.pada} AND ${t.sampai} <= ${t.pada} + interval '31 days' AND ${t.halaman} >= 0 AND ${t.salah} >= 0 AND (${t.cabutPada} IS NULL) = (${t.cabutNama} IS NULL) AND (${t.cabutPada} IS NULL OR btrim(${t.cabutKet}) <> '')`)]);
+/** Gambar halaman bertanda nama penerima. Turunan dari berkasnya, jadi dibuang saat tautannya ditutup. */
+export const dokumenTautanHalaman = pgTable("dokumen_tautan_halaman", { tautanId: uuid("tautan_id").notNull().references(() => dokumenTautan.id), urut: integer("urut").notNull(), isi: bytea("isi").notNull() }, (t) => [primaryKey({ name: "dokumen_tautan_halaman_pk", columns: [t.tautanId, t.urut] })]);
+/** Setiap pembukaan, unduhan, kode salah, dan persetujuan lewat tautan; hanya bisa ditambah. */
+export const dokumenTautanCatat = pgTable("dokumen_tautan_catat", {
+    id: uuid("id").primaryKey(), tautanId: uuid("tautan_id").notNull().references(() => dokumenTautan.id), jenis: text("jenis").$type<"buka" | "unduh" | "salah" | "setuju">().notNull(), alamat: text("alamat").notNull().default(""), perangkat: text("perangkat").notNull().default(""), pada: waktu("pada").notNull(),
+}, (t) => [index("idx_dokumen_tautan_catat").on(t.tautanId, t.pada), check("dokumen_tautan_catat_isi", sql`${t.jenis} IN ('buka', 'unduh', 'salah', 'setuju')`)]);
+/** Satu orang menyetujui satu berkas (Q801): lewat akunnya dengan sandi, atau lewat tautan. `sidik` = sidik berkas yang disetujui. */
+export const dokumenSetuju = pgTable("dokumen_setuju", {
+    id: uuid("id").primaryKey(), dokumenId: uuid("dokumen_id").notNull().references(() => dokumen.id), sidik: text("sidik").notNull(), userId: text("user_id"), tautanId: uuid("tautan_id").references(() => dokumenTautan.id), nama: text("nama").notNull(), jabatan: text("jabatan").notNull().default(""), pernyataan: text("pernyataan").notNull(),
+    alamat: text("alamat").notNull().default(""), perangkat: text("perangkat").notNull().default(""), pada: waktu("pada").notNull(),
+}, (t) => [uniqueIndex("uq_dokumen_setuju_akun").on(t.dokumenId, t.userId).where(sql`${t.userId} IS NOT NULL`), uniqueIndex("uq_dokumen_setuju_tautan").on(t.tautanId).where(sql`${t.tautanId} IS NOT NULL`), check("dokumen_setuju_isi", sql`num_nonnulls(${t.userId}, ${t.tautanId}) = 1 AND ${t.sidik} ~ '^[0-9a-f]{64}$' AND btrim(${t.nama}) <> '' AND btrim(${t.pernyataan}) <> ''`)]);
 /** Ruangan kantor dan gudang (Q536). */
 export const umumRuang = pgTable("umum_ruang", {
     id: uuid("id").primaryKey(), nama: text("nama").notNull(), kapasitas: integer("kapasitas"), picId: uuid("pic_id"), bisaDipesan: boolean("bisa_dipesan").notNull().default(false), ket: text("ket").notNull().default(""), aktif: boolean("aktif").notNull().default(true),

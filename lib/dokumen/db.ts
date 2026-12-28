@@ -1,6 +1,6 @@
 /*
  * Tujuan: Menulis pusat dokumen (owner Q521, Q541, Q542, Q734-Q742): mencatat, memperbarui sebagai versi baru, mengesahkan, mengakhiri, dan melacak dokumen fisiknya. Versi lama tetap berlaku sampai versi barunya disahkan, dan berkas aslinya tidak pernah ditimpa.
- * Caller: app/api/dokumen. Uji: ../pemasok/pemasok-pg.test.ts. Dependensi: ./aturan, ./berkas, lib/umum/dasar (kunci, catat), lib/hr/dasar. Main Functions: akunDokumen, simpanDokumen, langkahDokumen, aturDokumen, pinjamDokumen, terimaLagi.
+ * Caller: app/api/dokumen, ./luar. Uji: ../pemasok/pemasok-pg.test.ts. Dependensi: ./aturan, ./berkas, lib/umum/dasar (kunci, catat), lib/hr/dasar. Main Functions: akunDokumen, simpanDokumen, langkahDokumen, aturDokumen, pinjamDokumen, terimaLagi.
  * Side Effects: tulis dokumen, dokumen_berkas, umum_jejak (ref_id = rangkai).
  */
 import { and, eq, ne, notInArray, sql } from "drizzle-orm";
@@ -16,17 +16,17 @@ import { siapkanAsli, simpanAsli } from "./berkas";
 
 export type AktorDokumen = { id: string; nama: string; karyawanId: string | null; hak: HakDokumen };
 type Dokumen = typeof dokumen.$inferSelect;
-export const hakDokumen = (izin: ReadonlySet<string>): HakDokumen => ({ lihat: izin.has(IZIN_DOKUMEN.lihat), kelola: izin.has(IZIN_DOKUMEN.kelola), sahkan: izin.has(IZIN_DOKUMEN.sahkan), rahasia: izin.has(IZIN_DOKUMEN.rahasia) });
+export const hakDokumen = (izin: ReadonlySet<string>): HakDokumen => ({ lihat: izin.has(IZIN_DOKUMEN.lihat), kelola: izin.has(IZIN_DOKUMEN.kelola), sahkan: izin.has(IZIN_DOKUMEN.sahkan), rahasia: izin.has(IZIN_DOKUMEN.rahasia), bagikan: izin.has(IZIN_DOKUMEN.bagikan) });
 export const akunDokumen = async (session: { user: { id: string; name?: string | null } }, izin: ReadonlySet<string>): Promise<AktorDokumen> => ({ id: session.user.id, nama: session.user.name ?? session.user.id, karyawanId: (await karyawanAkun(session.user.id))?.id ?? null, hak: hakDokumen(izin) });
 const PETUGAS = tolak(403, "Dokumen dicatat petugas dokumen.");
 /** null = tidak ada, atau akun ini tidak boleh membukanya. */
-async function muat(tx: Pick<Tx, "select">, id: string, a: AktorDokumen): Promise<Dokumen | null> {
+export async function muatDokumen(tx: Pick<Tx, "select">, id: string, a: AktorDokumen): Promise<Dokumen | null> {
     const [d] = await tx.select().from(dokumen).where(eq(dokumen.id, id));
     return d && bolehBuka(d, a) ? d : null;
 }
-const sebut = (d: Pick<Dokumen, "nomor" | "versi">) => `${d.nomor}${d.versi > 1 ? ` versi ${d.versi}` : ""}`;
+export const sebutDokumen = (d: Pick<Dokumen, "nomor" | "versi">) => `${d.nomor}${d.versi > 1 ? ` versi ${d.versi}` : ""}`;
 /** Setiap catatan membawa versi yang dibicarakannya, supaya catatan versi rahasia bisa disembunyikan dari yang tidak boleh membukanya. */
-const catatVersi = (tx: Tx, d: Pick<Dokumen, "id" | "rangkai">, ket: string, a: AktorDokumen, isi: object | null = null) => catat(tx, d.rangkai, ket, a, { versi: d.id, ...isi });
+export const catatVersi = (tx: Tx, d: Pick<Dokumen, "id" | "rangkai">, ket: string, a: { id: string; nama: string }, isi: object | null = null) => catat(tx, d.rangkai, ket, a, { versi: d.id, ...isi });
 const tglAda = (v: unknown) => (v ? tanggal(v) : null);
 /** Versi lain yang kerahasiaannya berbeda. Yang ditolak atau dibatalkan tidak ikut dibuka: isinya tidak pernah berlaku. */
 const rahasiaLain = (rangkai: string, rahasia: boolean) => and(eq(dokumen.rangkai, rangkai), ne(dokumen.rahasia, rahasia), rahasia ? undefined : notInArray(dokumen.status, ["ditolak", "batal"]));
@@ -61,9 +61,9 @@ export async function simpanDokumen(v: Isian, f: BerkasMasuk | null, a: AktorDok
         const [ada] = await tx.select().from(dokumen).where(eq(dokumen.id, id)), pada = new Date(), semua = { ...isi, ringkas };
         if (baru && ada) return ada.olehId === a.id && isiSama(ada, semua) ? { id, nomor: ada.nomor } : SUDAH_ADA;
         if (!baru && (!ada || !bolehBuka(ada, a))) return TIADA;
-        if (ada && ada.status !== "diterima") return tolak(409, `${sebut(ada)} sudah ${STATUS_DOKUMEN[ada.status].toLowerCase()}. Perubahan isinya dicatat sebagai versi baru.`);
+        if (ada && ada.status !== "diterima") return tolak(409, `${sebutDokumen(ada)} sudah ${STATUS_DOKUMEN[ada.status].toLowerCase()}. Perubahan isinya dicatat sebagai versi baru.`);
         if (ada && ada.diubahPada.toISOString() !== v.versi) return BERUBAH;
-        const lama = gantiId ? await muat(tx, gantiId, a) : null;
+        const lama = gantiId ? await muatDokumen(tx, gantiId, a) : null;
         if (gantiId && !lama) return TIADA;
         if (lama && lama.status !== "berlaku") return BERUBAH;
         const rangkai = ada?.rangkai ?? lama?.rangkai ?? id;
@@ -75,13 +75,13 @@ export async function simpanDokumen(v: Isian, f: BerkasMasuk | null, a: AktorDok
         const [kembar] = await baris<{ nomor: string; versi: number; rahasia: boolean; picId: string | null; olehId: string; berkas: boolean; satu: boolean }>(sql`SELECT d.nomor, d.versi, d.rahasia, d.pic_id AS "picId", d.oleh_id AS "olehId", coalesce(b.sidik = ${berkas?.sidik ?? null}, false) AS berkas, d.rangkai = ${rangkai}::uuid AS satu FROM dokumen d LEFT JOIN dokumen_berkas b ON b.id = d.berkas_id
             WHERE d.id <> ${id}::uuid AND d.status NOT IN ('ditolak', 'batal') AND (b.sidik = ${berkas?.sidik ?? null} OR (d.rangkai <> ${rangkai}::uuid AND ${isi.nomorAsli} <> '' AND upper(d.nomor_asli) = ${isi.nomorAsli.toUpperCase()} AND upper(d.dari) = ${isi.dari.toUpperCase()})) ORDER BY berkas DESC, d.pada DESC LIMIT 1`, tx), terlihat = kembar && bolehBuka(kembar, a);
         // Dokumen rahasia tidak disebut nomornya kepada yang tidak boleh membukanya.
-        if (kembar && !beda) return tolak(409, `${kembar.berkas ? "Berkasnya sama persis" : "Nomor surat dan pengirimnya sama"} dengan ${terlihat ? sebut(kembar) : "dokumen yang tidak bisa Anda buka"}. ${!terlihat ? "Tanyakan ke yang diberi izin dokumen rahasia, atau tulis bedanya." : kembar.satu ? "Lampirkan berkas versi barunya, atau tulis bedanya." : "Kalau suratnya memang sama, catat \"Diterima lagi\" di sana. Kalau berbeda, tulis bedanya."}`);
+        if (kembar && !beda) return tolak(409, `${kembar.berkas ? "Berkasnya sama persis" : "Nomor surat dan pengirimnya sama"} dengan ${terlihat ? sebutDokumen(kembar) : "dokumen yang tidak bisa Anda buka"}. ${!terlihat ? "Tanyakan ke yang diberi izin dokumen rahasia, atau tulis bedanya." : kembar.satu ? "Lampirkan berkas versi barunya, atau tulis bedanya." : "Kalau suratnya memang sama, catat \"Diterima lagi\" di sana. Kalau berbeda, tulis bedanya."}`);
         const tertutup = (ada ?? lama)?.rahasia ?? isi.rahasia, tolakRahasia = await bolehDibuka(tx, rangkai, isi.rahasia, a);
         if (tolakRahasia) return tolakRahasia;
-        const berkasId = await simpanAsli(tx, berkas, a), tambah = { ...semua, tanggal: isi.tanggal, diubahNama: a.nama, diubahPada: pada, ...(berkasId ? { berkasId } : {}) }, akhiran = `${tertutup === isi.rahasia ? "" : isi.rahasia ? " Versi ini rahasia." : " Versi ini tidak rahasia."}${beda ? ` Mirip dengan ${terlihat && !kembar.rahasia ? sebut(kembar) : "dokumen lain"}: ${beda}` : ""}`;
+        const berkasId = await simpanAsli(tx, berkas, a), tambah = { ...semua, tanggal: isi.tanggal, diubahNama: a.nama, diubahPada: pada, ...(berkasId ? { berkasId } : {}) }, akhiran = `${tertutup === isi.rahasia ? "" : isi.rahasia ? " Versi ini rahasia." : " Versi ini tidak rahasia."}${beda ? ` Mirip dengan ${terlihat && !kembar.rahasia ? sebutDokumen(kembar) : "dokumen lain"}: ${beda}` : ""}`;
         if (ada) {
             await tx.update(dokumen).set(tambah).where(eq(dokumen.id, id));
-            await catatVersi(tx, ada, `Catatan ${sebut(ada)} dibetulkan.${berkasId ? " Berkasnya diganti, yang lama tetap tersimpan." : ""}${akhiran}`, a, { lama: Object.fromEntries(Object.keys(semua).map((k) => [k, ada[k as keyof typeof semua]])), berkasLama: berkasId ? ada.berkasId : undefined });
+            await catatVersi(tx, ada, `Catatan ${sebutDokumen(ada)} dibetulkan.${berkasId ? " Berkasnya diganti, yang lama tetap tersimpan." : ""}${akhiran}`, a, { lama: Object.fromEntries(Object.keys(semua).map((k) => [k, ada[k as keyof typeof semua]])), berkasLama: berkasId ? ada.berkasId : undefined });
             return { id, nomor: ada.nomor };
         }
         const versi = lama ? (await baris<{ n: number }>(sql`SELECT max(versi) + 1 AS n FROM dokumen WHERE rangkai = ${rangkai}::uuid`, tx))[0].n : 1, nomor = lama?.nomor ?? await nomorDokumen(tx, hariIni);
@@ -100,7 +100,7 @@ export async function langkahDokumen(v: Isian, a: AktorDokumen, hariIni: string)
     if (!id || !Object.hasOwn(KE_STATUS, langkah)) return ASING;
     return jalankan(async (tx) => {
         await kunci(tx);
-        const d = await muat(tx, id, a), pada = new Date();
+        const d = await muatDokumen(tx, id, a), pada = new Date();
         let tutup = "";
         if (!d) return TIADA;
         const salah = alurDokumen(d.status, langkah, { pencatat: d.olehId === a.id, kelola: a.hak.kelola, sahkan: a.hak.sahkan }, ket);
@@ -118,7 +118,7 @@ export async function langkahDokumen(v: Isian, a: AktorDokumen, hariIni: string)
             tutup = await samakanRahasia(tx, d.rangkai, d.rahasia, a, pada);
         }
         await tx.update(dokumen).set({ status: KE_STATUS[langkah], statusKet: ket, putusId: a.id, putusNama: a.nama, putusPada: pada, diubahPada: pada, diubahNama: a.nama }).where(eq(dokumen.id, id));
-        await catatVersi(tx, d, `${sebut(d)} ${{ sah: "disahkan dan berlaku", tolak: "ditolak", batal: "dibatalkan", akhiri: "diakhiri" }[langkah]}${ket ? `. ${ket}` : ""}${tutup && !/[.!?]$/.test(ket) ? "." : ""}${tutup}`, a);
+        await catatVersi(tx, d, `${sebutDokumen(d)} ${{ sah: "disahkan dan berlaku", tolak: "ditolak", batal: "dibatalkan", akhiri: "diakhiri" }[langkah]}${ket ? `. ${ket}` : ""}${tutup && !/[.!?]$/.test(ket) ? "." : ""}${tutup}`, a);
         return { id };
     });
 }
@@ -130,7 +130,7 @@ export async function aturDokumen(v: Isian, a: AktorDokumen, hariIni: string): P
     if (isi.evaluasi === "") return tolak(400, "Tanggal ditinjaunya belum benar.");
     return jalankan(async (tx) => {
         await kunci(tx);
-        const d = await muat(tx, id, a);
+        const d = await muatDokumen(tx, id, a);
         if (!d) return TIADA;
         if (d.status !== "berlaku" || d.diubahPada.toISOString() !== v.versi) return BERUBAH;
         const orang = isi.picId && isi.picId !== d.picId ? await karyawanAktif(tx, isi.picId, hariIni) : null;
@@ -141,7 +141,7 @@ export async function aturDokumen(v: Isian, a: AktorDokumen, hariIni: string): P
         if (tolakRahasia) return tolakRahasia;
         if (isi.rahasia !== d.rahasia) await samakanRahasia(tx, d.rangkai, isi.rahasia, a, pada);
         await tx.update(dokumen).set({ ...isi, diubahNama: a.nama, diubahPada: pada }).where(eq(dokumen.id, id));
-        await catatVersi(tx, d, `${sebut(d)}: ${ubah.join(", ")}`, a, isi.ket !== d.ket ? { ketLama: d.ket } : null);
+        await catatVersi(tx, d, `${sebutDokumen(d)}: ${ubah.join(", ")}`, a, isi.ket !== d.ket ? { ketLama: d.ket } : null);
         return { id };
     });
 }
@@ -153,7 +153,7 @@ export async function pinjamDokumen(v: Isian, a: AktorDokumen, hariIni: string):
     if (karyawanId ? !ket : !simpanDi) return tolak(400, karyawanId ? "Tulis untuk apa dokumennya dipinjam." : "Isi tempat dokumennya disimpan lagi.");
     return jalankan(async (tx) => {
         await kunci(tx);
-        const d = await muat(tx, id, a);
+        const d = await muatDokumen(tx, id, a);
         if (!d) return TIADA;
         if (karyawanId) {
             if (d.pinjamId) return d.pinjamId === karyawanId && d.pinjamKet === ket ? { id } : tolak(409, "Dokumen aslinya masih dipinjam. Catat dulu pengembaliannya.");
@@ -161,12 +161,12 @@ export async function pinjamDokumen(v: Isian, a: AktorDokumen, hariIni: string):
             const orang = await karyawanAktif(tx, karyawanId, hariIni);
             if (!orang) return tolak(409, "Karyawan itu tidak ditemukan atau sudah tidak bekerja.");
             await tx.update(dokumen).set({ pinjamId: karyawanId, pinjamPada: pada, pinjamKet: ket, diubahPada: pada, diubahNama: a.nama }).where(eq(dokumen.id, id));
-            await catatVersi(tx, d, `Dokumen asli ${sebut(d)} dipinjam ${orang.nama} dari ${d.simpanDi}. ${ket}`, a);
+            await catatVersi(tx, d, `Dokumen asli ${sebutDokumen(d)} dipinjam ${orang.nama} dari ${d.simpanDi}. ${ket}`, a);
             return { id };
         }
         if (!d.pinjamId) return d.simpanDi === simpanDi ? { id } : tolak(409, "Dokumen aslinya tidak sedang dipinjam. Muat ulang layar.");
         await tx.update(dokumen).set({ pinjamId: null, pinjamPada: null, pinjamKet: "", simpanDi, diubahPada: pada, diubahNama: a.nama }).where(eq(dokumen.id, id));
-        await catatVersi(tx, d, `Dokumen asli ${sebut(d)} kembali, disimpan di ${simpanDi}${ket ? `. ${ket}` : ""}`, a);
+        await catatVersi(tx, d, `Dokumen asli ${sebutDokumen(d)} kembali, disimpan di ${simpanDi}${ket ? `. ${ket}` : ""}`, a);
         return { id };
     });
 }
@@ -179,7 +179,7 @@ export async function terimaLagi(v: Isian, a: AktorDokumen, hariIni: string): Pr
     if (!tgl || tgl > hariIni) return tolak(400, "Isi tanggal diterimanya, paling lambat hari ini.");
     return jalankan(async (tx) => {
         await kunci(tx);
-        const d = await muat(tx, id, a), kalimat = `Diterima lagi ${tanggalWita(tgl)} lewat ${lewat} dari ${dari}${ket ? `. ${ket}` : ""}`;
+        const d = await muatDokumen(tx, id, a), kalimat = `Diterima lagi ${tanggalWita(tgl)} lewat ${lewat} dari ${dari}${ket ? `. ${ket}` : ""}`;
         if (!d) return TIADA;
         if (!(await baris(sql`SELECT 1 FROM umum_jejak WHERE ref_id = ${d.rangkai}::uuid AND ket = ${kalimat} LIMIT 1`, tx)).length) await catatVersi(tx, d, kalimat, a);
         return { id };

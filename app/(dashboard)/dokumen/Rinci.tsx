@@ -1,5 +1,5 @@
 /*
- * Tujuan: Satu dokumen (owner Q734-Q742): isinya, masa berlaku, tempat dokumen aslinya, semua versi beserta perubahannya, dan riwayatnya.
+ * Tujuan: Satu dokumen (owner Q734-Q742): isinya, masa berlaku, tempat dokumen aslinya, persetujuan dan tautan pihak luarnya, semua versi beserta perubahannya, dan riwayatnya.
  * Caller: ./Dokumen. Dependensi: GET ?bagian=rinci /api/dokumen, ./Isian. Main Functions: Rinci (default). Side Effects: HTTP.
  */
 "use client";
@@ -15,6 +15,7 @@ import { ISIAN, JENIS_DOKUMEN, STATUS_DOKUMEN, bedaVersi, type LangkahDokumen } 
 import { tanggalWita, waktuWita } from "@/lib/tampil";
 import { Berkas, LencanaDokumen, LencanaMasa, masaPenuh, sisaTeks, useDokumen, type D, type Dasar, type IsiRinci } from "./bersama";
 import { FormAtur, FormDokumen, FormLagi, FormLangkah, FormPinjam } from "./Isian";
+import { Persetujuan, Tautan } from "./Luar";
 
 type Di = "betulkan" | "versi" | "atur" | "pinjam" | "lagi" | { langkah: LangkahDokumen };
 const TAMPIL = { uang: (n: number | null) => (n === null ? "" : uang(n)), tanggal: (t: string | null) => (t ? tanggalWita(t) : "") };
@@ -45,6 +46,8 @@ export default function Rinci({ id, di: tujuan, kabar, jaga, buka, onKembali }: 
                     </span>
                 </div>
             </Section>
+            <Persetujuan d={d} luar={r.luar} jaga={jaga} onJadi={jadi} />
+            <Tautan key={d.id} d={d} luar={r.luar} bagikan={hak.bagikan} jaga={jaga} onJadi={jadi} />
             {versi.length > 1 && <Section title="Semua versi"><ul style={POLOS}>{versi.map((v, i) => { const lama = versi.slice(i + 1).find((x) => x.status !== "ditolak" && x.status !== "batal"), ubahan = lama ? bedaVersi(v.jenis, lama, v, TAMPIL) : []; return (
                 <Baris key={v.id} judul={`Versi ${v.versi}${v.id === d.id ? ", sedang dibuka" : ""}`} ket={`Masa berlaku ${masaPenuh(v).replace(/^[A-Z]/, (h) => h.toLowerCase())}. Dicatat ${v.oleh}, ${waktuWita(v.pada)} WITA`} lencana={<LencanaDokumen s={v.status} />}>
                     {ubahan.length > 0 && <div className="fi-small"><b>Yang berubah dari versi {lama!.versi}</b><ul className="fi-titik">{ubahan.map((b) => <li key={b.nama} style={{ overflowWrap: "anywhere" }}>{b.nama}: {b.lama || "kosong"} menjadi {b.baru || "kosong"}</li>)}</ul></div>}

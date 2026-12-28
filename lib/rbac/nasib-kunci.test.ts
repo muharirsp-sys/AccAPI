@@ -161,6 +161,7 @@ const DAFTAR_PUTIH: Record<string, string> = {
     "super-ai/route.ts": "bertanya ke SuPer AI terbuka untuk semua akun; hanya menyimpan percakapan milik akun itu, izin tiap data diperiksa keahliannya (lib/super-ai/asisten)",
     "super-ai/ingatan/route.ts": "preferensi dan riwayat MILIK akun itu sendiri (WHERE user_id = akun sesi)",
     "super-ai/umpan/route.ts": "POST = penilaian atas nama akun sendiri; PATCH (menutup laporan) memeriksa super_ai.panduan",
+    "berbagi/route.ts": "penerima dokumen di luar perusahaan, tanpa akun: kunci tautan 256 bit + kode 6 angka yang terkunci sesudah 5 kali salah (lib/dokumen/luar lewatKode); hanya satu dokumen itu, dan yang ditulis hanya catatan buka serta persetujuannya",
     "webhook/accurate/route.ts": "webhook Accurate: allowlist IP + verifikasi, bukan sesi pengguna",
 };
 // `izin.has(` = kunci efektif dari akunSuperAi (lib/super-ai/akun), hasil resolveRequestPermissions yang sama dengan `perms.has(`.
