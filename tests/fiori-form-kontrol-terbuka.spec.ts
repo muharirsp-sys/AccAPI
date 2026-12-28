@@ -102,6 +102,12 @@ test("check-in tanpa sinyal yang kemudian ditolak server tidak mengurung Sales: 
     await page.getByRole("navigation", { name: "Navigasi utama" }).getByRole("link").nth(1).click(); await expect(tahan(page)).toBeHidden();
 });
 
+test("keluar akun yang gagal karena tanpa sinyal tidak membuka kunci kunjungan", async ({ page }) => {
+    const sv = await palsu(page); await page.route("**/api/auth/sign-out", (r) => r.abort("internetdisconnected")); await checkin(page); sv.sinyal = false;
+    await page.getByRole("button", { name: /^Menu profil/ }).click(); await page.getByRole("button", { name: /^Keluar/ }).click(); await expect(page.getByText("Keluar belum berhasil.")).toBeVisible(NAV);
+    await page.goto(LAIN, NAV); await expect(page.locator("main").getByRole("heading", { name: "Selesaikan kunjungan dulu" })).toBeVisible(NAV);
+});
+
 test("SPV yang check-in atas nama Sales tetap bisa membuka menu lain", async ({ page }) => {
     await palsu(page, { sales: false }); await page.setViewportSize({ width: 390, height: 844 });
     await checkin(page); await page.locator("main").getByRole("link", { name: "Rute hari ini" }).first().click(); await page.waitForURL(/\/form-kontrol\?tab=ao/, NAV); await expect(tahan(page)).toBeHidden();
@@ -111,6 +117,8 @@ for (const lebar of [320, 344, 390]) test(`ponsel ${lebar} px: layar tahan dan d
     const ctx = await browser.newContext({ viewport: { width: lebar, height: 860 }, hasTouch: true, isMobile: true }), page = await ctx.newPage();
     await palsu(page, { masuk: new Date().toISOString() });
     const cek = async (nama: string) => {
+        // Dialog membuka dengan gerakan membesar; diukur sesudah gerakannya selesai.
+        await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => null))));
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), nama).toBeLessThanOrEqual(0);
         for (const t of await page.locator("main .fi-btn:visible, dialog[open] .fi-btn:visible").all()) { const b = (await t.boundingBox())!; expect(b.height, `${nama}: ${await t.innerText()}`).toBeGreaterThanOrEqual(43.5); expect(b.x + b.width, nama).toBeLessThanOrEqual(lebar); }
         await potret(page, `${lebar}-${nama}`);

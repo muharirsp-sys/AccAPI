@@ -5,7 +5,7 @@
 import { sql } from "drizzle-orm";
 import { baris } from "@/lib/gudang/db";
 
-export type BarisUntungModal = { divisi: string; bersih: number; untung: number; piutang: number; persediaan: number; utang: number; modal: number; /** Untung 28 hari dibagi modal; null = tidak ada uang sendiri yang tertahan. */ hasil: number | null; /** Untungnya di atas rata-rata divisi, tetapi hasil modalnya di bawah seluruh perusahaan. */ berat: boolean };
+export type BarisUntungModal = { divisi: string; bersih: number; untung: number; piutang: number; persediaan: number; utang: number; modal: number; /** Untung 28 hari dibagi modal; null = tidak ada uang sendiri yang tertahan. */ hasil: number | null; /** Untungnya di atas rata-rata divisi yang menjual, tetapi hasil modalnya di bawah seluruh perusahaan. */ berat: boolean };
 /** Yang modalnya ada tetapi 28 hari ini tidak menjual apa-apa tetap ikut: uangnya tetap tertahan, dan jumlahnya harus sama dengan seluruh perusahaan. */
 export async function untungModal(): Promise<{ bulan: number; rows: BarisUntungModal[]; semua: BarisUntungModal | null }> {
     const r = await baris<Omit<BarisUntungModal, "modal" | "hasil" | "berat"> & { bulan: number }>(sql`WITH b AS (SELECT DISTINCT bulan FROM kas_modal ORDER BY bulan DESC LIMIT 3), n AS (SELECT count(*)::int AS n FROM b),
@@ -15,7 +15,7 @@ export async function untungModal(): Promise<{ bulan: number; rows: BarisUntungM
     if (!r.length) return { bulan: 0, rows: [], semua: null };
     const lengkap = ({ divisi, bersih, untung, piutang, persediaan, utang }: (typeof r)[number]): BarisUntungModal => { const modal = piutang + persediaan - utang; return { divisi: divisi === "?" ? "Divisi belum diketahui" : divisi, bersih, untung, piutang, persediaan, utang, modal, hasil: modal > 0 ? untung / modal : null, berat: false }; };
     const jumlah = (k: "bersih" | "untung" | "piutang" | "persediaan" | "utang") => r.reduce((t, x) => t + x[k], 0);
-    const semua = lengkap({ divisi: "", bersih: jumlah("bersih"), untung: jumlah("untung"), piutang: jumlah("piutang"), persediaan: jumlah("persediaan"), utang: jumlah("utang"), bulan: r[0].bulan }), rata = semua.untung / r.length;
+    const semua = lengkap({ divisi: "", bersih: jumlah("bersih"), untung: jumlah("untung"), piutang: jumlah("piutang"), persediaan: jumlah("persediaan"), utang: jumlah("utang"), bulan: r[0].bulan }), rata = semua.untung / Math.max(1, r.filter((x) => x.bersih !== 0).length);
     return { bulan: r[0].bulan, semua, rows: r.map(lengkap).map((x) => ({ ...x, berat: x.untung >= rata && x.hasil !== null && semua.hasil !== null && x.hasil < semua.hasil })) };
 }
 export type IsiUntungModal = Awaited<ReturnType<typeof untungModal>>;

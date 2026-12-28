@@ -375,6 +375,9 @@ test("Q302: untung dibanding modal kerja rata-rata, dan yang modalnya terlalu be
     // Modal tanpa penjualan 28 hari ini, dan yang pemasoknya belum dikenali, tetap masuk jumlah perusahaan.
     await isi("DIVISI DIAM", 0, 0, 900, 0); await isi("?", 0, 0, 0, 600); const l = await ok(get("lihat", "bagian=modal")); assert.equal(l.semua.modal, 2_500_300); assert.equal(l.semua.untung, d.semua.untung); assert.deepEqual(l.rows.filter((r: J) => r.untung === 0).map((r: J) => [r.divisi, r.modal, r.hasil, r.berat]), [["Divisi belum diketahui", -200, null, false], ["DIVISI DIAM", 300, 0, false]]);
     await q(`UPDATE kas_modal SET utang = 1e9 WHERE divisi = $1`, [b.kunci]); assert.equal((await ok(get("lihat", "bagian=modal"))).rows.find((r: J) => r.divisi === b.kunci).hasil, null, "utang melebihi piutang dan persediaan: tidak ada modal sendiri");
+    // Divisi yang tidak menjual tidak menurunkan rata-rata untung, jadi divisi berpenghasilan kecil tidak ikut ditandai bermodal terlalu besar.
+    for (let i = 0; i < 30; i++) await isi(`DIAM ${i}`, 0, 1, 0, 0); await q(`UPDATE kas_modal SET utang = 0, piutang = 1e9 WHERE divisi = $1`, [b.kunci]);
+    const k = await ok(get("lihat", "bagian=modal")), kecil = k.rows.find((r: J) => r.divisi === b.kunci); assert.ok(kecil.hasil < k.semua.hasil && kecil.untung > k.semua.untung / k.rows.length); assert.equal(kecil.berat, false);
 });
 
 test("Q275: satu bagian yang gagal dibaca tidak menutup yang lain, dan hanya layar yang boleh dibuka yang diberi tautan", { skip }, async () => {

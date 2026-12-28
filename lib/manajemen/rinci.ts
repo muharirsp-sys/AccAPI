@@ -1,5 +1,5 @@
 /*
- * Tujuan: Perkiraan penjualan sampai principal, kategori, barang, toko, dan kota (owner Q324), serta hal yang ikut memengaruhinya (Q325, Q326). Dihitung malam hari supaya layarnya langsung terisi.
+ * Tujuan: Perkiraan penjualan sampai principal, kategori, barang, toko, dan kota (owner Q324), serta hal yang ikut memengaruhinya (Q325, Q326). Dihitung di belakang layar supaya layarnya langsung terisi.
  * Caller: ./jadwal (hitungRinci), app/api/manajemen (perkiraanRinci, pengaruh). Uji: ./manajemen-pg.test.ts, ./aturan.test.ts (ramalRinci). Dependensi: ./ramal, ./hitung (tokoSql lewat lib/kas/ramal), lib/profil-principal/peta, lib/stok/db.
  * Main Functions: hitungRinci, perkiraanRinci, pengaruh. Side Effects: hitungRinci mengisi ulang ramal_rinci.
  */

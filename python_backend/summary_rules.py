@@ -478,23 +478,31 @@ def calculate(programs, raw_lines, order_date, channel, outlet_classes=(), known
     return hasil
 
 
-def _program_baris(calon, persen):
-    """Program yang benar-benar memotong satu baris: urutan seperti `calculate` (yang lebih dulu menang, yang tidak bisa digabung berdiri sendiri),
-    dan rantai persennya harus sama dengan yang tersimpan di baris itu. None = tidak ada susunan yang cocok."""
+def _susunan(calon, persen):
+    """Semua susunan program yang rantai persennya sama dengan yang tersimpan di satu baris. Yang tidak bisa digabung berdiri sendiri, seperti `calculate`."""
     if not persen:
-        return []
+        yield []
+        return
     if not calon:
-        return None
+        return
     (gabung, tahap), sisa = calon[0], list(persen)
     for p, _ in tahap:
         if p not in sisa:
-            return _program_baris(calon[1:], persen)
+            break
         sisa.remove(p)
-    if gabung or not sisa:
-        lanjut = _program_baris([c for c in calon[1:] if c[0]], sisa)
-        if lanjut is not None:
-            return tahap + lanjut
-    return _program_baris(calon[1:], persen)
+    else:
+        if gabung or not sisa:
+            yield from (tahap + lanjut for lanjut in _susunan([c for c in calon[1:] if c[0]], sisa))
+    yield from _susunan(calon[1:], persen)
+
+
+def _porsi_principal(rantai):
+    """Bagian principal dari potongan berantai ini, 0 sampai 1."""
+    sisa, milik = Decimal(1), Decimal(0)
+    for p, principal in rantai:
+        potong = sisa * p / 100
+        sisa, milik = sisa - potong, milik + (potong if principal else 0)
+    return milik / (1 - sisa) if sisa < 1 else Decimal(0)
 
 
 def dukungan_principal(rules, result):
@@ -502,8 +510,8 @@ def dukungan_principal(rules, result):
 
     `rules` = aturan yang dipakai order itu (pratinjau maupun yang sudah dibekukan), `result` = hasil `calculate`. Beban kosong = principal,
     sama dengan `jenis_posisi`; potongan rupiah (`cash`) = principal. Programnya dicari per baris, karena program yang memuat kode itu belum tentu
-    memotongnya (tidak bisa digabung, kuota habis). Rantai persen yang tidak bisa dijelaskan = tidak dianggap diganti, supaya untung tidak
-    terlihat lebih besar dari sebenarnya. Tidak mengubah `result`, jadi sidik order tidak ikut berubah.
+    memotongnya (tidak bisa digabung, belum sampai batas, kuota habis). Beberapa program berpersen sama = dipakai yang porsi principalnya paling
+    kecil, dan rantai persen yang tidak bisa dijelaskan = tidak dianggap diganti, supaya untung tidak terlihat lebih besar dari sebenarnya. Tidak mengubah `result`, jadi sidik order tidak ikut berubah.
     """
     program, calon, hasil = {rule["id"]: rule for rule in rules}, [], {}
     for pakai in result.get("applications") or []:
@@ -515,12 +523,8 @@ def dukungan_principal(rules, result):
             calon.append((set(aturan.get("codes") or []), (bool(aturan.get("stacking")), tahap)))
     for line in result.get("lines") or []:
         rupiah = number(line.get("cash") or 0)
-        rantai = _program_baris([c for kode, c in calon if line["code"] in kode], [number(p) for p in line.get("percents") or [] if number(p) > 0])
-        sisa, persen, milik = Decimal(1), Decimal(0), Decimal(0)
-        for p, principal in rantai or []:
-            potong = sisa * p / 100
-            sisa, persen, milik = sisa - potong, persen + potong, milik + (potong if principal else 0)
-        nilai = rupiah + ((number(line["gross"]) - number(line["net"]) - rupiah) * milik / persen if persen else 0)
+        rantai = _susunan([c for kode, c in calon if line["code"] in kode], [number(p) for p in line.get("percents") or [] if number(p) > 0])
+        nilai = rupiah + (number(line["gross"]) - number(line["net"]) - rupiah) * min(map(_porsi_principal, rantai), default=Decimal(0))
         nilai = nilai.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         if nilai > 0:
             hasil[f"{line['code']}|{line['unit']}"] = str(nilai)

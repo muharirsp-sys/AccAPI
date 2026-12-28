@@ -32,6 +32,11 @@ def main():
     assert d == {"B|KRT": "5000.00"}, d
     d, _ = hitung(program("P1", ["A"], lepas, stacking=False), program("P2", ["A", "B"], dict(minimum="1", percentages=["4", "10"], beban=["D", "D"]), priority=2))
     assert d == {"A|KRT": "100000.00"}, d
+    # Persen yang sama: P1 memuat A tetapi A tidak sampai batasnya, jadi yang memotong A P2. Yang tidak pasti dihitung dari porsi principal terkecil.
+    baris[:] = [dict(code="A", unit="KRT", quantity="1", price="100000"), dict(code="B", unit="KRT", quantity="100", price="100000")]
+    d, hasil = hitung(program("P1", ["A", "B"], dict(minimum="10", percentages=["10"], beban=["P"]), mix=False), program("P2", ["A"], distributor, priority=2))
+    assert hasil["lines"][0]["net"] == "90000.00" and d == {"B|KRT": "1000000.00"}, (d, hasil)
+    baris[:] = [dict(code="A", unit="KRT", quantity="10", price="100000"), dict(code="B", unit="KRT", quantity="1", price="50000")]
     # Persen beban distributor dengan potongan rupiah dari principal di tingkat yang sama.
     assert hitung(program("P1", ["A"], dict(minimum="1", percentages=["5"], beban=["D"], rupiah="20000")))[0] == {"A|KRT": "20000.00"}
     # Hasil yang rantainya tidak cocok dengan aturannya tidak dianggap diganti principal.
