@@ -12,10 +12,10 @@ const FOTO = "/api/uploads/form-kontrol/00000000-0000-4000-8000-000000000001.jpg
 const NAMA = "TOKO SITI NURHALIZA RAHMAWATI CONTOH PANJANG", K = { salesCode: "S-01", custCode: "C-01", principle: "CABANG A", date: HARI };
 const STORE = { id: "j1", ...K, salesName: "SALES A", custName: NAMA, market: "GT", alamat: "JL. CONTOH 1", kota: "KOTA A", visitFrequency: 4, targetToko: null };
 const KUNJUNGAN = `/form-kontrol/visit/C-01?salesCode=S-01&principle=CABANG+A&date=${HARI}`, LAIN = "/form-kontrol?tab=laporan";
-type Server = { sales: boolean; sinyal: boolean; masuk: string | null; keluar: string | null; status: string; dibaca: number };
+type Server = { sales: boolean; sinyal: boolean; masuk: string | null; keluar: string | null; status: string; dibaca: number; /** Toko sudah tidak di rute saat check-in tiba. */ tolak: boolean };
 
 async function palsu(page: Page, lain: Partial<Server> = {}) {
-    const sv: Server = { sales: true, sinyal: true, masuk: null, keluar: null, status: "not_visited", dibaca: 0, ...lain };
+    const sv: Server = { sales: true, sinyal: true, masuk: null, keluar: null, status: "not_visited", dibaca: 0, tolak: false, ...lain };
     await page.route("**/api/uploads/form-kontrol/**", (r) => r.fulfill({ status: 200, contentType: "image/png", body: PNG }));
     await page.route("**/api/upload/form-kontrol", (r) => (sv.sinyal ? r.fulfill(json({ url: FOTO })) : r.abort("internetdisconnected")));
     await page.route("**/api/form-kontrol/**", (route) => {
@@ -26,6 +26,7 @@ async function palsu(page: Page, lain: Partial<Server> = {}) {
         }
         if (req.method() !== "GET") {
             if (!sv.sinyal) return route.abort("internetdisconnected");
+            if (p === "checkin" && sv.tolak) return route.fulfill(json({ kode: "BUKAN_RUTE_HARI_INI", error: "Toko ini tidak ada di rute hari ini, jadi tidak dicatat." }, 409));
             if (p === "checkin") sv.masuk = new Date().toISOString();
             if (p === "ao-control") sv.status = "not_order";
             if (p === "checkout") sv.keluar = new Date().toISOString();
@@ -89,6 +90,16 @@ test("tanpa sinyal kuncinya tetap ada; begitu SPV menyelesaikannya, kuncinya lep
     await page.evaluate(() => new Promise<void>((ok) => { const r = indexedDB.open("fk-luring", 1); r.onsuccess = () => { const t = r.result.transaction("antrean", "readwrite"); t.objectStore("antrean").clear(); t.oncomplete = () => { r.result.close(); ok(); }; }; }));
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
     await expect(main.getByRole("navigation", { name: "Modul Form Kontrol" })).toBeVisible(NAV);
+});
+
+test("check-in tanpa sinyal yang kemudian ditolak server tidak mengurung Sales: menu terbuka lagi dan kunjungannya bisa dikirim ke SPV", async ({ page }) => {
+    const sv = await palsu(page, { sinyal: false }); await page.setViewportSize({ width: 344, height: 882 });
+    await checkin(page); const main = page.locator("main");
+    await page.goto(LAIN, NAV); await expect(main.getByRole("heading", { name: "Selesaikan kunjungan dulu" })).toBeVisible(NAV);
+    sv.sinyal = true; sv.tolak = true; await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(main.getByRole("navigation", { name: "Modul Form Kontrol" })).toBeVisible(NAV); await page.goto("/form-kontrol?tab=ao", NAV);
+    await expect(main.getByText("Kiriman tanpa sinyal ditolak server.")).toBeVisible(NAV); await expect(main.getByRole("button", { name: /Kirim ke SPV/ })).toBeVisible(); await potret(page, "ditolak");
+    await page.getByRole("navigation", { name: "Navigasi utama" }).getByRole("link").nth(1).click(); await expect(tahan(page)).toBeHidden();
 });
 
 test("SPV yang check-in atas nama Sales tetap bisa membuka menu lain", async ({ page }) => {

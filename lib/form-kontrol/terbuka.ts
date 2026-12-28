@@ -12,13 +12,15 @@ export type KunjunganTerbuka = { salesCode: string; custCode: string; principle:
 
 /**
  * Kunjungan terbuka menurut server + kiriman yang masih di ponsel: check-in yang belum terkirim ikut terbuka, check-out yang belum terkirim (juga yang
- * ditolak: Sales mengurusnya dari peringatannya sendiri) sudah selesai.
+ * ditolak: Sales mengurusnya dari peringatannya sendiri) sudah selesai. Check-in yang ditolak server tidak mengunci: kunjungannya tidak ada di server dan
+ * bisa tidak terbuka lagi, sedangkan jalan mengirimnya ke SPV ada di Rute hari ini. `milik` = catatan akun ini di ponsel, karena antreannya dipakai
+ * bersama semua akun di ponsel itu: check-in akun lain tidak mengunci akun ini.
  */
-export function gabungAntrean(server: readonly KunjunganTerbuka[], antrean: readonly ItemLuring[]): KunjunganTerbuka[] {
-    const m = new Map(server.map((k) => [kunciKunjungan(k), k]));
+export function gabungAntrean(server: readonly KunjunganTerbuka[], antrean: readonly ItemLuring[], milik: readonly KunjunganTerbuka[]): KunjunganTerbuka[] {
+    const m = new Map(server.map((k) => [kunciKunjungan(k), k])), punya = new Set(milik.map(kunciKunjungan));
     for (const x of antrean) {
         const b = x.body as Record<string, unknown>, k = { salesCode: String(b.salesCode), custCode: String(b.custCode), principle: String(b.principle), date: String(b.date) };
-        if (x.jalur === "checkin" && !m.has(x.kunci)) m.set(x.kunci, { ...k, custName: x.namaToko ?? k.custCode, sejak: typeof b.waktuPerangkat === "string" ? b.waktuPerangkat : x.dibuatPada });
+        if (x.jalur === "checkin" && !x.gagal && punya.has(x.kunci) && !m.has(x.kunci)) m.set(x.kunci, { ...k, custName: x.namaToko ?? k.custCode, sejak: typeof b.waktuPerangkat === "string" ? b.waktuPerangkat : x.dibuatPada });
         if (x.jalur === "checkout") m.delete(x.kunci);
     }
     return [...m.values()];

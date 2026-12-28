@@ -822,6 +822,10 @@ test("owner 28 Des: Sales tidak bisa check-in di toko lain sebelum check-out; SP
     await pool.query(`INSERT INTO kunjungan_susulan (id, sales_code, cust_code, cust_name, principle, tanggal, langkah, sebab, dibuat_oleh, dibuat_nama)
         VALUES ('ks-28', 'M-SLA', $1, 'X', 'PRINCIPLE A', $2, '[{"jalur":"checkout"}]', 'uji', 'u-sla', 'Sales A')`, [C, HARI_INI]);
     assert.deepEqual((await terbuka()).map((x) => x.custCode).sort(), [A, B]);
+    // Tokonya tidak ada lagi di JKS maupun kunjungan luar rute: layarnya tidak terbuka, jadi tidak boleh mengunci Sales di sana.
+    await pool.query("UPDATE kunjungan_luar_rute SET dibatalkan_pada = now(), dibatalkan_oleh = 'u-sla' WHERE cust_code = $1", [A]);
+    assert.deepEqual((await terbuka()).map((x) => x.custCode), [B]);
+    await pool.query("UPDATE kunjungan_luar_rute SET dibatalkan_pada = NULL, dibatalkan_oleh = NULL WHERE cust_code = $1", [A]);
     for (const c of [A, B]) assert.equal((await kirim(m.checkout.POST, c)).status, 200);
     assert.deepEqual(await terbuka(), []);
     assert.equal((await kirim(m.checkin.POST, C)).status, 200);

@@ -23,10 +23,12 @@ test("selama kunjungan belum check-out, hanya kunjungan itu, ordernya, laporan s
 
 test("antrean ponsel: check-in yang belum terkirim ikut mengunci, check-out yang belum terkirim atau ditolak tidak mengunci lagi", () => {
     const a = k("A"), b = k("B");
-    assert.deepEqual(gabungAntrean([a], []), [a]);
-    assert.deepEqual(gabungAntrean([], [kirim(b, "checkin")]), [{ ...b, sejak: `${HARI}T01:30:00.000Z` }]);
-    assert.deepEqual(gabungAntrean([a], [kirim(a, "checkout")]), []);
-    assert.deepEqual(gabungAntrean([a], [kirim(a, "checkout", { gagal: { pesan: "di luar radius" } }), kirim(b, "checkin")]).map((x) => x.custCode), ["B"]);
-    assert.deepEqual(gabungAntrean([], [kirim(b, "checkin"), kirim(b, "stok"), kirim(b, "checkout")]), []);
-    assert.deepEqual(gabungAntrean([a], [kirim(a, "checkin")]), [a], "jam server menang atas jam ponsel");
+    assert.deepEqual(gabungAntrean([a], [], []), [a]);
+    assert.deepEqual(gabungAntrean([], [kirim(b, "checkin")], [b]), [{ ...b, sejak: `${HARI}T01:30:00.000Z` }]);
+    assert.deepEqual(gabungAntrean([a], [kirim(a, "checkout")], [a]), []);
+    assert.deepEqual(gabungAntrean([a], [kirim(a, "checkout", { gagal: { pesan: "di luar radius" } }), kirim(b, "checkin")], [b]).map((x) => x.custCode), ["B"]);
+    assert.deepEqual(gabungAntrean([], [kirim(b, "checkin"), kirim(b, "stok"), kirim(b, "checkout")], [b]), []);
+    assert.deepEqual(gabungAntrean([a], [kirim(a, "checkin")], [a]), [a], "jam server menang atas jam ponsel");
+    assert.deepEqual(gabungAntrean([], [kirim(b, "checkin", { gagal: { pesan: "tidak ada di rute", kode: "BUKAN_RUTE_HARI_INI" } }), kirim(b, "stok")], [b]), [], "check-in yang ditolak server tidak mengunci: layarnya bisa tidak terbuka lagi");
+    assert.deepEqual(gabungAntrean([], [kirim(b, "checkin")], []), [], "check-in akun lain di ponsel yang sama tidak mengunci akun ini");
 });

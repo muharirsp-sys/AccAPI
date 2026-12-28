@@ -4,7 +4,9 @@
  * Caller: app/(dashboard)/layout.tsx (akun berizin form_kontrol.submit); useKunjunganTerbuka: visit/[custCode]/Kunjungan.tsx.
  * Dependensi: lib/form-kontrol/terbuka (murni), ./luring (antrean ponsel), ./visit/[custCode]/langkah (alamat), components/ui/Dialog.
  * Main Functions: KunciKunjungan (default), useKunjunganTerbuka.
- * Side Effects: GET /api/form-kontrol/kunjungan-terbuka; localStorage fk-terbuka-<akun> supaya kuncinya tetap ada tanpa sinyal (dibuang saat keluar akun).
+ * Side Effects: GET /api/form-kontrol/kunjungan-terbuka; mengirim antrean ponsel selama terkunci; localStorage fk-terbuka-<akun> supaya kuncinya tetap ada tanpa sinyal (dibuang saat keluar akun).
+ *
+ * Yang ditolak server dan milik akun lain di ponsel yang sama tidak mengunci (gabungAntrean). Lewat tengah malam kuncinya lepas sendiri, juga tanpa sinyal.
  *
  * Server yang menentukan bila terbaca; tanpa sinyal dipakai catatan ponsel. Tidak terbaca sama sekali = tidak dikunci. Check-in di toko lain tetap
  * ditolak server (saveCheckin), jadi kunci di layar ini hanya mencegah Sales meninggalkan kunjungan tanpa sengaja.
@@ -21,12 +23,12 @@ import { kunciKunjungan } from "@/lib/form-kontrol/luring";
 import { bolehDibuka, gabungAntrean, type KunjunganTerbuka } from "@/lib/form-kontrol/terbuka";
 import { namaSaja } from "@/lib/nama";
 import { hariIniWita, waktuWita } from "@/lib/tampil";
-import { LURING_BERUBAH, daftarLuring } from "./luring";
+import { LURING_BERUBAH, daftarLuring, useAntreanLuring } from "./luring";
 import { urlKunjungan } from "./visit/[custCode]/langkah";
 
 const BERUBAH = "fk:terbuka", nama = (akun: string) => `fk-terbuka-${akun}`;
 const baca = (akun: string) => { try { return localStorage.getItem(nama(akun)) ?? ""; } catch { return ""; } };
-const urai = (teks: string): KunjunganTerbuka[] => { try { return (JSON.parse(teks) as KunjunganTerbuka[]).filter((k) => k.date === hariIniWita()); } catch { return []; } };
+const urai = (teks: string, hari = hariIniWita()): KunjunganTerbuka[] => { try { return (JSON.parse(teks) as KunjunganTerbuka[]).filter((k) => k.date === hari); } catch { return []; } };
 function simpan(akun: string, rows: KunjunganTerbuka[]) {
     try { if (rows.length) localStorage.setItem(nama(akun), JSON.stringify(rows)); else localStorage.removeItem(nama(akun)); } catch { return; }
     window.dispatchEvent(new Event(BERUBAH));
@@ -41,11 +43,13 @@ const Ctx = createContext<Kunci>({ terbuka: [], tandai: () => {} });
 export const useKunjunganTerbuka = () => useContext(Ctx);
 
 const keterangan = (k: KunjunganTerbuka) => `Check-in pukul ${waktuWita(k.sejak).slice(-5)} WITA, belum check-out. Selesaikan dulu, baru menu lain terbuka lagi.`;
+/** Layar tahan menggantikan halaman yang biasanya mengirim antrean: tanpa ini check-in yang tertunda tidak pernah sampai, atau tidak pernah ketahuan ditolak. */
+function Pengirim() { useAntreanLuring(); return null; }
 const BANTUAN = "Tidak bisa check-out dari ponsel ini? Minta SPV menyelesaikannya dari Rute hari ini.";
 
 export default function KunciKunjungan({ userId, children }: { userId: string; children: ReactNode }) {
     const teks = useSyncExternalStore(langganan, () => baca(userId), () => "");
-    const terbuka = useMemo(() => (teks ? urai(teks) : []), [teks]);
+    const hari = hariIniWita(), terbuka = useMemo(() => (teks ? urai(teks, hari) : []), [teks, hari]);
     const [tanya, setTanya] = useState("");
     const urut = useRef(0), judul = useId();
     const path = usePathname(), sp = useSearchParams(), router = useRouter();
@@ -57,7 +61,7 @@ export default function KunciKunjungan({ userId, children }: { userId: string; c
             if (!r.ok || r.headers.has("x-tersimpan")) return;
             const d = await r.json() as { rows?: KunjunganTerbuka[] }, antrean = await daftarLuring().catch(() => []);
             // Check-in atau check-out yang terjadi selagi menunggu lebih baru daripada jawaban ini.
-            if (ke === urut.current && Array.isArray(d.rows)) simpan(userId, gabungAntrean(d.rows, antrean));
+            if (ke === urut.current && Array.isArray(d.rows)) simpan(userId, gabungAntrean(d.rows, antrean, urai(baca(userId))));
         } catch { /* tanpa sinyal: catatan ponsel tetap dipakai */ }
     }, [userId]);
     const tandai = useCallback((k: KunjunganTerbuka, buka: boolean) => {
@@ -81,7 +85,7 @@ export default function KunciKunjungan({ userId, children }: { userId: string; c
             if (!a || a.target === "_blank" || a.hasAttribute("download")) return;
             const u = new URL(a.href, window.location.href);
             if (u.origin !== window.location.origin || u.pathname.startsWith("/api/") || (u.pathname === window.location.pathname && u.search === window.location.search)
-                || bolehDibuka(u.pathname, u.searchParams, terbuka, hariIniWita())) return;
+                || bolehDibuka(u.pathname, u.searchParams, terbuka, hariIniWita()) || terbuka[0].date !== hariIniWita()) return;
             e.preventDefault();
             setTanya(kunciKunjungan(terbuka[0]));
             void muat(); // sudah diselesaikan SPV atau dari ponsel lain = kuncinya terbuka sendiri
@@ -96,6 +100,7 @@ export default function KunciKunjungan({ userId, children }: { userId: string; c
     const tutup = () => setTanya("");
     return (
         <Ctx.Provider value={nilai}>
+            {terbuka.length > 0 && <Pengirim />}
             {boleh ? children : (
                 <div className={`${fioriClass} fi-page`} style={{ maxWidth: "46rem" }}>
                     <header className="fi-page-head"><h1>Selesaikan kunjungan dulu</h1></header>
