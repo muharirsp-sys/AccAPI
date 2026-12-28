@@ -625,12 +625,13 @@ def _kata_isi(t):
 
 
 def _sudah_tertulis(catatan, pr, s, rules):
-    """Catatan seksi hanya mengulang bila kalimatnya SAMA dengan satu kolom/syarat/keterangan utuh (atau satu anak kalimatnya), atau "berlaku
+    """Catatan seksi hanya mengulang bila kalimatnya SAMA dengan satu kolom/keterangan/dokumen TERCETAK yang utuh (atau satu anak kalimatnya), atau "berlaku
     kelipatan" dan semua barisnya memang berkelipatan. Kata yang kebetulan ada semua tidak cukup: "Tidak berlaku untuk Retail" bukan
-    ulangan "Tidak berlaku untuk Grosir; hanya Retail"."""
+    ulangan "Tidak berlaku untuk Grosir; hanya Retail". ketentuan.syarat_tambahan tidak dicetak Form, jadi tidak dihitung: "WAJIB ada K316EU"
+    (Dahlia) dan "Hanya untuk toko yang sudah TTD SKP" (Fonterra) sempat hilang dari Form karenanya (16 Des 2026)."""
     rs = [r for r in rules if r["section_id"] == s["section_id"]]
     tulisan = [s.get("label"), s.get("outlet_khusus"), *(k.get("label") for k in s["kolom"]), *(pr.get("keterangan") or []),
-               *(pr["syarat_claim"].get("dokumen") or []), *(x for r in rs for x in [r["benefit"].get("teks_tampilan"), *(r["ketentuan"].get("syarat_tambahan") or [])])]
+               *(pr["syarat_claim"].get("dokumen") or []), *(r["benefit"].get("teks_tampilan") for r in rs)]
     kalimat = {tuple(_kata_isi(x)) for t in tulisan if t for x in [t, *re.split(r"[;()]|, ", t)]}
     if rs and all(r["ketentuan"].get("kelipatan") for r in rs):
         kalimat.add(("berlaku", "kelipatan"))
@@ -675,6 +676,56 @@ def samakan_tulisan(d, m, contoh=None):
         if lama and (baru := _email(dok) - lama):  # alamat klaim ganti, atau salah baca OCR ("support01a@"): pemilik yang memutuskan
             d["flags"].append({"jenis": "tidak_konsisten", "tingkat": "perlu_cek", "program_id": pr["program_id"], "rule_id": None,
                                "pesan": f"Penjaga: alamat email klaim {', '.join(sorted(baru))} berbeda dari Summary terakhir ({', '.join(sorted(lama))}). Cocokkan dengan surat"})
+    return d
+
+
+# "Pada Faktur penjualan harus tertulis potongan Rp20.000", "Bonus Produk wajib tercantum dalam Invoice Pembelian toko": klaim bergantung pada
+# tulisan di faktur. Faktur pajak, nota retur/kredit, dan "tidak wajib" bukan syarat ini; cap/tanda tangan di faktur tidak menyebut potongan/bonus, jadi tidak kena
+_JENIS = r"\b(?P<jenis>potongan|diskon|discount|disc|bonus|promo|hadiah)\b"
+_FAKTUR = r"\b(?:faktur|invoice|nota)\b(?!\s+(?:pajak|retur|kredit|debit))"
+_WAJIB = r"(?<!tidak )\b(?:wajib|harus)\s+(?:juga\s+)?(?:(?:ter|di)?(?:cantum|tulis|tera|muat)(?:kan)?|mencantumkan|memuat|menuliskan|muncul|terlihat)\b"
+_SEKALIMAT = r"(?:[^.;]|\.(?=\d))"  # titik di "Rp.20.000" bukan akhir kalimat
+SYARAT_FAKTUR = [re.compile((_SEKALIMAT + "{0,50}?").join(urut), re.I)
+                 for urut in ((_JENIS, _WAJIB, _FAKTUR), (_FAKTUR, _WAJIB, _JENIS), (_WAJIB, _JENIS, _FAKTUR))]
+SUDAH_FAKTUR = re.compile(r"(?<!tidak )\b(?:wajib|harus|tercantum|dicantumkan|mencantumkan|tertulis|ditulis|tertera|memuat)\b", re.I)
+DOKUMEN_FAKTUR = re.compile(r"\b(?:copy|kopi|fotokopi|salinan|tembusan|lampir\w*|melampirkan)\b", re.I)
+
+
+def _syarat_faktur(d, surat, contoh=None):
+    """G11: surat mewajibkan potongan/bonus tertulis di faktur, tetapi Form tidak memuatnya -> syarat ditambahkan ke keterangan dan ditanyakan.
+    Layar tidak punya isian keterangan dan ketentuan.syarat_tambahan tidak dicetak, jadi peringatan saja akan tetap menerbitkan Form tanpa syaratnya. DeepSeek melewatkannya di 3 dari 7
+    bacaan Gumindo 0181 dan di produksi (16 Des 2026). Dijalankan paling akhir: yang diperiksa = teks yang dicetak. surat = [(nama, teks)].
+    Kalimat yang sama sudah ada di Summary terakhir yang disetujui -> cukup info.
+    ponytail: surat berisi beberapa program = satu program yang memuatnya dianggap cukup; pisahkan per bagian surat bila kasusnya muncul."""
+    rapat = lambda t: re.sub(r"[^A-Z0-9]", "", (t or "").upper())
+    nomor, rapi = [rapat(pr["no_surat"]) for pr in d["programs"]], [rapat(isi) for _, isi in surat]
+
+    def milik(n, i):
+        """Surat ke-i = surat bernomor n: nomornya muncul paling awal di sini (surat lain hanya menyebutnya) dan bukan awalan nomor revisi."""
+        return len(n) >= 6 and n in rapi[i] and not any(x != n and x.startswith(n) and x in rapi[i] for x in nomor) \
+            and rapi[i].find(n) <= min(t.find(n) for t in rapi if n in t)
+    disetujui = {k for pr in (contoh or {}).get("programs", []) for k in pr.get("keterangan") or []}
+
+    def tertulis(pr):
+        teks = [*(pr.get("keterangan") or []), *(pr["syarat_claim"].get("dokumen") or []), *(c for s in pr["sections"] for c in [s.get("label"), *(s.get("catatan") or [])])]
+        return any(re.search(_JENIS, k, re.I) and re.search(_FAKTUR, k, re.I) and SUDAH_FAKTUR.search(k) and not DOKUMEN_FAKTUR.search(k)
+                   for t in teks if t for k in t.split(";"))
+    for i, (nama, isi) in enumerate(surat):
+        rata = " ".join(re.sub(r"\*\*|</?[a-z][^>]*>", " ", re.sub(r"</t[dhr]>|\n\s*(?:[-*•]|\d+[.)])\s", " ; ", isi)).split())
+        if not (kena := next((m for pola in SYARAT_FAKTUR if (m := pola.search(rata))), None)):
+            continue
+        punya = [pr for pr, n in zip(d["programs"], nomor) if milik(n, i)] or (d["programs"] if len(surat) == 1 else [])
+        if any(tertulis(pr) for pr in punya):
+            continue
+        jenis = {"discount": "Diskon", "disc": "Diskon"}.get(kena["jenis"].lower(), kena["jenis"].capitalize())
+        kalimat = f"{jenis} wajib tertulis di faktur penjualan"
+        kutipan = (rata[:kena.start()].rsplit(" ; ", 1)[-1][-80:] + rata[kena.start():].split(" ; ", 1)[0])[:260].strip()
+        for pr in punya:
+            pr["keterangan"] = [*(pr.get("keterangan") or []), kalimat]
+        d["flags"] += [{"jenis": "tidak_konsisten", "tingkat": "info" if punya and kalimat in disetujui else "perlu_cek", "program_id": pr and pr["program_id"], "rule_id": None,
+                        "pesan": f"Penjaga: {nama} mewajibkan tulisan di faktur (\"{kutipan}\") tetapi hasil baca tidak memuatnya. "
+                                 + (f"Ditambahkan ke Form: \"{kalimat}\"; cocokkan dengan surat" if pr else "Programnya tidak dikenali, jadi Form belum memuatnya; baca surat ini sendirian")}
+                       for pr in punya or [None]]
     return d
 
 
@@ -872,4 +923,4 @@ async def ekstrak(principal, berkas_raw, master, tanggal, dikonfirmasi=frozenset
                                f"Penjaga: {len(tumbang)} dari {len(calon)} bacaan gagal ({', '.join(n for n, _ in tumbang)}). "
                                + ("Sisanya dibaca model yang sama, jadi salah baca yang sama tidak akan ketahuan. " if len(sisa_model) == 1 else "")
                                + "Cocokkan hasil ini dengan surat atau baca ulang."})
-    return samakan_tulisan(rapikan(utama, kode), m, contoh)
+    return _syarat_faktur(samakan_tulisan(rapikan(utama, kode), m, contoh), [(b["nama"], "\n".join(b["teks"])) for b in berkas], contoh)
