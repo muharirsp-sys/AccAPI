@@ -4,7 +4,7 @@
 -- Yang dilakukan: membuat grup di bawah beserta izinnya. TIDAK ada orang yang dimasukkan; anggotanya diisi di Kelola Akses Grup.
 --   Grup lama tidak disentuh. Nama yang sudah ada dilewati utuh, jadi grup yang sudah diubah admin tidak tertimpa. Idempoten: jalan kedua = 0 grup.
 -- Pemisahan tugas: yang menyusun dan yang mengesahkan selalu di grup berbeda (gaji, aturan, alur, pemasok, dokumen, pelatihan, materi jualan,
---   hubungan toko NKA, tutup buku, selisih stok). Satu orang boleh memegang beberapa grup, tetapi server tetap menolak orang yang sama memutus buatannya sendiri.
+--   hubungan toko NKA, tutup buku, selisih stok, barang baru, batas nilai pembelian). Satu orang boleh memegang beberapa grup, tetapi pemisahan itu hilang bila ia memegang keduanya.
 -- Sengaja tidak diberikan ke grup mana pun: pusat_barang.ganti_nama (menulis ke Accurate), order.robot_dome, form_kontrol.noo_* dan lokasi_bebas (hanya Admin).
 --
 -- Jalankan SESUDAH image yang memuat kunci dokumen.bagikan terpasang:
@@ -27,8 +27,8 @@ WITH isi(nama, ket, izin) AS (VALUES
     ('Pembayar Gaji', 'Mengunduh daftar bayar dan mencatat pembayarannya', 'gaji.lihat gaji.unduh gaji.bayar'),
     ('Kepala Bagian', 'Meminta karyawan baru, menjawab temuan pemeriksaan bagiannya, dan menjadwalkan rapat', 'rekrutmen.ajukan periksa.tanggapi rapat.buat aturan.view alur.view pemulihan.isi'),
     ('Urusan Umum', 'Petugas umum: permintaan, aset, kendaraan, pemasok, dan dokumen', 'umum.kelola pemasok.lihat pemasok.kelola dokumen.lihat dokumen.kelola'),
-    ('Kepala Urusan Umum', 'Menyetujui pembelian sampai batas nilai, mengesahkan pemasok dan dokumen', 'umum.setuju umum.atur pemasok.lihat pemasok.sahkan dokumen.lihat dokumen.sahkan dokumen.bagikan'),
-    ('Pembelian', 'Saran beli, pesanan ke principal, dan pasangan LPB', 'pembelian.lihat pembelian.catat pembelian.harga gudang.lihat stok.lihat profil_principal.lihat kasus.pembelian'),
+    ('Kepala Urusan Umum', 'Menyetujui pembelian sampai batas nilai, mengesahkan pemasok dan dokumen', 'umum.setuju pemasok.lihat pemasok.sahkan dokumen.lihat dokumen.sahkan dokumen.bagikan'),
+    ('Pembelian', 'Saran beli, pesanan ke principal, pasangan LPB, dan usulan barang baru', 'pembelian.lihat pembelian.catat pembelian.harga gudang.lihat stok.lihat profil_principal.lihat pusat_barang.lihat pusat_barang.usul kasus.pembelian'),
     ('Kepala Pembelian', 'Aturan beli, stok pengaman, target principal, dan bahan negosiasi', 'pembelian.lihat pembelian.atur pembelian.harga gudang.lihat stok.lihat stok.atur profil_principal.lihat profil_principal.angka profil_principal.catat kasus.pembelian'),
     ('Petugas Gudang', 'Mencatat isi gudang dan barang kembali. Tidak melihat jumlah stok supaya hitungannya jujur', 'gudang.catat pengiriman.gudang pusat_barang.gudang'),
     ('Kepala Gudang', 'Rak, barang bermasalah, selisih LPB, dan jadwal hitung', 'gudang.lihat gudang.atur stok.lihat pengiriman.lihat pengiriman.gudang'),
@@ -45,10 +45,10 @@ WITH isi(nama, ket, izin) AS (VALUES
     ('BD', 'Pengembangan usaha: toko di semua divisi, jaringan NKA, katalog barang, dan kesepakatan principal', 'pelanggan.lihat pelanggan.semua_divisi nka.lihat nka.kelola pusat_barang.lihat pusat_barang.relasi materi_jualan.sahkan profil_principal.lihat profil_principal.catat'),
     ('Supervisor NKA', 'Jaringan toko, gudang, dan outlet NKA di divisinya', 'nka.lihat nka.kelola nka.cek'),
     ('Pengecek Outlet NKA', 'Mengecek outlet dari ponsel', 'nka.cek'),
-    ('Admin Master', 'Mengesahkan barang, toko dengan beberapa kode, dan hubungan toko NKA. Tidak menulis ke Accurate', 'pusat_barang.lihat pusat_barang.usul pusat_barang.sahkan pelanggan.sahkan_toko nka.lihat nka.sahkan kasus.master'),
+    ('Admin Master', 'Mengesahkan barang, toko dengan beberapa kode, dan hubungan toko NKA. Usulannya datang dari Pembelian', 'pusat_barang.lihat pusat_barang.sahkan pelanggan.sahkan_toko nka.lihat nka.sahkan kasus.master'),
     ('Koordinator Kasus', 'Semua kasus antar bagian, petugas, dan penggantinya', 'kasus.atur'),
     ('Pemeriksa Internal', 'Internal audit: pemeriksaan, temuan, dan batas pemeriksaan otomatis', 'periksa.lihat periksa.catat periksa.rahasia periksa.atur buku.lihat kasir.view'),
-    ('Direksi', 'Laba, anggaran, keputusan, dan laporan semua bagian. Tanpa nominal gaji', 'manajemen.lihat manajemen.setuju manajemen.atur periksa.lihat periksa.rahasia kas.lihat buku.lihat dana.lihat profil_principal.lihat profil_principal.angka pelanggan.lihat pelanggan.semua_divisi kredit.lihat kpi.lihat pembelian.lihat pembelian.harga gudang.lihat stok.lihat karyawan.lihat kinerja.lihat umum.setuju_atas dokumen.lihat dokumen.rahasia pemasok.lihat rapat.buat rapat.semua otomatis.view perbaikan.semua aturan.view alur.view supervisor_review.view'),
+    ('Direksi', 'Laba, anggaran, keputusan, batas nilai pembelian, dan laporan semua bagian. Tanpa nominal gaji', 'manajemen.lihat manajemen.setuju manajemen.atur periksa.lihat periksa.rahasia kas.lihat buku.lihat dana.lihat profil_principal.lihat profil_principal.angka pelanggan.lihat pelanggan.semua_divisi kredit.lihat kpi.lihat pembelian.lihat pembelian.harga gudang.lihat stok.lihat karyawan.lihat kinerja.lihat umum.setuju_atas umum.atur dokumen.lihat dokumen.rahasia pemasok.lihat rapat.buat rapat.semua otomatis.view perbaikan.semua aturan.view alur.view'),
     ('Penyusun Aturan', 'Menyusun aturan perusahaan dan alur kerja', 'aturan.view aturan.susun alur.view alur.susun super_ai.panduan'),
     ('Pengesah Aturan', 'Mengesahkan aturan dan alur yang disusun orang lain, serta menilai usulan perbaikan', 'aturan.view aturan.sahkan alur.view alur.sahkan perbaikan.nilai perbaikan.semua'),
     ('IT Support', 'Pekerjaan otomatis, gangguan sistem, dan kuota SuPer AI', 'otomatis.view otomatis.atur pemulihan.periksa pemulihan.kelola super_ai.kelola')
