@@ -50,6 +50,8 @@ async function muat() {
         ao: await r("../../app/api/form-kontrol/ao-control/route.ts"),
         visit: await r("../../app/api/form-kontrol/visit/route.ts"),
         checkin: await r("../../app/api/form-kontrol/checkin/route.ts"),
+        checkout: await r("../../app/api/form-kontrol/checkout/route.ts"),
+        terbuka: await r("../../app/api/form-kontrol/kunjungan-terbuka/route.ts"),
         merch: await r("../../app/api/form-kontrol/merchandising/route.ts"),
         jks: await r("../../app/api/form-kontrol/jks/route.ts"),
         reports: await r("../../app/api/form-kontrol/reports/route.ts"),
@@ -376,6 +378,7 @@ test("Batalkan: hanya milik sendiri + hari ini + belum ada check-in/status/merch
     assert.deepEqual(kode(await batal("u-spva", j)), [403, "BUKAN_MILIK"], "SPV bukan pemilik");
     assert.deepEqual(kode(await batal("u-sla", "tidak-ada")), [404, "LUAR_RUTE_TIDAK_ADA"]);
     // Sudah check-in / status AO TANPA check-in / merchandising saja -> SUDAH_DIKUNJUNGI.
+    await selesaikan("u-sla");
     assert.equal((await jawab(await sebagai("u-sla", () => m.checkin.POST(req("/api/form-kontrol/checkin", "POST",
         { salesCode: "M-SLA", custCode: "C-100011-CBA", principle: "PRINCIPLE A", date: HARI_INI, photoUrl: "/api/uploads/form-kontrol/k.jpg", lat: -5.1477, lng: 119.4327, accuracy: 12 }))))).status, 200);
     assert.deepEqual(kode(await batal("u-sla", k)), [409, "SUDAH_DIKUNJUNGI"], "sudah check-in");
@@ -535,9 +538,11 @@ test("paritas lintas tahun = acuan owner (12 Okt 2026 genap, selang-seling): rut
 
 const KUNJ = { salesCode: "M-SLA", principle: "PRINCIPLE A", date: HARI_INI };
 /** Tiga jalur tulis kunjungan (route ASLI) untuk satu toko M-SLA hari ini. */
+/** Kunjungan lain dianggap sudah check-out: aturan satu kunjungan sekali jalan (owner 28 Des 2026) diuji sendiri di bawah. */
+const selesaikan = (petugas: string) => pool.query("UPDATE ao_control_daily SET checkout_at = now() WHERE petugas_id = $1 AND checkin_at IS NOT NULL AND checkout_at IS NULL", [petugas]);
 const tulis: Record<"checkin" | "status" | "merch", (custCode: string, u?: string) => Promise<J>> = {
-    checkin: async (custCode, u = "u-sla") => jawab(await sebagai(u, () => m.checkin.POST(req("/api/form-kontrol/checkin", "POST",
-        { ...KUNJ, custCode, photoUrl: "/api/uploads/form-kontrol/c.jpg", lat: -5.1477, lng: 119.4327, accuracy: 12 })))),
+    checkin: async (custCode, u = "u-sla") => (await selesaikan(u), jawab(await sebagai(u, () => m.checkin.POST(req("/api/form-kontrol/checkin", "POST",
+        { ...KUNJ, custCode, photoUrl: "/api/uploads/form-kontrol/c.jpg", lat: -5.1477, lng: 119.4327, accuracy: 12 }))))),
     status: async (custCode, u = "u-sla") => jawab(await sebagai(u, () => m.ao.POST(req("/api/form-kontrol/ao-control", "POST", { ...KUNJ, custCode, status: "ordered" })))),
     merch: async (custCode, u = "u-sla") => jawab(await sebagai(u, () => m.merch.POST(req("/api/form-kontrol/merchandising", "POST", { ...KUNJ, custCode, produkJelas: true })))),
 };
@@ -786,6 +791,40 @@ test("FK-MSM3 R-3 (owner): toko yang SUDAH punya baris AO salesman itu pada tang
     await pool.query(`INSERT INTO ao_control_daily (id, sales_code, cust_code, principle, date, period_month, period_year, status, created_at, updated_at)
         VALUES ('ao-r3-slb', 'M-SLB', 'C-700002', 'PRINCIPLE A', $1, 10, 2026, 'not_visited', now(), now())`, [HARI_INI]);
     assert.deepEqual(kodeJ(await tulis.checkin("C-700002")), [409, "BUKAN_RUTE_HARI_INI"], "baris AO salesman lain");
+});
+
+test("owner 28 Des: Sales tidak bisa check-in di toko lain sebelum check-out; SPV, kiriman tertunda, dan kunjungan yang sudah di SPV tidak tertahan", { skip: pgSkip }, async () => {
+    const [A, B, C] = ["C-1000801-CBA", "C-1000802-CBA", "C-1000803-CBA"];
+    await pelanggan(801, 803);
+    for (const c of [A, B, C]) assert.equal((await tambah("u-sla", c)).status, 201);
+    await selesaikan("u-sla");
+    const kirim = async (rute: Route, custCode: string, lain: Record<string, unknown> = {}, u = "u-sla") => jawab(await sebagai(u, () => rute(req("/x", "POST",
+        { ...KUNJ, custCode, photoUrl: "/api/uploads/form-kontrol/c.jpg", lat: -5.1477, lng: 119.4327, accuracy: 12, ...lain }))));
+    const terbuka = async (u = "u-sla") => ((await jawab(await sebagai(u, () => m.terbuka.GET(req("/x"))))).body.rows as { custCode: string; custName: string; sejak: string }[]);
+    const ada = async (custCode: string) => (await pool.query("SELECT checkin_at IS NOT NULL ci FROM ao_control_daily WHERE cust_code = $1", [custCode])).rows[0]?.ci ?? false;
+    assert.deepEqual(await terbuka(), []);
+    const [a, b] = await Promise.all([kirim(m.checkin.POST, A), kirim(m.checkin.POST, B)]);
+    assert.deepEqual([a.status, b.status].sort(), [200, 409], "bersamaan: hanya satu yang tercatat");
+    const [pertama, kedua] = a.status === 200 ? [A, B] : [B, A], tolak = a.status === 409 ? a : b;
+    assert.equal(tolak.body.kode, "KUNJUNGAN_BELUM_SELESAI");
+    assert.match(String(tolak.body.error), /^Kunjungan di PELANGGAN 80[12] belum check-out\. Selesaikan dulu/);
+    assert.equal(await ada(kedua), false);
+    assert.deepEqual((await terbuka()).map((x) => [x.custCode, x.custName]), [[pertama, `PELANGGAN ${pertama.slice(6, 9)}`]]);
+    assert.ok(Math.abs(Date.now() - Date.parse((await terbuka())[0].sejak)) < 60_000, "jam check-in tidak bergeser zona waktu");
+    assert.equal((await kirim(m.checkin.POST, pertama)).status, 200, "check-in ulang di toko yang sama tetap bisa");
+    // Check-out toko pertama masih di ponsel, atau check-in-nya sendiri kiriman tertunda: tidak ditahan.
+    assert.equal((await kirim(m.checkin.POST, kedua, { menungguKirim: [["M-SLA", pertama, "PRINCIPLE A", HARI_INI].join("|")] })).status, 200);
+    assert.equal((await kirim(m.checkin.POST, C, { waktuPerangkat: new Date().toISOString() })).status, 200);
+    assert.equal((await terbuka()).length, 3);
+    // SPV tidak pernah terkunci, dan kunjungan yang dicatatnya atas nama Sales tidak mengunci Sales.
+    assert.deepEqual(await terbuka("u-spva"), []);
+    // Sudah dikirim ke SPV sebagai kunjungan susulan: Sales tidak bisa menyelesaikannya lagi, jadi tidak menahan.
+    await pool.query(`INSERT INTO kunjungan_susulan (id, sales_code, cust_code, cust_name, principle, tanggal, langkah, sebab, dibuat_oleh, dibuat_nama)
+        VALUES ('ks-28', 'M-SLA', $1, 'X', 'PRINCIPLE A', $2, '[{"jalur":"checkout"}]', 'uji', 'u-sla', 'Sales A')`, [C, HARI_INI]);
+    assert.deepEqual((await terbuka()).map((x) => x.custCode).sort(), [A, B]);
+    for (const c of [A, B]) assert.equal((await kirim(m.checkout.POST, c)).status, 200);
+    assert.deepEqual(await terbuka(), []);
+    assert.equal((await kirim(m.checkin.POST, C)).status, 200);
 });
 
 test("FK-MSM3 R-4: kalimat 409 menyebut nama toko; saran 'tambahkan lewat Kunjungan luar rute' hanya untuk salesman pemilik pada hari ini", { skip: pgSkip }, async () => {

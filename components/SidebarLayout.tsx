@@ -90,7 +90,7 @@ export default function SidebarLayout({ children, localAuthRole, permKeys, prima
         // antrean kunjungan yang belum terkirim (IndexedDB) TIDAK dibuang.
         try {
             navigator.serviceWorker?.controller?.postMessage({ tipe: "bersihkan" });
-            for (const k of Object.keys(localStorage)) if (k.startsWith("fk-luring-siap-")) localStorage.removeItem(k);
+            for (const k of Object.keys(localStorage)) if (/^fk-(luring-siap|terbuka)-/.test(k)) localStorage.removeItem(k);
         } catch { /* tanpa service worker / penyimpanan */ }
         const hasil = await authClient.signOut().catch((galat: unknown) => ({ error: galat }));
         if (hasil?.error) { setKeluar("gagal"); return; }

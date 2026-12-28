@@ -39,7 +39,9 @@ async function proses(req: Request) {
         return NextResponse.json({ ...detail, kredit, bukanRute: galat ? { kode: galat.kode, error: galat.error } : null,
             // Pengganti sementara tidak mencatat tagihan: nota berpindah lewat Incaso (Q1114).
             pengganti: sedangMenggantikan(scope, salesCode),
-            lokasiBebas: gate.perms?.has(IZIN_LOKASI_BEBAS) === true });
+            lokasiBebas: gate.perms?.has(IZIN_LOKASI_BEBAS) === true,
+            // Owner 28 Des 2026: akun Sales tetap di kunjungan ini sampai check-out.
+            satuPerSatu: Boolean(scope.salesCode) });
     } catch (e) {
         return galatRute("visit GET", e);
     }

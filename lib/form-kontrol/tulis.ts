@@ -35,6 +35,8 @@ export type KonteksTulis = {
     menggantikan: boolean;
     /** Izin Admin lokasi_bebas (owner 12 Des 2026). */
     lokasiBebas?: boolean;
+    /** Akun Sales: check-in ditolak selama kunjungan lainnya belum check-out (owner 28 Des 2026). */
+    satuPerSatu?: boolean;
     /**
      * Kunjungan susulan yang disahkan SPV. `diterima` = jam kiriman tiba di server (dipakai bila jam ponsel tidak terbaca). `pelunasan` = pilihan SPV:
      * pelunasan mana di Accurate yang berasal dari uang ini. `hanyaTagih` = hasil kunjungan sudah ada di server, yang ditulis hanya uangnya.
@@ -68,9 +70,12 @@ export async function tulisCheckin(body: Isi, c: KonteksTulis): Promise<Tolak | 
     // Owner 14 Nov 2026: radius titik toko (fix 20 m / validasi 100 m); di luar radius = 409 DI_LUAR_RADIUS, atau ajuan ke IT bila beralasan.
     const tempat = await periksaTempat(body, c, "checkin");
     if ("galat" in tempat) return tempat;
+    const luring = luringDari(body, c);
+    // Kiriman tertunda dari ponsel sudah terjadi, jadi urutannya tidak diperiksa lagi. `menungguKirim` = check-out yang masih di ponsel saat kiriman ini dibuat.
+    const satuPerSatu = c.satuPerSatu && !luring ? { menungguKirim: Array.isArray(body.menungguKirim) ? body.menungguKirim.slice(0, 50).map(String) : [] } : undefined;
     // FK-MSM3: toko di luar rute tanggal itu (mis. kunjungan luar rute yang sudah dibatalkan) → 409 berkode, tanpa baris AO.
     const hasil = await saveCheckin({ salesCode, custCode, principle, date, photoUrl, createdBy: c.petugas.id, petugas: c.petugas, penulis: { pemilik: c.pemilik, hariIni: c.hariIni },
-        lat: tempat.titik?.lat ?? null, lng: tempat.titik?.lng ?? null, accuracy: tempat.titik?.accuracy ?? null, ajuan: tempat.ajuan, luring: luringDari(body, c), lokasiBebas: c.lokasiBebas });
+        lat: tempat.titik?.lat ?? null, lng: tempat.titik?.lng ?? null, accuracy: tempat.titik?.accuracy ?? null, ajuan: tempat.ajuan, luring, satuPerSatu, lokasiBebas: c.lokasiBebas });
     if ("galat" in hasil) return hasil;
     // Owner 16 Nov 2026: selfie check-in dicocokkan dengan wajah acuan salesman SESUDAH check-in tersimpan; hasil apa pun (beda, tanpa
     // wajah, layanan mati) tidak membatalkan check-in — hanya ditandai untuk SPV. Tidak pernah melempar.

@@ -15,8 +15,11 @@ import { cocokKodeRute, type GalatOrder } from "@/lib/order-cabang";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { DAY_TO_HARI, NO_ORDER_REASONS, POLA_JKS, frekuensiBawaan, hariBaku, kodeJksUntuk, kunciHari, kunciNama, labelAlasanLuarRute, polaBerlaku,
     statusPelanggan, type CalonPelanggan, type StatusKaryawan, type StatusPelanggan } from "./constants";
+import { kunciKunjungan } from "./luring";
+import { namaSaja } from "@/lib/nama";
 import { isKodeNoo, type StatusNoo } from "./noo-aturan";
 import { periksaRadius, statusTitik, type HasilRadius, type StatusTitik, type TitikToko } from "./radius";
+import { kunjunganTerbuka } from "./terbuka-db";
 import type { AoStatus, MingguPattern, TodayRouteRow } from "./types";
 
 // Pola minggu = polaBerlaku (constants.ts: paritas acuan owner 12 Okt 2026 + minggu siklus m1..m4 owner 13 Nov 2026), dari tanggal WITA layar.
@@ -1186,6 +1189,8 @@ export async function saveCheckin(data: KunciKunjungan & {
     luring?: { waktu: Date | null; tiba?: Date };
     /** Izin Admin lokasi_bebas (owner 12 Des 2026): tanpa koordinat, gps_flag `lokasi_bebas` (bukan "tanpa_lokasi"). */
     lokasiBebas?: boolean;
+    /** Akun Sales (owner 28 Des 2026): ditolak selama kunjungan lain miliknya hari itu belum check-out. */
+    satuPerSatu?: { menungguKirim: readonly string[] };
 }): Promise<HasilTulisKunjungan> {
     const now = new Date();
     const checkinAt = data.luring?.waktu ?? now, checkinTerkirimAt = data.luring ? data.luring.tiba ?? now : null;
@@ -1197,6 +1202,12 @@ export async function saveCheckin(data: KunciKunjungan & {
     return db.transaction(async (tx) => {
         const galat = await galatBukanRute(tx, data);
         if (galat) return { galat };
+        if (data.satuPerSatu && data.petugas) {
+            await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('kunjungan_petugas'), hashtext(${data.petugas.id}))`);
+            const boleh = new Set([kunciKunjungan(data), ...data.satuPerSatu.menungguKirim]);
+            const lain = (await kunjunganTerbuka(tx, data.petugas.id, data.date)).find((k) => !boleh.has(kunciKunjungan(k)));
+            if (lain) return { galat: { status: 409, kode: "KUNJUNGAN_BELUM_SELESAI", error: `Kunjungan di ${namaSaja(lain.custName)} belum check-out. Selesaikan dulu, baru check-in di toko ini.` } };
+        }
         // Peninjau A R-2: INSERT … ON CONFLICT (idx_ao_unique); yang diperbarui hanya kolom CHECK-IN — status/alasan milik upsertAoControl.
         const [row] = await tx.insert(aoControlDaily).values({
             id: randomUUID(), salesCode: data.salesCode, custCode: data.custCode,

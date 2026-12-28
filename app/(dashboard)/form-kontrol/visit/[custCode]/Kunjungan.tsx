@@ -55,6 +55,7 @@ import { LABEL_STATUS_TITIK, RADIUS_M, statusTitik, type StatusTitik } from "@/l
 import { GagalKirim, PESAN_SINYAL, ambilJson, ditolakBukanRute, kirimFk, sebabGagal } from "../../lapangan";
 import { adalahFotoLuring, idFotoLuring, kunciKunjungan, terapkanAntrean, tungguPelengkap, type ItemLuring } from "@/lib/form-kontrol/luring";
 import { antreLuring, daftarLuring, useAntreanLuring, useSrcFoto } from "../../luring";
+import { useKunjunganTerbuka } from "../../KunciKunjungan";
 import { KunjunganTertahan } from "../../Susulan";
 import { KOSONG, waktuWita } from "@/lib/tampil";
 import { DataTersimpan, alasanIzinFk, hariIniWita, rentangWita } from "../../shared";
@@ -172,6 +173,8 @@ type Data = { store: StoreInfo | null; ao: AoInfo | null; merch: MerchInfo | nul
     cekOutlet: CekOutlet[] | null;
     /** Owner 12 Des 2026: akun berizin check-in/out di luar lokasi toko (GET visit `lokasiBebas`; server lama = false). */
     lokasiBebas: boolean;
+    /** Akun Sales (owner 28 Des 2026): sesudah check-in tetap di kunjungan ini sampai check-out (GET visit; server lama = false). */
+    satuPerSatu: boolean;
     /** Akun ini pengganti sementara rute Sales ini (22 Des 2026): tagihan tidak dicatat. */
     pengganti: boolean;
     /** P0.2: identitas toko vs pelanggan Accurate divisi ini; null = cocok tak diketahui / NOO / server lama (strip tidak tampil). */
@@ -204,7 +207,7 @@ export default function Kunjungan(props: Props) {
             isKodeNoo(custCode) ? null : tungguPelengkap(wajib, ambilDataStok(p), "lambat" as const), daftarLuring(kunciKunjungan({ salesCode, custCode, principle, date })).catch(() => [] as ItemLuring[])]);
         const tanpaSinyal = `${PESAN_SINYAL} Data toko belum termuat; coba lagi saat ada sinyal.`;
         // 404 = toko tidak ada di JKS salesman/principal ini → Kosong, bukan Galat.
-        if (v.status === 404) return { status: "siap", data: { store: null, ao: null, merch: null, reasons: [], bukanRute: null, sumberOrder: "accapi", itemSuper: null, saranGalat: null, titik: null, realisasi: null, limit: null, kredit: null, stok: null, stokLambat: false, nka: false, cekOutlet: null, lokasiBebas: false, pengganti: false, statusPelanggan: null } };
+        if (v.status === 404) return { status: "siap", data: { store: null, ao: null, merch: null, reasons: [], bukanRute: null, sumberOrder: "accapi", itemSuper: null, saranGalat: null, titik: null, realisasi: null, limit: null, kredit: null, stok: null, stokLambat: false, nka: false, cekOutlet: null, lokasiBebas: false, satuPerSatu: false, pengganti: false, statusPelanggan: null } };
         if (v.status === 400) return { status: "galat", error: "Toko belum terbuka dengan benar. Buka lagi dari Rute hari ini." };
         if (v.status < 200 || v.status >= 300 || !v.data) return { status: "galat", error: v.status === 0 ? tanpaSinyal : sebabGagal(v.status) };
         if (r.status < 200 || r.status >= 300 || !r.data) return { status: "galat", error: `Daftar alasan tidak order gagal dimuat. ${r.status === 0 ? tanpaSinyal : sebabGagal(r.status)}` };
@@ -223,7 +226,7 @@ export default function Kunjungan(props: Props) {
                     ? v.data.realisasi as { total: number; faktur: number } : null,
                 limit: bacaLimit(v.data.limit), kredit: bacaKredit(v.data.kredit),
                 stok: stok === "lambat" ? null : stok, stokLambat: stok === "lambat", nka: v.data.nka === true, cekOutlet: Array.isArray(v.data.cekOutlet) ? v.data.cekOutlet as CekOutlet[] : null,
-                lokasiBebas: v.data.lokasiBebas === true, pengganti: v.data.pengganti === true,
+                lokasiBebas: v.data.lokasiBebas === true, satuPerSatu: v.data.satuPerSatu === true, pengganti: v.data.pengganti === true,
                 statusPelanggan: bacaStatusPelanggan(v.data.statusPelanggan),
             },
         };
@@ -336,6 +339,9 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     // Dua tipe sales (owner 13 + 14 Nov 2026): input order di AccAPI atau di sistem principal; keduanya lewat halaman order kunjungan.
     const principalSales = data.sumberOrder === "principal";
     const router = useRouter();
+    // Owner 28 Des 2026: akun Sales tetap di kunjungan ini sejak check-in tersimpan (di server atau di ponsel) sampai check-out.
+    const { tandai } = useKunjunganTerbuka();
+    const kunjunganIni = { salesCode, custCode, principle, date, custName: store.custName };
     const urlOrder = urlOrderKunjungan({ custCode, salesCode, principle, date });
     // Item super: saran (bisa dimuat ulang tanpa membuang isian) + jawaban per saran (wajib + lain), awal = yang tersimpan untuk kunjungan ini.
     const [saranIs, setSaranIs] = useState<ItemSuperInfo | null>(data.itemSuper);
@@ -451,8 +457,9 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
 
     async function doCheckin(url: string, coords: GeoCoords | null, alasan?: string) {
         try {
+            const menungguKirim = (await daftarLuring().catch(() => [])).filter((x) => x.jalur === "checkout").map((x) => x.kunci);
             const d = await kirimAtauAntre("checkin", {
-                salesCode, custCode, principle, date, photoUrl: url,
+                salesCode, custCode, principle, date, photoUrl: url, ...(menungguKirim.length ? { menungguKirim } : {}),
                 lat: coords?.lat ?? null, lng: coords?.lng ?? null, accuracy: coords?.accuracy ?? null,
                 ...(alasan ? { alasanLuarRadius: alasan } : {}),
             });
@@ -463,8 +470,10 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
             if (ditolakBukanRute(e)) onBukanRute({ kode: e.kode ?? "", pesan: e.message, tahap: "checkin" });
             throw e;
         }
+        const sejak = new Date().toISOString();
         setCheckinPhoto(url);
-        setCheckinAt(new Date().toISOString()); // tampilan saja; jam resmi = server (BL-28)
+        setCheckinAt(sejak); // tampilan saja; jam resmi = server (BL-28)
+        if (data.satuPerSatu) tandai({ ...kunjunganIni, sejak }, true);
         pindah(null);
     }
 
@@ -568,6 +577,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
         if (d?.diajukanKeIt === true || (!d && alasan)) setAjuanIt((x) => [...x.filter((t) => t !== "check-out"), "check-out"]);
         setCheckoutPhoto(url);
         setCheckoutAt(new Date().toISOString());
+        if (data.satuPerSatu) tandai({ ...kunjunganIni, sejak: "" }, false);
     }
 
     // TIDAK ORDER tersimpan (statusDone) = langkah Order dilewati; toko tutup juga melewati Merchandising.
@@ -599,7 +609,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                 : "tersimpan · lokasi dan waktu tercatat"] as [string, ReactNode]] : []),
         ]} />
     );
-    const tombolKembali = (s: number) => (
+    const tombolKembali = (s: number) => s === 0 && data.satuPerSatu && checkinDone && !checkoutDone ? null : (
         <Button variant="tertiary" icon={<ArrowLeft className="fi-icon" aria-hidden />} disabled={saving} onClick={() => (s === 0 ? kembali() : pindah(sebelum(s)))}>
             {s === 0 ? "Rute hari ini" : "Kembali"}
         </Button>
