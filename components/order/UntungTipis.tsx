@@ -13,7 +13,7 @@ const persen = (n: number) => `${(n * 100).toLocaleString("id-ID", { maximumFrac
 export function UntungTipis({ rows }: { rows: readonly TandaUntung[] | undefined }) {
     if (!rows?.length) return null;
     return (
-        <MessageStrip tone="warn" title={`Untung ${rows.length} barang di bawah batas perusahaan.`}>Order tetap bisa dilanjutkan. Periksa lagi harga dan promonya, atau tanyakan ke SPV.
+        <MessageStrip tone="warn" title={`Untung ${rows.length} barang di bawah batas perusahaan.`}>Barang bonus belum ikut dihitung. Order tetap bisa dilanjutkan. Periksa lagi harga dan promonya, atau tanyakan ke SPV.
             <ul className="fi-titik">{rows.map((r) => <li key={`${r.code}|${r.unit}`}><Nama>{r.nama}</Nama> ({r.unit}){r.batas === undefined ? "" : r.untung == null ? `: dijual tanpa nilai, batasnya ${persen(r.batas)}` : `: untung ${persen(r.untung)}, batasnya ${persen(r.batas)}`}</li>)}</ul>
         </MessageStrip>
     );

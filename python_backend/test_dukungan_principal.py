@@ -23,7 +23,22 @@ def main():
     assert hitung(program("P1", ["A"], dict(minimum="1", percentages=["5"], beban=["D"])))[0] == {}
     # Dua program di baris yang sama: jumlah potongannya tetap tepat dan tidak pernah melebihi potongan barisnya.
     d, hasil = hitung(program("P1", ["A"], dict(minimum="1", percentages=["10"])), program("P2", ["A", "B"], dict(minimum="1", percentages=["10"], beban=["D"]), priority=2))
-    assert 95_000 < float(d["A|KRT"]) < 105_000 and "B|KRT" not in d, d
+    assert d == {"A|KRT": "100000.00"}, d
+    # Yang memuat kodenya belum tentu memotongnya: B hanya kena P2, A hanya kena P1 karena keduanya tidak bisa digabung.
+    distributor, lepas = dict(minimum="1", percentages=["10"], beban=["D"]), dict(minimum="1", percentages=["10"])
+    d, _ = hitung(program("P1", ["A"], distributor, stacking=False), program("P2", ["A", "B"], lepas, stacking=False, priority=2))
+    assert d == {"B|KRT": "5000.00"}, d
+    d, _ = hitung(program("P1", ["A"], distributor), program("P2", ["A", "B"], lepas, stacking=False, priority=2))
+    assert d == {"B|KRT": "5000.00"}, d
+    d, _ = hitung(program("P1", ["A"], lepas, stacking=False), program("P2", ["A", "B"], dict(minimum="1", percentages=["4", "10"], beban=["D", "D"]), priority=2))
+    assert d == {"A|KRT": "100000.00"}, d
+    # Persen beban distributor dengan potongan rupiah dari principal di tingkat yang sama.
+    assert hitung(program("P1", ["A"], dict(minimum="1", percentages=["5"], beban=["D"], rupiah="20000")))[0] == {"A|KRT": "20000.00"}
+    # Hasil yang rantainya tidak cocok dengan aturannya tidak dianggap diganti principal.
+    p = program("P1", ["A"], lepas)
+    hasil = hitung(p)[1]
+    hasil["lines"][0]["percents"] = ["7"]
+    assert dukungan_principal([p.model_dump(mode="json")], hasil) == {}
     assert dukungan_principal([], {"pending_price": True}) == {}
     print("dukungan principal check: OK")
 

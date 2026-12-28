@@ -478,34 +478,52 @@ def calculate(programs, raw_lines, order_date, channel, outlet_classes=(), known
     return hasil
 
 
+def _program_baris(calon, persen):
+    """Program yang benar-benar memotong satu baris: urutan seperti `calculate` (yang lebih dulu menang, yang tidak bisa digabung berdiri sendiri),
+    dan rantai persennya harus sama dengan yang tersimpan di baris itu. None = tidak ada susunan yang cocok."""
+    if not persen:
+        return []
+    if not calon:
+        return None
+    (gabung, tahap), sisa = calon[0], list(persen)
+    for p, _ in tahap:
+        if p not in sisa:
+            return _program_baris(calon[1:], persen)
+        sisa.remove(p)
+    if gabung or not sisa:
+        lanjut = _program_baris([c for c in calon[1:] if c[0]], sisa)
+        if lanjut is not None:
+            return tahap + lanjut
+    return _program_baris(calon[1:], persen)
+
+
 def dukungan_principal(rules, result):
     """Bagian potongan tiap baris yang ditanggung principal (owner Q301), untuk menilai untung order. {"KODE|SATUAN": rupiah}.
 
     `rules` = aturan yang dipakai order itu (pratinjau maupun yang sudah dibekukan), `result` = hasil `calculate`. Beban kosong = principal,
-    sama dengan `jenis_posisi`; potongan rupiah = principal. Baris yang kena beberapa program dibagi menurut besar potongan programnya:
-    jumlah potongannya tepat, pembagiannya antar program perkiraan. Tidak mengubah `result`, jadi sidik order tidak ikut berubah.
+    sama dengan `jenis_posisi`; potongan rupiah (`cash`) = principal. Programnya dicari per baris, karena program yang memuat kode itu belum tentu
+    memotongnya (tidak bisa digabung, kuota habis). Rantai persen yang tidak bisa dijelaskan = tidak dianggap diganti, supaya untung tidak
+    terlihat lebih besar dari sebenarnya. Tidak mengubah `result`, jadi sidik order tidak ikut berubah.
     """
-    program, bagian = {rule["id"]: rule for rule in rules}, []
+    program, calon, hasil = {rule["id"]: rule for rule in rules}, [], {}
     for pakai in result.get("applications") or []:
         aturan = program.get(pakai["program_id"]) or {}
         tier = next((t for t in aturan.get("tiers") or [] if t["minimum"] == pakai["minimum"]), None)
-        if tier is None or number(pakai["discount"]) <= 0:
-            continue
-        sisa, persen, milik = Decimal(1), Decimal(0), Decimal(0)
-        for i, p in enumerate(tier.get("percentages") or []):
-            potong = sisa * number(p) / 100
-            sisa, persen = sisa - potong, persen + potong
-            if not tier.get("beban") or tier["beban"][i] == "P":
-                milik += potong
-        bagian.append((set(aturan.get("codes") or []), number(pakai["discount"]), milik / persen if persen else Decimal(1)))
-    hasil = {}
+        beban = (tier or {}).get("beban") or []
+        tahap = [(number(p), not beban or beban[i] == "P") for i, p in enumerate((tier or {}).get("percentages") or []) if number(p) > 0]
+        if tahap and number(pakai["discount"]) > 0:
+            calon.append((set(aturan.get("codes") or []), (bool(aturan.get("stacking")), tahap)))
     for line in result.get("lines") or []:
-        kena = [(besar, porsi) for kode, besar, porsi in bagian if line["code"] in kode]
-        if kena:
-            porsi = sum(besar * p for besar, p in kena) / sum(besar for besar, _ in kena)
-            nilai = ((number(line["gross"]) - number(line["net"])) * porsi).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            if nilai > 0:
-                hasil[f"{line['code']}|{line['unit']}"] = str(nilai)
+        rupiah = number(line.get("cash") or 0)
+        rantai = _program_baris([c for kode, c in calon if line["code"] in kode], [number(p) for p in line.get("percents") or [] if number(p) > 0])
+        sisa, persen, milik = Decimal(1), Decimal(0), Decimal(0)
+        for p, principal in rantai or []:
+            potong = sisa * p / 100
+            sisa, persen, milik = sisa - potong, persen + potong, milik + (potong if principal else 0)
+        nilai = rupiah + ((number(line["gross"]) - number(line["net"]) - rupiah) * milik / persen if persen else 0)
+        nilai = nilai.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if nilai > 0:
+            hasil[f"{line['code']}|{line['unit']}"] = str(nilai)
     return hasil
 
 

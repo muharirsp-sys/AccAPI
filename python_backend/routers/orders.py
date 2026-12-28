@@ -12,6 +12,7 @@ pemakai; simpan menghitung ulang dan MENOLAK bila sidiknya beda (`PRATINJAU_BERU
 import hashlib
 import hmac
 import json
+import logging
 import os
 import sqlite3
 import uuid
@@ -139,6 +140,15 @@ def duplicate_check(owner, outlet, channel, order_date, lines):
 def _angka(nilai):
     """Angka dinormalkan untuk sidik: "1000" == "1000.00" == "1000.0"."""
     return format(Decimal(str(nilai).strip()).normalize(), "f")
+
+
+def dukungan_order(rules, result):
+    """Bahan tanda untung rendah saja: yang tidak bisa dihitung tidak boleh menggagalkan pratinjau maupun rincian order."""
+    try:
+        return dukungan_principal(rules, result)
+    except (ArithmeticError, IndexError, KeyError, TypeError, ValueError):
+        logging.getLogger(__name__).exception("dukungan principal tidak terhitung")
+        return {}
 
 
 def sidik_order(customer_no, channel, order_date, lines, result):
@@ -360,7 +370,7 @@ async def preview_order(request: Request):
         raise HTTPException(400, public_error(error)) from None
     return {"ok": True, "result": hasil["result"], "suggestions": hasil["suggestions"], "sources": hasil["sources"],
             "sidik": hasil["sidik"], "channel_masalah": channel_masalah, "kuota_sisa": hasil["kuota_sisa"],
-            "dukungan": dukungan_principal(hasil["rules"], hasil["result"])}
+            "dukungan": dukungan_order(hasil["rules"], hasil["result"])}
 
 
 @router.post("")
@@ -746,4 +756,4 @@ def order_detail(request: Request, order_id: str):
     order = order_detail_row(order_id, user, user_has_permission(user, "order", "edit"))
     if order is None:
         raise HTTPException(404, "Order tidak ditemukan")
-    return {"ok": True, "order": order, "dukungan": dukungan_principal(order["rules"] or [], order["result"] or {})}
+    return {"ok": True, "order": order, "dukungan": dukungan_order(order["rules"] or [], order["result"] or {})}

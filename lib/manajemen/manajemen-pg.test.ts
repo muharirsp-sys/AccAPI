@@ -372,6 +372,8 @@ test("Q302: untung dibanding modal kerja rata-rata, dan yang modalnya terlalu be
     for (const [n, x] of [[-3, 9e9], [-2, 1e6], [-1, 2e6], [0, 3e6]] as const) await isi(a.kunci, n, x, 1e6, 5e5); await isi(b.kunci, 0, 300, 300, 0);
     const d = await ok(get("lihat", "bagian=modal")), baris = new Map(d.rows.map((r: J) => [r.divisi, r])) as Map<string, J>, x = baris.get(a.kunci)!, y = baris.get(b.kunci)!;
     assert.deepEqual([d.bulan, x.modal, y.modal, x.berat, y.berat], [3, 2_500_000, 200, true, false], "bulan keempat ke belakang tidak ikut"); assert.equal(x.hasil, a.u / 2_500_000); assert.equal(d.semua.modal, 2_500_200);
+    // Modal tanpa penjualan 28 hari ini, dan yang pemasoknya belum dikenali, tetap masuk jumlah perusahaan.
+    await isi("DIVISI DIAM", 0, 0, 900, 0); await isi("?", 0, 0, 0, 600); const l = await ok(get("lihat", "bagian=modal")); assert.equal(l.semua.modal, 2_500_300); assert.equal(l.semua.untung, d.semua.untung); assert.deepEqual(l.rows.filter((r: J) => r.untung === 0).map((r: J) => [r.divisi, r.modal, r.hasil, r.berat]), [["Divisi belum diketahui", -200, null, false], ["DIVISI DIAM", 300, 0, false]]);
     await q(`UPDATE kas_modal SET utang = 1e9 WHERE divisi = $1`, [b.kunci]); assert.equal((await ok(get("lihat", "bagian=modal"))).rows.find((r: J) => r.divisi === b.kunci).hasil, null, "utang melebihi piutang dan persediaan: tidak ada modal sendiri");
 });
 
