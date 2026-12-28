@@ -26,7 +26,7 @@ import {
     Button, EmptyState, ErrorState, Flow, FooterToolbar, KeyValues, MessageStrip, ObjectPageHeader, Section, Skeleton, StatusBadge, type FlowStep,
 } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
-import { angka, angkaJawaban, hariIniWita, izinPembayaran, tanggalTampil } from "@/lib/payments-ui";
+import { angka, angkaJawaban, hariIniWita, izinPembayaran, tanggalTampil, transferPerVa } from "@/lib/payments-ui";
 import { saranKeranjang, suratSppd, type Aksi, type RekeningPrincipal } from "@/lib/payments-supervisor";
 import { AKUN_POTONGAN } from "@/lib/finance-ui";
 import { rupiah } from "@/lib/promo-ui";
@@ -162,17 +162,10 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
         else if ((vaDipakai.get(x) ?? b.it.group_key) !== b.it.group_key) galatVa[r.record_id] = `Sudah dipakai ${vaDipakai.get(x)!.split("||")[0]}.`;
         else vaDipakai.set(x, b.it.group_key);
     }
-    /** Transfer per nomor VA (cermin _sppd_rows_for_groups): invoice ber-VA sama = satu transfer. Yang belum sah tidak dihitung. */
-    const transferVa = (it: Item) => {
-        const per = new Map<string, { va: string; invoice: number; jumlah: number }>();
-        for (const r of it.rekaman ?? []) {
-            const x = bersihVa(vaRekaman(r));
-            if (!x || galatVa[r.record_id]) continue;
-            const t = per.get(x) ?? { va: x, invoice: 0, jumlah: 0 };
-            per.set(x, { va: x, invoice: t.invoice + 1, jumlah: sen(t.jumlah + r.nilai_invoice) });
-        }
-        return [...per.values()];
-    };
+    /** Transfer per nomor VA; yang belum sah tidak dihitung. `bayar` = nilai bayar kelompok sesudah potongan. Surat SPPD memakai nilai
+     *  invoice utuh (cermin _sppd_rows_for_groups): potongan untuk VA ditolak di rute Panin. */
+    const transferVa = (it: Item, bayar = it.total) => transferPerVa((it.rekaman ?? []).filter((r) => !galatVa[r.record_id])
+        .map((r) => ({ va: bersihVa(vaRekaman(r)), nilai: r.nilai_invoice })), it.total, bayar);
     const vaKurang = (b: (typeof baris)[number]) => (b.v.jenis === "VA" ? (b.it.rekaman ?? []).filter((r) => galatVa[r.record_id]).length : 0);
     const vaPt = panin ? baris.filter((b) => rekeningOf(b.it.principle)?.vaPerTransaksi && b.v.jenis !== "VA").map((b) => b.it.principle) : [];
     const vaPotongan = panin ? baris.filter((b) => b.v.jenis === "VA" && b.pot > 0).map((b) => b.it.principle) : [];
@@ -420,14 +413,14 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
                                             ))}
                                         </div>
                                         {(() => {
-                                            const transfer = transferVa(it), kosong = it.rekaman!.filter((r) => !bersihVa(vaRekaman(r)));
+                                            const transfer = transferVa(it, bayar), kosong = it.rekaman!.filter((r) => !bersihVa(vaRekaman(r)));
                                             return <>
                                                 {transfer.length === 1 && kosong.length > 0 && (
                                                     <Button variant="tertiary" onClick={() => setVa((p) => ({ ...p, ...Object.fromEntries(kosong.map((r) => [r.record_id, transfer[0].va])) }))}>
                                                         Pakai VA {transfer[0].va} untuk {kosong.length} invoice yang kosong</Button>
                                                 )}
                                                 {transfer.length > 0 && (
-                                                    <p className="fi-small fi-tnum" role="status">{transfer.length} transfer: {transfer.map((t) => `VA ${t.va} · ${t.invoice} invoice · ${rupiah(t.jumlah)}`).join("; ")}</p>
+                                                    <p className="fi-small fi-tnum" role="status">{transfer.length} transfer: {transfer.map((t) => `VA ${t.va} · ${t.invoice} invoice · ${Number.isNaN(t.jumlah) ? KOSONG : rupiah(t.jumlah)}`).join("; ")}</p>
                                                 )}
                                             </>;
                                         })()}

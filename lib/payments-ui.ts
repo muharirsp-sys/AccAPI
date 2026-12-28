@@ -5,7 +5,7 @@
  * Caller: app/(dashboard)/payments/**, payments-ui.test.ts.
  * Dependensi: lib/angka-lokal (parseLocaleNumber = cermin parse_number_strict), lib/dateFilter (parseAnyDate), lib/tampil (KOSONG).
  * Main Functions: statusRekaman, STATUS_REKAMAN, alasanHubungkanCbd, cbdBerjalan, kurangLengkap, bisaDiajukan, angka, ISIAN, nilaiAwal, galatIsian, izinPembayaran,
- *   tanggalTampil, keYmd, dalamRentang, hariIniWita, besokWita, namaAkun, pratinjauNomor, galatTemplat, statusFinance.
+ *   tanggalTampil, keYmd, dalamRentang, hariIniWita, besokWita, namaAkun, pratinjauNomor, galatTemplat, statusFinance, transferPerVa.
  * Side Effects: Tidak ada.
  */
 import type { Tone } from "@/components/fiori/core";
@@ -271,6 +271,19 @@ export function galatTemplat(template: string): string | undefined {
     if (!/\{seq(?::0\d+d)?\}|\{seq3\}/.test(x)) return "Format nomor wajib memuat nomor urut, mis. {seq:03d}.";
     if (/[{}]/.test(x.replace(PLACEHOLDER, ""))) return "Format nomor berisi isian yang tidak dikenal. Pakai {seq:03d}, {roman_month}, {year}, {month}, {yy}.";
     return undefined;
+}
+
+/** Uang yang ditransfer per No. VA: invoice ber-VA sama = satu transfer. Potongan (`total` − `bayar`) dibagi menurut nilai invoice,
+ *  sama dengan cart/submit (python_backend/routers/payments.py). `bayar` NaN = potongannya belum sah, jumlahnya ikut NaN. */
+export function transferPerVa(invoice: ReadonlyArray<{ va: string; nilai: number }>, total: number, bayar: number) {
+    const bagian = total > 0 ? bayar / total : 0;
+    const per = new Map<string, { va: string; invoice: number; jumlah: number }>();
+    for (const { va, nilai } of invoice) {
+        if (!va) continue;
+        const x = per.get(va) ?? { va, invoice: 0, jumlah: 0 };
+        per.set(va, { va, invoice: x.invoice + 1, jumlah: x.jumlah + nilai * bagian });
+    }
+    return [...per.values()].map((x) => ({ ...x, jumlah: Math.round(x.jumlah * 100) / 100 }));
 }
 
 /** Cermin format_sppd_number_with_template (python_backend/shared.py) untuk pratinjau; tanggal = YYYY-MM-DD WITA. */
