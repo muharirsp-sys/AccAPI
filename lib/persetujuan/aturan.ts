@@ -13,7 +13,7 @@ export const JENIS_SETUJU: Record<JenisSetuju, { nama: string; izin: readonly st
     jurnal: { nama: "Rancangan jurnal", izin: ["buku.setuju"], uang: true, layar: "/tutup-buku?bagian=jurnal", laksana: "Dibukukan di Accurate" },
     aturan: { nama: "Aturan akun", izin: ["buku.setuju"], uang: false, layar: "/tutup-buku?bagian=jurnal", laksana: "" },
     pemasok: { nama: "Data pemasok", izin: ["pemasok.sahkan"], uang: false, layar: "/pemasok?bagian=usulan", laksana: "" },
-    butuh: { nama: "Permintaan karyawan", izin: ["rekrutmen.sahkan"], uang: false, layar: "/rekrutmen?bagian=daftar", laksana: "Posisinya terisi" },
+    butuh: { nama: "Permintaan karyawan", izin: ["rekrutmen.sahkan"], uang: true, layar: "/rekrutmen?bagian=daftar", laksana: "Posisinya terisi" },
     kemasan: { nama: "Kemasan barang", izin: ["pusat_barang.sahkan"], uang: false, layar: "/pusat-barang?bagian=kemasan", laksana: "" },
     barcode: { nama: "Barcode barang", izin: ["gudang.atur"], uang: false, layar: "/gudang?bagian=barcode", laksana: "" },
 };
@@ -29,20 +29,22 @@ export type BarisTunggu = IsiBaris & { jenis: JenisSetuju; id: string; judul: st
     /** Izin yang dibutuhkan baris ini; pembelian di atas batas butuh izin yang lebih tinggi. */ izin: string;
     /** Akun yang pengajuannya ini. `terlarang` = tidak boleh memutuskannya sama sekali; selain itu boleh asal menulis alasan (BL-10). */ milik: string[]; terlarang: boolean;
     /** Kenapa menyetujuinya harus disertai alasan walau bukan pengajuan sendiri. */ wajib: string;
-    /** Angka yang ikut diperiksa fungsi asalnya. */ cek: number | null };
+    /** Angka yang ikut diperiksa fungsi asalnya. */ cek: number | null;
+    /** Yang dibandingkan dengan batas nilai pengganti bila bukan `nilai`: pembelian dihitung bersama pembelian serupa, supaya tidak lolos dengan dipecah. */ dasar?: number | null };
 /** Hanya yang dilihat orang yang masuk bukti dan sidiknya; urutannya tetap. */
 export const isiBukti = (b: BarisTunggu) => JSON.stringify([b.jenis, b.id, b.judul, b.nilai, b.izin, b.pengaju, b.diajukan, b.rinci, b.perhatian]);
 
 export type Wakil = { id: string; dariId: string; dariNama: string; keId: string; keNama: string; jenis: JenisSetuju[]; batas: number | null; mulai: string; sampai: string; dicabut: boolean };
 export const wakilBerlaku = (w: Pick<Wakil, "mulai" | "sampai" | "dicabut">, hariIni: string) => !w.dicabut && w.mulai <= hariIni && hariIni <= w.sampai;
 /** null = boleh. Dipakai untuk menampilkan baris dan diperiksa lagi saat diputuskan. `izin` = izin orang yang berwenang: akun ini sendiri, atau yang diwakilinya. */
-export function bolehPutus(b: Pick<BarisTunggu, "jenis" | "izin" | "milik" | "terlarang" | "nilai">, akunId: string, izin: ReadonlySet<string>, w: Wakil | null, hariIni: string): string | null {
+export function bolehPutus(b: Pick<BarisTunggu, "jenis" | "izin" | "milik" | "terlarang" | "nilai" | "dasar">, akunId: string, izin: ReadonlySet<string>, w: Wakil | null, hariIni: string): string | null {
     if (!izin.has(b.izin)) return w ? `${w.dariNama} tidak punya izin memutuskan ini.` : "Akun Anda belum diberi izin memutuskan ini.";
     if (!w) return b.terlarang && b.milik.includes(akunId) ? "Pengajuan Anda sendiri harus diputuskan orang lain." : null;
     if (w.keId !== akunId || !wakilBerlaku(w, hariIni)) return "Penunjukan Anda sebagai pengganti sudah tidak berlaku.";
     if (!w.jenis.includes(b.jenis)) return "Jenis pengajuan ini tidak termasuk yang diwakilkan kepada Anda.";
     if (b.milik.includes(akunId) || b.milik.includes(w.dariId)) return "Pengajuan Anda atau yang Anda wakili harus diputuskan orang lain.";
-    if (w.batas !== null && JENIS_SETUJU[b.jenis].uang && (b.nilai === null || Math.abs(b.nilai) > w.batas)) return "Nilainya di atas batas yang diwakilkan kepada Anda.";
+    const nilai = b.dasar ?? b.nilai;
+    if (w.batas !== null && JENIS_SETUJU[b.jenis].uang && (nilai === null || Math.abs(nilai) > w.batas)) return "Nilainya di atas batas yang diwakilkan kepada Anda.";
     return null;
 }
 /** Baris yang perlu diperhatikan lebih dulu, lalu yang paling lama menunggu. */

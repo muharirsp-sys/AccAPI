@@ -45,7 +45,7 @@ export default function Rinci({ di: tujuan, kabar, jaga, buka }: Dasar) {
             {jadwal && <Bahan id={id} />}
             {r.status === "terbit" ? <Terbit d={d} jaga={jaga} jadi={jadi} onRalat={() => setDi("ralat")} /> : jadwal && !peran.tulis && <Section title="Notulen"><EmptyState title="Belum diterbitkan" message={`${r.notulis} menulisnya, lalu ${r.ketua} memeriksa dan menerbitkannya.`} /></Section>}
             <Riwayat rows={d.jejak} title="Riwayat perubahan" />
-            {di === "jadwal" && <Jadwal rapat={r} jaga={jaga} onTutup={tutup} onJadi={jadi} />}
+            {di === "jadwal" && <Jadwal rapat={r} ketua={peran.ketua} jaga={jaga} onTutup={tutup} onJadi={jadi} />}
             {di === "berikut" && <Jadwal rapat={r} berikut={r.jenis === "harian" || r.jenis === "mingguan" ? geser(hariIniWita(new Date(r.mulai)), r.jenis === "harian" ? 1 : 7) : ""} jaga={jaga} onTutup={tutup} onJadi={(t, baru) => { tutup(); jaga.isian(false); buka({ bagian: "datang", id: baru }); kabar(t); }} />}
             {di === "batal" && <Satu id={id} aksi="batal" {...form} />}
             {di === "ralat" && <Satu id={id} aksi="ralat" {...form} />}

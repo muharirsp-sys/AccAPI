@@ -49,6 +49,8 @@ function caraPutus(b: BarisTunggu, a: AktorSetuju, hariIni: string): { w: AktorS
     const sebab = bolehPutus(b, a.id, a.izin, null, hariIni);
     if (!sebab) return { w: null };
     let lain = "";
+    // Mewakili dua orang tidak membuat pengajuan yang satu bisa diputuskan lewat yang lain.
+    if (a.wakil.some((x) => b.milik.includes(x.w.dariId))) return { sebab: "Pengajuan Anda atau yang Anda wakili harus diputuskan orang lain." };
     for (const w of a.wakil) { const s = bolehPutus(b, a.id, w.izin, w.w, hariIni); if (!s) return { w }; if (w.w.jenis.includes(b.jenis)) lain ||= s; }
     return { sebab: lain || sebab };
 }
