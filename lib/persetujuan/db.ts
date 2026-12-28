@@ -6,6 +6,8 @@
 import { createHash } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { persetujuanPutus, persetujuanTanya, persetujuanWakil } from "@/db/schema";
+import { aktorAlur } from "@/lib/alur/aturan";
+import { kembalikan as kembalikanAlur, sahkan as sahkanAlur } from "@/lib/alur/db";
 import { aktorAturan } from "@/lib/aturan/aturan";
 import { kembalikan, putusKecuali, sahkan } from "@/lib/aturan/db";
 import { akunBuku, putusAturan, putusRancangan } from "@/lib/buku/db";
@@ -76,6 +78,7 @@ const jalan: Record<JenisSetuju, (b: BarisTunggu, setuju: boolean, alasan: strin
     barcode: async (b, y, _alasan, s, izin) => { const a = akunGudang(s, izin); return a ? putusBarcode(Number(b.id), y, a) : TUTUP; },
     aturan_usaha: async (b, y, catatan, s, izin, hariIni) => (y ? sahkan : kembalikan)({ id: b.id, versi: b.cek, catatan }, aktorAturan(s.user, izin), hariIni),
     kecuali: async (b, y, catatan, s, izin, hariIni) => putusKecuali({ id: b.id, versi: b.cek, setuju: y, catatan }, aktorAturan(s.user, izin), hariIni),
+    alur: async (b, y, catatan, s, izin, hariIni) => (y ? sahkanAlur : kembalikanAlur)({ id: b.id, versi: b.cek, catatan }, aktorAlur(s.user, izin), hariIni),
 };
 const jabatanAkun = async (akunId: string, hariIni: string) => (await baris<{ jabatan: string }>(sql`SELECT j.nama AS jabatan FROM hr.karyawan k JOIN hr.tugas t ON t.karyawan_id = k.id AND t.jenis = 'utama' AND ${berlakuPada(hariIni)} JOIN hr.jabatan j ON j.id = t.jabatan_id WHERE k.user_id = ${akunId} AND k.digabung_ke IS NULL LIMIT 1`))[0]?.jabatan ?? "";
 const HILANG = tolak(409, "Pengajuan ini sudah diputuskan atau ditarik. Muat ulang layar."), P = persetujuanPutus;

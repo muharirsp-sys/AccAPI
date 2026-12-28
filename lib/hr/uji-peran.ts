@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 import type pg from "pg";
 
 /** Migrasi yang tabelnya ikut dibaca Halaman Saya; yang baru cukup ditambah di sini. */
-export const HALAMAN_SAYA = ["0089_persetujuan_rapat", "0090_otomatis_perbaikan", "0091_pusat_aturan"] as const;
+export const HALAMAN_SAYA = ["0089_persetujuan_rapat", "0090_otomatis_perbaikan", "0091_pusat_aturan", "0092_alur_kerja"] as const;
 /** Hak di berkas migrasi diberikan ke peran uji. */
 export const migrasiUji = async (nama: string, peran: string) => (await readFile(new URL(`../../db/migrations/${nama}.sql`, import.meta.url), "utf8")).replaceAll("accapi_app", peran);
 /** Di tabel public peran ini boleh semuanya; haknya di skema hr hanya dari migrasi. Panggil sebelum migrasinya. */

@@ -5,6 +5,8 @@
  */
 import { sql, type SQL } from "drizzle-orm";
 import { KELOMPOK, OBJEK, SUMBER as ASAL, TINDAKAN, kalimat, kurangCoba, teksMasa } from "@/lib/aturan/aturan";
+import { SIAPA_MULAI, asalLangkah, catatanUrutan, kurangCoba as kurangAlur, lanjutnya, namaPetugas, syaratnya } from "@/lib/alur/aturan";
+import type { Alur } from "@/lib/alur/db";
 import type { Aturan } from "@/lib/aturan/mesin";
 import { namaMasa, type BarisRancangan } from "@/lib/buku/aturan";
 import { muatSumber } from "@/lib/dana/db";
@@ -86,6 +88,12 @@ const SUMBER: Record<JenisSetuju, { izin: string; terlarang?: true; muat: (hariI
     kecuali: { izin: "aturan.sahkan", terlarang: true, muat: async (hariIni, hanya) => (await baris<{ id: string; nomor: string; aturan: string; nama: string; alasan: string; bukti: string; mulai: string; sampai: string; versi: number; olehId: string; olehNama: string; pada: string }>(sql`SELECT k.id::text AS id, a.nomor, a.nama AS aturan, k.nama, k.alasan, k.bukti, to_char(k.mulai, 'YYYY-MM-DD') AS mulai, to_char(k.sampai, 'YYYY-MM-DD') AS sampai, k.versi::int AS versi, k.oleh_id AS "olehId", k.oleh_nama AS "olehNama", ${iso(sql`k.pada`)} AS pada
             FROM aturan_kecuali k JOIN LATERAL (SELECT nomor, nama FROM aturan WHERE kode = k.kode ORDER BY status <> 'sah', ke DESC LIMIT 1) a ON true WHERE k.status = 'usul' AND ${yang(sql`k.id`, hanya)} ORDER BY k.pada LIMIT ${MAKS}`))
         .map((k) => ({ id: k.id, judul: `${k.nama} dikecualikan dari ${k.nomor}`, pengaju: k.olehNama, pengajuId: k.olehId, diajukan: k.pada, milik: [k.olehId], cek: k.versi, rinci: isi(["Aturan", k.aturan], ["Berlaku", teksMasa(k)], ["Alasan", k.alasan], ["Bukti", k.bukti]), perhatian: k.sampai < hariIni ? ["Masa berlakunya sudah lewat, jadi hanya bisa ditolak"] : [] })) },
+    // Mengesahkannya mencoba ulang alurnya dan petugasnya saat itu (lib/alur/db `sahkan`).
+    alur: { izin: "alur.sahkan", terlarang: true, muat: async (_h, hanya) => (await baris<Pick<Alur, "id" | "nomor" | "ke" | "nama" | "tujuan" | "langkah" | "pemulai" | "pemilikNama" | "mulai" | "sampai" | "ubahKet" | "coba" | "versi" | "olehId" | "olehNama"> & { jalan: number; pada: string }>(sql`SELECT a.id::text AS id, a.nomor, a.ke::int AS ke, a.nama, a.tujuan, a.langkah, a.pemulai, a.pemilik_nama AS "pemilikNama", to_char(a.mulai, 'YYYY-MM-DD') AS mulai, to_char(a.sampai, 'YYYY-MM-DD') AS sampai, a.ubah_ket AS "ubahKet", a.coba, a.versi::int AS versi, a.oleh_id AS "olehId", a.oleh_nama AS "olehNama",
+            (SELECT count(*)::int FROM alur_kerja k WHERE k.kode = a.kode AND k.status = 'jalan') AS jalan, ${iso(sql`coalesce(a.diajukan_pada, a.dibuat_pada)`)} AS pada FROM alur a WHERE a.status = 'ajukan' AND ${yang(sql`a.id`, hanya)} ORDER BY a.diajukan_pada LIMIT ${MAKS}`))
+        .map((a) => ({ id: a.id, judul: `${a.nomor}${a.ke > 1 ? ` versi ${a.ke}` : ""}: ${a.nama}`, pengaju: a.olehNama, pengajuId: a.olehId, diajukan: a.pada, milik: [a.olehId], cek: a.versi,
+            rinci: isi(["Kegunaan", a.tujuan], ["Yang boleh memulai", `${SIAPA_MULAI[a.pemulai.jenis]} ${a.pemulai.nama}`.trim()], ...a.langkah.map((l, i): [string, string] => [`Langkah ${i + 1}`, `${l.nama} (${namaPetugas(l.petugas)}, ${l.jam} jam kerja). ${l.tugas.replace(/([^.!?])$/, "$1.")} ${l.hasil.map((h) => `${h.nama}: ${lanjutnya(h, a.langkah, l.kode)}`).join("; ")}.${asalLangkah(a.langkah, l.kode).length > 1 ? ` Dituju beberapa langkah: ${syaratnya(l.tunggu).toLowerCase()}.` : ""}`]), ["Berlaku", teksMasa(a)], ["Penanggung jawab", a.pemilikNama], ["Yang berubah", a.ubahKet], ["Pekerjaan berjalan", a.jalan ? `${a.jalan} pekerjaan tetap memakai versi lamanya` : null]),
+            perhatian: [...kurangAlur(a.coba), ...catatanUrutan(a.langkah, a.coba)] })) },
 };
 export async function muatTunggu(jenis: readonly JenisSetuju[], hariIni: string, hanya?: string): Promise<BarisTunggu[]> {
     return (await Promise.all(jenis.map(async (j) => { const s = SUMBER[j]; return (await s.muat(hariIni, hanya)).map((x): BarisTunggu => ({ wajib: "", cek: null, izin: s.izin, terlarang: s.terlarang === true, ...x, nilai: typeof x.nilai === "number" ? Math.round(x.nilai * 100) / 100 : null, jenis: j })); }))).flat();

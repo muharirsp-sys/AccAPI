@@ -1,7 +1,7 @@
 /*
  * Tujuan: Penyamaran sebelum apa pun dikirim ke penyedia AI (owner Q3: nama, dokumen asli, dan nominal rinci tetap di AccAPI). Pertanyaan disaring dengan DAFTAR IZIN: hanya kata
  *   umum yang dikenal yang boleh keluar, sisanya (nama toko, nama orang, kode, angka) menjadi sandi [N1], [K1]. Isi yang sudah jadi diperiksa sekali lagi tepat sebelum dikirim.
- * Caller: lib/super-ai/{asisten,penyedia}. Dependensi: ./kata-umum. Main Functions: buatKosakata, samarkan, satukanAngka, pasangKembali, periksaKeluar. Side Effects: tidak ada (murni). Uji: ./samar.test.ts.
+ * Caller: lib/super-ai/{asisten,penyedia}. Dependensi: ./kata-umum. Main Functions: buatKosakata, samarkan, satukanAngka, pasangKembali, adaAngkaKarangan, periksaKeluar. Side Effects: tidak ada (murni). Uji: ./samar.test.ts.
  */
 import { KATA_UMUM, LAZIM_NAMA } from "./kata-umum";
 
@@ -27,6 +27,8 @@ export function samarkan(tanya: string, kosakata: ReadonlySet<string>): { teks: 
     return { teks, ganti };
 }
 export const pasangKembali = (teks: string, ganti: Record<string, string>) => teks.replace(/\[[NK]\d+\]|\bB\d+\b/g, (s) => ganti[s] ?? s);
+/** Semua angka sudah menjadi sandi sebelum dikirim, jadi angka biasa atau sandi yang tidak dikenal di jawabannya adalah karangan. */
+export const adaAngkaKarangan = (teks: string, ganti: Record<string, string>) => /\p{N}/u.test(teks.replace(/\[[NK]\d+\]/g, (s) => (Object.hasOwn(ganti, s) ? "" : s)));
 
 const KALI: Record<string, number> = { juta: 1e6, jt: 1e6, ribu: 1e3, rb: 1e3, miliar: 1e9, milyar: 1e9 };
 /** "7,5 juta" ditulis utuh menjadi 7.500.000 sebelum disamarkan: penyamaran memecah di koma dan menyembunyikan kata "juta", jadi bilangannya akan terbaca lain. Persen dan lama waktu berkoma memakai titik. */

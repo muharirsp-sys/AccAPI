@@ -202,7 +202,7 @@ export const permissionActions = [
     "setuju_atas",
     // Usulan Perbaikan (Q854-Q863): label saja (registry perbaikan; bukan AppModule). `semua` dipakai bersama Rapat.
     "nilai",
-    // Pusat Aturan (Q824-Q833): label saja (registry aturan; bukan AppModule). `view` dan `sahkan` dipakai bersama modul lain.
+    // Pusat Aturan (Q824-Q833) dan Alur Kerja (Q814-Q823): label saja (registry aturan dan alur; bukan AppModule). `view` dan `sahkan` dipakai bersama modul lain.
     "susun",
 ] as const;
 export type PermissionAction = (typeof permissionActions)[number];
@@ -287,7 +287,7 @@ export const actionLabels: Record<PermissionAction, string> = {
     sahkan_finance: "Setujui Definisi Nilai Uang dan Terbitkan Laporan",
     sahkan_sales: "Setujui Definisi Distribusi dan Aktivitas",
     usul: "Usulkan Barang, Kemasan, dan Ganti Nama",
-    sahkan: "Setujui (Gaji: cara hitung, nilai, dan gaji bulanan; Penilaian: ukuran tiap jabatan; Rekrutmen: permintaan karyawan, uraian jabatan, dan kandidat; Pelatihan: materi; Pusat Barang: identitas barang dan mapping; Materi Jualan: jawaban resmi untuk Sales; Toko NKA: hubungan kode Accurate; Pemasok: pemasok baru, rekening, penggabungan, dan keadaannya; Dokumen: dokumen berlaku; Pusat Aturan: aturan dan pengecualian yang disusun orang lain)",
+    sahkan: "Setujui (Gaji: cara hitung, nilai, dan gaji bulanan; Penilaian: ukuran tiap jabatan; Rekrutmen: permintaan karyawan, uraian jabatan, dan kandidat; Pelatihan: materi; Pusat Barang: identitas barang dan mapping; Materi Jualan: jawaban resmi untuk Sales; Toko NKA: hubungan kode Accurate; Pemasok: pemasok baru, rekening, penggabungan, dan keadaannya; Dokumen: dokumen berlaku; Pusat Aturan: aturan dan pengecualian yang disusun orang lain; Alur Kerja: alur yang disusun orang lain dan pemindahan pekerjaan ke versi baru)",
     tulis: "Tulis Materi Jualan dari Bahan Principal",
     relasi: "Setujui Katalog dan Hubungan Produk (BD)",
     gudang: "Catat Cek Fisik Kemasan Lama",
@@ -308,7 +308,7 @@ export const actionLabels: Record<PermissionAction, string> = {
     buat: "Buat Jadwal Rapat",
     semua: "Lihat Semua (Rapat: termasuk rapat direksi, hanya yang ditunjuk; Usulan Perbaikan: semua usulan dan laporannya)",
     nilai: "Menilai Usulan Perbaikan dan Hasilnya",
-    susun: "Susun Aturan Usaha dan Usulkan Pengecualian",
+    susun: "Susun (Pusat Aturan: aturan dan usul pengecualian; Alur Kerja: alur dan langkah bersama)",
     unduh: "Unduh Excel Gaji",
     bayar: "Catat Pembayaran (Gaji: gaji karyawan; Urusan Umum: penggantian uang karyawan)",
     ajukan: "Ajukan Permintaan Karyawan (Kepala Bagian)",
@@ -352,6 +352,7 @@ export const permissionModuleLabels: Record<PermissionModule, string> = {
     otomatis: "Pekerjaan Otomatis",
     perbaikan: "Usulan Perbaikan",
     aturan: "Pusat Aturan",
+    alur: "Alur Kerja",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -731,8 +732,8 @@ export function canAccess(module: AppModule, action: PermissionAction, roleValue
     return Boolean(permissions[module]?.includes(action));
 }
 
-/** Terbuka untuk setiap akun yang masuk: cara kerja manual (Q1142), arti resmi indikator (Q287), SuPer AI (Q31), Halaman Saya (Q432), Pusat Persetujuan (Q794; pengaju menjawab pertanyaan di sana), Rapat (Q764), Usulan Perbaikan (Q854), dan Pusat Aturan (Q825; tugas dari aturan dan aturan yang menjadi tanggung jawabnya). Tindakan dan datanya tetap dijaga API. */
-export const HALAMAN_SEMUA_AKUN = ["/pemulihan", "/kamus-kpi", "/super-ai", "/saya", "/persetujuan", "/rapat", "/perbaikan", "/aturan"] as const;
+/** Terbuka untuk setiap akun yang masuk: cara kerja manual (Q1142), arti resmi indikator (Q287), SuPer AI (Q31), Halaman Saya (Q432), Pusat Persetujuan (Q794; pengaju menjawab pertanyaan di sana), Rapat (Q764), Usulan Perbaikan (Q854), Pusat Aturan (Q825; tugas dari aturan dan aturan yang menjadi tanggung jawabnya), dan Alur Kerja (Q817; tugasnya dan pekerjaan yang diikutinya). Tindakan dan datanya tetap dijaga API. */
+export const HALAMAN_SEMUA_AKUN = ["/pemulihan", "/kamus-kpi", "/super-ai", "/saya", "/persetujuan", "/rapat", "/perbaikan", "/aturan", "/alur"] as const;
 
 export function getPagePermission(pathname: string) {
     const path = pathname || "/";
