@@ -180,6 +180,8 @@ export const PERMISSION_REGISTRY = {
     pemasok: ["lihat", "kelola", "sahkan"],
     // Dokumen (owner Q521, Q541, Q542, Q734-Q742): kelola = mencatat, memperbarui, dan meminjamkan; sahkan = menyatakan berlaku; rahasia = membuka dokumen rahasia orang lain. sahkan dan rahasia = kunci kapabilitas. Aturan: lib/dokumen/aturan.ts.
     dokumen: ["lihat", "kelola", "sahkan", "rahasia"],
+    // Rapat (owner Q764-Q773): buat = menjadwalkan; semua = membaca semua rapat, termasuk direksi, dan memeriksa hasilnya bila ketuanya sudah tidak ada (kunci kapabilitas). Tanpa izin pun tiap akun membuka rapat yang diikutinya. Aturan: lib/rapat/aturan.ts.
+    rapat: ["buat", "semua"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;
@@ -223,7 +225,7 @@ export const CAPABILITY_KEYS: ReadonlySet<string> = new Set([
     "claim_workflow.tax_review", "karyawan.pribadi", "karyawan.aduan",
     "gaji.lihat", "gaji.kelola", "gaji.periksa", "gaji.sahkan", "gaji.unduh", "gaji.bayar",
     "umum.setuju", "umum.setuju_atas", "umum.bayar",
-    "pemasok.sahkan", "dokumen.sahkan", "dokumen.rahasia",
+    "pemasok.sahkan", "dokumen.sahkan", "dokumen.rahasia", "rapat.semua",
 ]);
 
 const moduleKeys = (mod: PermissionModule) => PERMISSION_REGISTRY[mod].map((a) => `${mod}.${a}`);

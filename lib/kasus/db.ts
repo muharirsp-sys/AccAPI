@@ -7,15 +7,16 @@
  * Main Functions: sapu, pratinjau, daftarKasus, rincianKasus, tindakKasus, periksaUlang, dataAtur, simpanPetugas, hapusPetugas, aturSapuan, catatEskalasi, mulaiJadwalKasus.
  * Side Effects: INSERT/UPDATE kasus*, DELETE kasus_petugas, INSERT kontrol_audit_log. Tidak mengubah dokumen sumbernya dan tidak memanggil Accurate.
  */
-import { and, asc, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { groupPermission, kasus, kasusBantuan, kasusDokumen, kasusEvent, kasusPetugas, kasusSapuan, user, userGroup } from "@/db/schema";
+import { groupPermission, kasus, kasusBantuan, kasusDokumen, kasusEvent, kasusPetugas, kasusSapuan, superAiPanduan, user, userGroup } from "@/db/schema";
 import { tulisJejak } from "@/lib/pemulihan/jejak";
 import { todayWita } from "@/lib/insentif-payment-date";
 import { bacaKalender } from "@/lib/kpi-sales-db";
 import { sebabGalat } from "@/lib/sebab-galat";
-import { AKSI_SAH, BARU_MAKS, DICATAT_ORANG, DIVISI, DIVISI_SAH, ESKALASI, IZIN_ATUR, JENIS, JENIS_SAH, PRIORITAS, PRIORITAS_SAH, TEKS_MAKS, TEKS_MIN, bolehLihat, durasi, eskalasi, izinDivisi, masihBuka, menggantikan, menitKerja, perluDilihat, periksaAksi, petugasUntuk,
-    prioritasMasalah, rencanaSapuan, tambahKerja, tenggatAktif, type Aksi, type Aktor, type Divisi, type Jenis, type Kalender, type KasusAda, type Masalah, type Petugas, type Prioritas, type StatusDokumen, type Tingkat } from "./aturan";
+import { simpanPanduan } from "@/lib/super-ai/db";
+import { AKSI_SAH, BARU_MAKS, DICATAT_ORANG, DIVISI, DIVISI_SAH, ESKALASI, HARI_HAMBATAN, IZIN_ATUR, JENIS, JENIS_SAH, PRIORITAS, PRIORITAS_SAH, TEKS_MAKS, TEKS_MIN, bolehLihat, durasi, eskalasi, izinDivisi, masihBuka, menggantikan, menitKerja, perluDilihat, periksaAksi, petugasUntuk, susunHambatan,
+    prioritasMasalah, rencanaSapuan, tambahKerja, tenggatAktif, type Aksi, type Hambatan, type Aktor, type Divisi, type Jenis, type Kalender, type KasusAda, type Masalah, type Petugas, type Prioritas, type StatusDokumen, type Tingkat } from "./aturan";
 import { SUMBER, type Bacaan } from "./sumber";
 
 type Tolak = { galat: { status: number; error: string } };
@@ -208,14 +209,39 @@ export async function daftarKasus(a: Aktor, selesai = false, kini = new Date()):
 /** Angka Beranda: kasus yang menunggu tindakan akun ini; yang sedang menunggu pihak lain baru muncul di hari tindak lanjutnya. */
 export const jumlahUntukSaya = async (a: Aktor) => (await daftarKasus(a)).filter((k) => k.untuk !== null && perluDilihat(k)).length;
 
+/** Bagian mana menunggu bagian mana, dan berapa lama, 90 hari terakhir ditambah yang masih ditunggu (Q763). */
+export async function hambatan(kini = new Date()): Promise<Hambatan[]> {
+    const sejak = new Date(kini.getTime() - HARI_HAMBATAN * 86_400_000), [bantuan, lain, kal] = await Promise.all([
+        db.select({ k: K, ke: B.divisi, status: B.status, mulai: B.dimintaPada, usai: B.ditutupPada }).from(B).innerJoin(K, eq(K.id, B.kasusId)).where(or(eq(B.status, "diminta"), gte(B.dimintaPada, sejak))),
+        db.select().from(K).where(or(and(ne(K.status, "selesai"), or(isNotNull(K.serah), eq(K.tungguPihak, "eksternal"))), and(gt(K.tungguEksternal, 0), gte(K.dibukaPada, sejak)))), kalender(kini)]);
+    const dasar = (k: Baris) => ({ kasusId: k.id, nomor: k.nomor, selesai: !masihBuka(k.status), dari: k.divisi });
+    return susunHambatan([
+        // Yang tidak perlu dijawab lagi karena kasusnya selesai lebih dulu bukan penantian yang terjawab, jadi tidak ikut rata-rata.
+        ...bantuan.filter((b) => b.status !== "tidak_perlu").map((b) => ({ ...dasar(b.k), ke: b.ke, buka: b.status === "diminta", menit: menitKerja(b.mulai, b.usai ?? kini, kal(b.k.principal)) })),
+        ...lain.flatMap((k) => { const serah = masihBuka(k.status) ? k.serah : null, luar = k.tungguPihak === "eksternal" && k.tungguSejak !== null, menit = k.tungguEksternal + (luar ? menitKerja(k.tungguSejak!, kini, kal(k.principal)) : 0);
+            return [...(serah ? [{ ...dasar(k), ke: serah.divisi, buka: true, menit: menitKerja(new Date(serah.pada), kini, kal(k.principal)) }] : []), ...(luar || k.tungguEksternal > 0 ? [{ ...dasar(k), ke: "luar" as const, buka: luar, menit }] : [])]; }),
+    ]);
+}
+
+const bolehPanduan = (k: Baris, a: Aktor) => k.status === "selesai" && (a.punya(IZIN_ATUR) || a.punya(izinDivisi(k.divisi)));
+const adaPanduan = async (nomor: string) => (await db.select({ id: superAiPanduan.id }).from(superAiPanduan).where(eq(superAiPanduan.kode, nomor)).limit(1)).length > 0;
+/** Penyelesaian kasus yang selesai menjadi rancangan panduan (Q745). Penanggung jawab panduan yang memeriksa dan mengesahkannya; satu kasus satu usulan. */
+export async function usulPanduan(id: number, b: Isi, a: Aktor, kini = new Date()): Promise<Tolak | { nomor: string }> {
+    const [k] = await db.select().from(K).where(eq(K.id, id)), bantuan = k ? await db.select().from(B).where(eq(B.kasusId, id)) : [];
+    if (!k || !bolehLihat({ ...k, bantuan }, a)) return tolak(404, "Kasus tidak ditemukan, atau bukan untuk divisi Anda.");
+    if (!bolehPanduan(k, a)) return k.status === "selesai" ? tolak(403, `Panduan dari kasus ini diusulkan ${DIVISI[k.divisi]} atau kepala bagian.`) : tolak(409, "Panduan diusulkan sesudah kasusnya selesai.");
+    const h = await simpanPanduan({ nama: a.nama }, { kode: k.nomor, judul: b.judul, bagian: DIVISI[k.divisi], isi: b.isi, dokumen: `Kasus ${k.nomor}`, berlakuMulai: todayWita(kini) }, true);
+    return "galat" in h ? h : { nomor: k.nomor };
+}
+
 export async function rincianKasus(id: number, a: Aktor, kini = new Date()) {
     const [k] = await db.select().from(K).where(eq(K.id, id));
     const bantuan = k ? await db.select().from(B).where(eq(B.kasusId, id)).orderBy(B.id) : [];
     // Divisi yang pernah membantu tetap bisa membaca hasilnya. Tidak ada dan tidak berhak dijawab sama.
     if (!k || !bolehLihat({ ...k, bantuan }, a)) return tolak(404, "Kasus tidak ditemukan, atau bukan untuk divisi Anda.");
-    const [dokumen, riwayat, kal, petugas, hitung, pernah, [sapuan]] = await Promise.all([
+    const [dokumen, riwayat, kal, petugas, hitung, pernah, [sapuan], panduan] = await Promise.all([
         db.select().from(D).where(eq(D.kasusId, id)).orderBy(sql`CASE ${D.status} WHEN 'bermasalah' THEN 0 WHEN 'dikecualikan' THEN 1 ELSE 2 END`, D.label).limit(DOKUMEN_MAKS),
-        db.select().from(kasusEvent).where(eq(kasusEvent.kasusId, id)).orderBy(desc(kasusEvent.id)).limit(RIWAYAT_MAKS), kalender(kini), petugasSemua(), hitungDokumen([id]), pernahMengerjakan(id, a), db.select().from(S).where(eq(S.jenis, k.jenis))]);
+        db.select().from(kasusEvent).where(eq(kasusEvent.kasusId, id)).orderBy(desc(kasusEvent.id)).limit(RIWAYAT_MAKS), kalender(kini), petugasSemua(), hitungDokumen([id]), pernahMengerjakan(id, a), db.select().from(S).where(eq(S.jenis, k.jenis)), bolehPanduan(k, a) ? adaPanduan(k.nomor) : null]);
     const buka = bantuan.filter((b) => b.status === "diminta"), ganti = menggantikan(petugas, k.divisi, a.id, todayWita(kini)), kk = kal(k.principal);
     const berjalan = k.tungguSejak ? menitKerja(k.tungguSejak, kini, kk) : 0, tunggu = { internal: k.tungguInternal, eksternal: k.tungguEksternal };
     if (k.tungguPihak) tunggu[k.tungguPihak] += berjalan;
@@ -228,7 +254,9 @@ export async function rincianKasus(id: number, a: Aktor, kini = new Date()) {
             bisaJawab: b.status === "diminta" && b.pemintaId !== a.id && a.punya(izinDivisi(b.divisi)) })),
         aksi: AKSI_SAH.filter((x) => periksaAksi({ ...k, bantuan: buka }, x, a, ganti) === null && (x !== "kecualikan" || !pernah)),
         pemeriksaan: { aktif: sapuan?.aktif ?? false, okPada: sapuan?.okPada?.toISOString() ?? null, galat: sapuan?.galat ?? null },
-        calon: a.punya(IZIN_ATUR) && masihBuka(k.status) ? await calonPetugas(k.divisi) : [] };
+        calon: a.punya(IZIN_ATUR) && masihBuka(k.status) ? await calonPetugas(k.divisi) : [],
+        /** null = akun ini tidak bisa mengusulkan panduan dari kasus ini. */
+        panduan: panduan === null ? null : panduan ? "sudah" as const : "bisa" as const };
 }
 export type RincianKasus = Exclude<Awaited<ReturnType<typeof rincianKasus>>, Tolak>;
 

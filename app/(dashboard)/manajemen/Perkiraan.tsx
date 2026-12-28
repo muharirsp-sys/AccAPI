@@ -45,9 +45,9 @@ export default function Perkiraan({ kabar, jaga }: Dasar) {
         </div>
     );
 }
-type IsiBulan = { nama: string; nilai: number; sampai?: number; rendah?: number; tinggi?: number; target?: number | null };
+export type IsiBulan = { nama: string; nilai: number; sampai?: number; rendah?: number; tinggi?: number; target?: number | null };
 /** Penjualan enam bulan: yang sudah terjadi berwarna penuh, sisa perkiraannya pucat, kisarannya garis tipis, targetnya garis tegak. */
-function Bulan({ rows }: { rows: readonly IsiBulan[] }) {
+export function Bulan({ rows }: { rows: readonly IsiBulan[] }) {
     const { uang } = useSamar(), maks = Math.max(1, ...rows.flatMap((r) => [r.nilai, r.sampai ?? 0, r.tinggi ?? 0, r.target ?? 0])), p = (n: number) => `${(n / maks) * 100}%`, sama = { position: "absolute" as const, top: 0, bottom: 0, left: 0 };
     return (
         <figure style={{ margin: 0 }}>

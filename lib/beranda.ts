@@ -84,6 +84,8 @@ export const SOURCES = {
     pemasok: { perm: IZIN_PEMASOK.sahkan, url: () => "/api/pemasok?jumlah=1", label: "Pemasok", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
     // Dokumen (Q542, Q740): yang menunggu disahkan, dan yang masa berlakunya tinggal 60 hari atau sudah lewat.
     dokumen: { perm: IZIN_DOKUMEN.kelola, anyOf: [IZIN_DOKUMEN.sahkan], url: () => "/api/dokumen?jumlah=1", label: "Dokumen", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    // Pusat Persetujuan (Q794): pengajuan dari semua bagian yang keputusannya milik akun ini, dan pertanyaan yang harus dijawabnya.
+    setuju: { perm: IZIN_HR.kelola, semua: true, url: () => "/api/persetujuan?jumlah=1", label: "Pusat Persetujuan", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
     saya: { perm: IZIN_HR.kelola, semua: true, url: () => "/api/saya?jumlah=1", label: "Halaman Saya", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
     tutupHari: { perm: IZIN_PEJABAT, anyOf: IZIN_TUGAS, url: () => "/api/tutup-hari?jumlah=1", label: "Penutupan hari", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
     claimOutstanding: { perm: "claim_workflow.view", url: () => "/api/claim-workflow/outstanding", label: "Klaim outstanding" },
@@ -225,7 +227,8 @@ export const TILES = {
         const d = obj(data), rinci = [num(d.tunggu) && `${num(d.tunggu)} menunggu disahkan`, num(d.habis) && `${num(d.habis)} perlu diperpanjang atau ditinjau`].filter(Boolean).join(", ");
         return count(num(d.jumlah), "dokumen", rinci || "Menunggu Anda", "warn");
     } },
-    saya: { title: "Menunggu Anda", subtitle: "Pengajuan tim, pekerjaan, penilaian, pelatihan wajib, barang, dan dokumen", href: "/saya", source: "saya", icon: "clock", pick: (data) => count(num(obj(data).jumlah), "hal", "Menunggu Anda", "warn") },
+    setuju: { title: "Pusat Persetujuan", subtitle: "Pengajuan dari semua bagian yang menunggu keputusan Anda", href: "/persetujuan", source: "setuju", icon: "clipboard", pick: (data) => { const d = obj(data); return count(num(d.jumlah), "pengajuan", num(d.perhatian) ? `${num(d.perhatian)} perlu diperhatikan` : "Menunggu Anda", "warn"); } },
+    saya: { title: "Menunggu Anda", subtitle: "Pengajuan tim, pekerjaan, rapat, penilaian, pelatihan wajib, barang, dan dokumen", href: "/saya", source: "saya", icon: "clock", pick: (data) => count(num(obj(data).jumlah), "hal", "Menunggu Anda", "warn") },
     temuan: { title: "Temuan pemeriksaan", subtitle: "Menunggu penjelasan, perbaikan, atau keputusan Anda", href: "/pemeriksaan?bagian=temuan", source: "temuan", icon: "alert", pick: (data) => count(num(obj(data).jumlah), "temuan", "Menunggu Anda", num(obj(data).mendesak) ? "neg" : "warn") },
     janji: { title: "Janji dengan principal", subtitle: "Lewat batas waktu atau jatuh dalam 7 hari", href: "/profil-principal?bagian=kesepakatan", source: "janji", icon: "clock", pick: (data) => count(num(obj(data).jumlah), "janji", "Belum selesai", num(obj(data).mendesak) ? "neg" : "warn") },
     isiGudang: { title: "Isi gudang", subtitle: "Barang datang, rak, barang bermasalah, dan hitung stok", href: "/gudang", source: "isiGudang", icon: "clipboard", pick: (data) => count(num(obj(data).jumlah), "pekerjaan", "Menunggu Anda", "warn") },
@@ -288,21 +291,21 @@ export type TileId = keyof typeof TILES;
 // Transfer menunggu (FastAPI hanya per tanggal), Outlet tanpa area (kueri hitung baru), Sync Accurate (belum ada endpoint).
 export const PROFILE_TILES: Record<string, TileId[]> = {
     admin: ["kasus", "temuan", "tutupHari", "retur", "userTanpaGrup"],
-    finance: ["kas", "gaji", "umum", "pemasok", "tutupBuku", "temuan", "pembayaranOff", "promoAccounting", "kasus", "tutupHari"],
+    finance: ["setuju", "kas", "gaji", "umum", "pemasok", "tutupBuku", "temuan", "pembayaranOff", "promoAccounting", "kasus", "tutupHari"],
     salesman: [],
-    sm: ["persetujuanOff", "promoSm", "dikembalikan", "tindakanSales", "kasus", "janji", "saya"],
-    hrd: ["hrd", "gaji", "rekrutmen", "kinerja", "latih", "saya", "temuan", "kasus"],
+    sm: ["setuju", "persetujuanOff", "promoSm", "dikembalikan", "tindakanSales", "kasus", "janji", "saya"],
+    hrd: ["hrd", "setuju", "gaji", "rekrutmen", "kinerja", "latih", "saya", "temuan", "kasus"],
     claim: ["reviewKlaim", "outstanding", "siapTutup", "dana", "kasus"],
     fakturist: ["antrean", "batchTinjau", "selisih", "kasus", "retur"],
     gudang: ["wave", "exception", "kanvas", "pengiriman", "retur", "isiGudang", "temuan"],
-    pembelian: ["pembelian", "isiGudang", "retur", "kasus", "janji", "temuan"],
+    pembelian: ["pembelian", "setuju", "isiGudang", "retur", "kasus", "janji", "temuan"],
     driver: ["jalan"],
     incaso: ["pelunasanTidakPasti", "pelunasanGagal", "kasus", "temuan", "tutupHari", "pengiriman"],
     // S7-3: profil dari grup utama; kosong (bukan gabungan) supaya tidak memuat tugas peran lain. Tile Kasir (K3) HANYA di profil kasir:
     // OM/Admin/Finance memegang kasir.view tetapi tidak mendapat tile ini (owner 17 Okt) — tanpa profil pun tidak masuk UNION_ORDER.
     spv: ["tindakanSales", "kasus", "saya"],
-    umum: ["umum", "dokumen", "pemasok", "saya", "temuan", "kasus"],
-    om: ["manajemen", "gaji", "umum", "pemasok", "dokumen", "rekrutmen", "tutupBuku", "temuan", "kasus", "dana", "tutupHari", "pengiriman", "saya"],
+    umum: ["umum", "setuju", "dokumen", "pemasok", "saya", "temuan", "kasus"],
+    om: ["setuju", "manajemen", "gaji", "umum", "pemasok", "dokumen", "rekrutmen", "tutupBuku", "temuan", "kasus", "dana", "tutupHari", "pengiriman", "saya"],
     kasir: ["kasirSelisih", "kasirBelumSetor", "kasirBelumTutup", "pengiriman"],
 };
 

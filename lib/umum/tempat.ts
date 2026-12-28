@@ -1,9 +1,9 @@
 /*
  * Tujuan: Ruangan (owner Q535, Q536), pemesanan ruangan, kendaraan, dan barang bersama (Q537), dan pemeriksaan berkala tempat kerja (Q543). Pesanan yang bertabrakan ditolak di bawah kunci tulis, jadi dua orang yang menekan bersamaan tidak sama-sama dapat.
- * Caller: app/api/{umum,saya}. Uji: ../pemasok/pemasok-pg.test.ts. Dependensi: ./tempat-aturan, ./dasar, ./kesiapan, ./aset (rusakBaru). Main Functions: simpanRuang, bukaPesan, pesan, tutupPesan, simpanCek, isiCek, isiTempat, tempatSaya, cekJatuh.
+ * Caller: app/api/{umum,saya}, lib/rapat/db. Uji: ../pemasok/pemasok-pg.test.ts. Dependensi: ./tempat-aturan, ./dasar, ./kesiapan, ./aset (rusakBaru). Main Functions: simpanRuang, bukaPesan, pesan, pesanTx, lepasPesan, tutupPesan, simpanCek, isiCek, isiTempat, tempatSaya, cekJatuh.
  * Side Effects: tulis umum_ruang, umum_pesan, umum_cek, umum_cek_isi, umum_aset (bisa_dipesan), umum_rusak, umum_jejak, umum_berkas.
  */
-import { eq, sql, type SQL } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import { umumAset, umumCek, umumCekIsi, umumPesan, umumRuang } from "@/db/schema";
 import { db } from "@/lib/db";
 import { id as idSah, tanggal, teks } from "@/lib/gudang/aturan";
@@ -60,28 +60,30 @@ export async function bukaPesan(v: Isian, a: AktorUmum): Promise<object | Tolak>
 }
 
 // ---------------------------------------------------------------- pemesanan
-export async function pesan(v: Isian, a: AktorUmum, hariIni: string): Promise<object | Tolak> {
+export const pesan = (v: Isian, a: AktorUmum, hariIni: string): Promise<object | Tolak> => jalankan((tx) => pesanTx(tx, v, a, hariIni));
+/** Dipakai juga oleh jadwal rapat (lib/rapat/db). `ganti` = pesanan lama yang dilepas dulu di transaksi yang sama, jadi jadwal yang digeser tidak bertabrakan dengan dirinya sendiri. */
+export async function pesanTx(tx: Tx, v: Isian, a: AktorUmum, hariIni: string, ganti: string | null = null): Promise<{ id: string } | Tolak> {
     const id = idSah(v.id), ruangId = idSah(v.ruangId) || null, asetId = idSah(v.asetId) || null, mulai = waktu(v.mulai), selesai = waktu(v.selesai), keperluan = teks(v.keperluan, 200), untuk = a.hak.kelola && v.karyawanId ? idSah(v.karyawanId) : a.karyawan?.id ?? "", kini = new Date();
     if (!id) return ASING;
     if (!ruangId === !asetId) return tolak(400, "Pilih ruangan atau barang yang dipesan.");
     if (!untuk) return tolak(409, a.hak.kelola ? "Pilih karyawan yang memakainya." : "Akun Anda belum dihubungkan ke data karyawan. Hubungi HRD.");
     if (!keperluan) return tolak(400, "Isi keperluannya.");
     const salah = periksaPesan(mulai, selesai, ruangId ? "ruang" : "aset", kini);
-    return jalankan(async (tx) => {
-        await kunci(tx);
-        const [ada] = await tx.select().from(umumPesan).where(eq(umumPesan.id, id)), isi = { ruangId, asetId, mulai: mulai!, selesai: selesai!, keperluan, karyawanId: untuk };
-        if (ada) return ada.olehId === a.id && ada.status === "dipesan" && isiSama(ada, isi) ? { id } : SUDAH_ADA;
-        if (salah) return tolak(400, salah);
-        if (!(await karyawanAktif(tx, untuk, hariIni))) return tolak(409, "Karyawan itu tidak ditemukan atau sudah tidak bekerja.");
-        const benda = await yangDipesan(tx, ruangId, asetId, isi.mulai, isi.selesai);
-        if ("galat" in benda) return benda;
-        const [bentrok] = await baris<{ nama: string; mulai: string; selesai: string }>(sql`SELECT k.nama, ${jam(sql`p.mulai`)} AS mulai, ${jam(sql`p.selesai`)} AS selesai FROM umum_pesan p LEFT JOIN hr.karyawan k ON k.id = p.karyawan_id
+    await kunci(tx);
+    const [ada] = await tx.select().from(umumPesan).where(eq(umumPesan.id, id)), isi = { ruangId, asetId, mulai: mulai!, selesai: selesai!, keperluan, karyawanId: untuk };
+    if (ada) return ada.olehId === a.id && ada.status === "dipesan" && isiSama(ada, isi) ? { id } : SUDAH_ADA;
+    if (salah) return tolak(400, salah);
+    if (!(await karyawanAktif(tx, untuk, hariIni))) return tolak(409, "Karyawan itu tidak ditemukan atau sudah tidak bekerja.");
+    const benda = await yangDipesan(tx, ruangId, asetId, isi.mulai, isi.selesai);
+    if ("galat" in benda) return benda;
+    if (ganti) await lepasPesan(tx, ganti, "Diganti dengan pesanan baru", a);
+    const [bentrok] = await baris<{ nama: string; mulai: string; selesai: string }>(sql`SELECT k.nama, ${jam(sql`p.mulai`)} AS mulai, ${jam(sql`p.selesai`)} AS selesai FROM umum_pesan p LEFT JOIN hr.karyawan k ON k.id = p.karyawan_id
             WHERE p.status = 'dipesan' AND ${ruangId ? sql`p.ruang_id = ${ruangId}::uuid` : sql`p.aset_id = ${asetId}::uuid`} AND p.mulai < ${isi.selesai.toISOString()}::timestamptz AND p.selesai > ${isi.mulai.toISOString()}::timestamptz ORDER BY p.mulai LIMIT 1`, tx);
-        if (bentrok) return tolak(409, `${benda.nama} sudah dipesan ${bentrok.nama ?? "orang lain"} dari ${waktuWita(bentrok.mulai)} sampai ${waktuWita(bentrok.selesai)} WITA. Pilih waktu lain.`);
-        await tx.insert(umumPesan).values({ id, ...isi, olehId: a.id, olehNama: a.karyawan?.nama ?? a.nama, pada: kini });
-        return { id };
-    });
+    if (bentrok) return tolak(409, `${benda.nama} sudah dipesan ${bentrok.nama ?? "orang lain"} dari ${waktuWita(bentrok.mulai)} sampai ${waktuWita(bentrok.selesai)} WITA. Pilih waktu lain.`);
+    await tx.insert(umumPesan).values({ id, ...isi, olehId: a.id, olehNama: a.karyawan?.nama ?? a.nama, pada: kini });
+    return { id };
 }
+export const lepasPesan = (tx: Tx, id: string, tutupKet: string, a: { nama: string }) => tx.update(umumPesan).set({ status: "batal", tutupKet, tutupNama: a.nama, tutupPada: new Date() }).where(and(eq(umumPesan.id, id), eq(umumPesan.status, "dipesan")));
 async function yangDipesan(tx: Tx, ruangId: string | null, asetId: string | null, mulai: Date, selesai: Date): Promise<{ nama: string } | Tolak> {
     if (ruangId) { const [r] = await tx.select().from(umumRuang).where(eq(umumRuang.id, ruangId)); return r?.aktif && r.bisaDipesan ? r : tolak(409, "Ruangan itu tidak bisa dipesan."); }
     const [x] = await tx.select().from(umumAset).where(eq(umumAset.id, asetId!));

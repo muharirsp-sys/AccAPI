@@ -153,6 +153,16 @@ Keadaan satu periode (`statusPeriode`) dan keadaan insentif yang tampil (`status
 
 Lulus, perlu diulang, dan lewat batas waktu tidak disimpan: dihitung saat dibaca dari `lib/pelatihan/aturan.ts` (`keadaanBelajar`) memakai jawaban yang tersimpan di `hr.belajar`.
 
+### Pusat Persetujuan dan rapat
+
+| Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
+|---|---|---|---|---|
+| Bukti putusan | `persetujuan_putus.hasil` | mulai → selesai / gagal | satu | `lib/persetujuan/db.ts` `putus` + CHECK (0089). Status pengajuannya sendiri tetap di tabel bagiannya dan hanya diubah fungsi bagiannya. `mulai` yang tertinggal = hasilnya belum pasti; kiriman dengan id yang sama tidak menjalankannya lagi. |
+| Rapat | `rapat.status` | jadwal → terbit / batal | satu | `lib/rapat/db.ts` `terbitkan`, `batalkan` + CHECK (0089). Hanya ketua yang menerbitkan, sesudah waktunya dan isinya lengkap (`kurangTerbit`). Yang terbit tidak berubah lagi. |
+| Keputusan rapat | `rapat_keputusan.status` | jalan → lapor → selesai; lapor → jalan; jalan / lapor → batal | satu | `lib/rapat/db.ts` `langkahKeputusan` + CHECK (0089). Baru ada sesudah notulennya terbit. Penanggung jawab melaporkan, ketua atau `rapat.semua` memeriksa. |
+
+Terlambat dan "saatnya dinilai dampaknya" tidak disimpan: dihitung saat dibaca (`keadaanKeputusan`). Pengganti (`persetujuan_wakil`) juga tidak punya status: berlaku atau tidaknya dihitung dari tanggal, pencabutan, dan izin orang yang diwakilinya.
+
 ### Pemasok, dokumen, dan pesanan ruangan
 
 | Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |

@@ -209,7 +209,8 @@ export async function panduanBerlaku(tanggal = todayWita(new Date())): Promise<A
     return rows.filter((r) => r.berlakuSampai === null || r.berlakuSampai >= tanggal).map((r) => ({ id: `sop:${r.id}`, judul: r.judul, isi: r.pengecualian ? `${r.isi}\nPengecualian: ${r.pengecualian}` : r.isi, kata: [], tautan: [], sumber: `SOP ${r.kode} versi ${r.versi} (${r.bagian}), berlaku ${r.berlakuMulai}, disahkan ${r.disahkanNama}`, resmi: true, bolehAi: r.bolehAi }));
 }
 export const daftarPanduan = () => db.select().from(G).orderBy(G.kode, desc(G.versi)).limit(500);
-export async function simpanPanduan(a: Akun, b: Record<string, unknown>): Promise<Tolak | { id: number; versi: number }> {
+/** `baru` = usulan dari kasus: tidak pernah menimpa draf atau versi yang sudah ada. */
+export async function simpanPanduan(a: Pick<Akun, "nama">, b: Record<string, unknown>, baru = false): Promise<Tolak | { id: number; versi: number }> {
     const kode = teks(b.kode, 30).toUpperCase(), judul = teks(b.judul, 120), bagian = teks(b.bagian, 60), isi = teks(b.isi, 8000), pemilik = teks(b.pemilik, 80), pengecualian = teks(b.pengecualian, 2000), dokumen = teks(b.dokumen, 500), sampai = b.berlakuSampai || null;
     if (!/^[A-Z0-9][A-Z0-9-]{1,29}$/.test(kode)) return tolak(400, "Kode SOP hanya huruf, angka, dan tanda hubung.");
     if (judul.length < 5 || bagian.length < 3 || isi.length < 20) return tolak(400, "Judul, bagian, dan isi SOP wajib diisi (isi minimal 20 huruf).");
@@ -218,6 +219,7 @@ export async function simpanPanduan(a: Akun, b: Record<string, unknown>): Promis
     const isian = { judul, bagian, isi, pemilik, pengecualian, dokumen, berlakuMulai: b.berlakuMulai, berlakuSampai: sampai as string | null, bolehAi: b.bolehAi === true, dibuatNama: a.nama, dibuatPada: new Date() };
     return db.transaction(async (tx) => {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`super_ai:panduan:${kode}`}, 0))`);
+        if (baru && (await tx.select({ id: G.id }).from(G).where(eq(G.kode, kode)).limit(1)).length) return tolak(409, "Panduan dari kasus ini sudah pernah diusulkan.");
         const [draf] = await tx.update(G).set(isian).where(and(eq(G.kode, kode), eq(G.status, "draf"))).returning({ id: G.id, versi: G.versi });
         if (draf) return draf;
         const [{ n }] = await tx.select({ n: sql<number>`coalesce(max(${G.versi}), 0)::int` }).from(G).where(eq(G.kode, kode));
