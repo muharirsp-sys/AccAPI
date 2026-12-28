@@ -1,10 +1,8 @@
 /*
- * Tujuan: Dua alur order salesman di Form Kontrol (owner 14 Nov 2026). Rute hari ini: nomor urut JKS tidak tampil, limit kredit + sisa tampil,
- *   saringan = kontrol segmen. Kunjungan: Status ORDER → halaman order dibuka OTOMATIS; stok toko dari riwayat pengambilan WAJIB (10 teratas),
- *   item super WAJIB ditawarkan sebelum order. Salesman sistem principal: tanpa isian order, "Sudah input order" (dialog) = POST order-kunjungan
- *   ref principal, TIDAK ada kiriman Web Sales, kembali ke wizard di Check-out (Merchandising nonaktif, owner 16 Nov 2026). Salesman AccAPI: isian order terkunci
- *   sampai stok + item super lengkap; Tambah dari stok; Kirim order = simpan stok + item super DULU, lalu POST Web Sales, lalu dicatat ke
- *   kunjungan (ref websales:<id>). Ponsel 390 px: tanpa gulir menyamping.
+ * Tujuan: Item super dan hasil kunjungan di Form Kontrol (owner 14 Nov + 28 Des 2026). Rute hari ini: nomor urut JKS tidak tampil, limit kredit + sisa tampil,
+ *   saringan = kontrol segmen. Kunjungan: Stok → Item super → Hasil kunjungan → Check-out tanpa bolak-balik; ada item super dipesan = hasilnya Order; semua
+ *   ditolak = Order barang lain atau Tidak order dan penolakannya tetap terkirim; toko tutup dari Stok langsung ke foto bukti. Halaman order hanya untuk
+ *   input di web (NEXT_PUBLIC_JKS_ORDER_WEB): terkunci sampai stok + item super lengkap, lalu Web Sales, lalu dicatat ke kunjungan. Tanpa gulir menyamping.
  * Caller: Playwright lokal (LOCAL_AUTH_BYPASS=true): `PLAYWRIGHT_BASE_URL=http://localhost:3001 npx playwright test tests/fiori-form-kontrol-order-kunjungan.spec.ts`.
  * Dependensi: /api/form-kontrol/* di-mock (status kunjungan berjalan di objek `k`), tests/helpers/order-cabang-mock (pelanggan/barang/rute/
  *   riwayat cabang + FastAPI Web Sales). Tidak menyentuh DB.
@@ -52,6 +50,7 @@ async function mockFk(page: Page, k: Kunjungan) {
                 ao: { id: "a1", status: k.status, noOrderReasonCode: null, noOrderNote: null, checkinAt: jam("08:10"), checkinPhotoUrl: "/api/uploads/form-kontrol/in.jpg",
                     checkoutAt: null, checkoutPhotoUrl: null, invoiceNumber: null, orderRef: k.orderRef, orderDicatatPada: k.dicatat } }));
         }
+        if (p === "tawaran") { k.tersimpan = req.postDataJSON().itemSuper; return route.fulfill(json({ success: true, id: "a1", dilewati: [] })); }
         if (p === "item-super/saran") return route.fulfill(json({ wajib: SARAN, lain: [], tersimpan: k.tersimpan, riwayatTerbaca: true, adaDaftar: true }));
         if (p === "order-kunjungan") {
             const b = req.postDataJSON() as { itemSuper: Record<string, unknown>[]; selesai?: { ref: string } | null };
@@ -94,89 +93,79 @@ test("Rute hari ini: tanpa nomor urut, limit kredit + sisa (lewat limit disebut)
     await page.screenshot({ path: "test-results/order-kunjungan/rute-390.png", fullPage: true });
 });
 
-test("Salesman sistem principal: ORDER membuka halaman order; stok + item super wajib; Sudah input order tanpa kiriman Web Sales; kembali di Check-out", async ({ page }) => {
-    const k: Kunjungan = { sumber: "principal", status: "not_visited", orderRef: null, dicatat: null, tersimpan: [] };
-    const tulis = await mockFk(page, k);
-    await mockOrderCabang(page, { peran: "sales", riwayat: RIWAYAT });
-    const ws = await mockWebsales(page, { hari: HARI_INI });
-    await page.setViewportSize({ width: 390, height: 844 });
+const baru = (sumber: Kunjungan["sumber"]): Kunjungan => ({ sumber, status: "not_visited", orderRef: null, dicatat: null, tersimpan: [] });
+async function bukaItemSuper(page: Page, lebar = 390) {
+    await page.setViewportSize({ width: lebar, height: 844 });
     await page.goto(URL_KUNJUNGAN, NAV);
     const main = page.locator("main");
     await lanjutTanpaStok(main);
-    await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible(NAV);
-    await expect(main.getByText("Limit kredit")).toBeVisible();
-    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("Order", { exact: true }).click();
-    await expect(main.getByRole("status").filter({ hasText: "Berikutnya halaman order" })).toContainText("Sudah input order");
-    await main.getByRole("button", { name: "Simpan & buka order" }).click();
+    await expect(main.getByText("Langkah 3 dari 5 · Item super")).toBeVisible(NAV);
+    return { main, is: main.getByRole("list", { name: "Item super yang wajib ditawarkan" }), simpan: page.getByRole("button", { name: "Simpan & lanjut" }), hasil: main.getByRole("radiogroup", { name: "Hasil kunjungan" }) };
+}
 
-    await expect(page).toHaveURL(/\/form-kontrol\/visit\/C-01\/order\?/, NAV);
-    await expect(main.getByText("Langkah 4 dari 5 · Order · input di sistem CABANG A")).toBeVisible(NAV);
-    // Tanpa isian order AccAPI.
-    await expect(main.getByRole("list", { name: "Barang", exact: true })).toHaveCount(0);
-    await expect(main.getByLabel("Cari barang")).toHaveCount(0);
-    const sudah = page.getByRole("button", { name: "Sudah input order" });
-    await expect(sudah).toHaveAttribute("aria-disabled", "true");
-    await expect(page.getByText("Isi stok 2 barang lagi").first()).toBeVisible();
-    await main.getByLabel("Stok di toko BARANG A (PCS), wajib").fill("10");
-    await main.getByLabel("Stok di toko BARANG A2 (LSN), wajib").fill("0");
-    await expect(main.getByText("2 dari 2 diisi")).toBeVisible();
-    await expect(page.getByText("Tawarkan 1 item super dulu").first()).toBeVisible();
-    const is = main.getByRole("list", { name: "Item super yang wajib ditawarkan" });
+for (const lebar of [320, 344, 390]) test(`Item super dipesan = hasil Order; Sales sistem principal mengisi nomor order di langkah yang sama (${lebar} px)`, async ({ page }) => {
+    const tulis = await mockFk(page, baru("principal"));
+    const { main, is, simpan, hasil } = await bukaItemSuper(page, lebar);
+    await expect(simpan).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByText("Jawab 1 item super lagi").first()).toBeVisible();
     await is.getByRole("radiogroup", { name: /^Hasil penawaran/ }).getByText("Ditawarkan & Order", { exact: true }).click();
-    await main.getByLabel(/Nomor order di sistem CABANG A/).fill("SO-77");
     await noOverflow(page);
-    await page.screenshot({ path: "test-results/order-kunjungan/order-principal-390.png", fullPage: true });
-    await sudah.click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toContainText("Tidak ada yang dikirim ke Accurate");
-    await expect(dialog).toContainText("SO-77");
-    await dialog.getByRole("button", { name: "Sudah input order" }).click();
-
-    await expect(page).toHaveURL(/\/form-kontrol\/visit\/C-01\?/, NAV);
+    await page.screenshot({ path: `test-results/order-kunjungan/item-super-${lebar}.png`, fullPage: true });
+    await simpan.click();
+    await expect(main.getByText("Langkah 4 dari 5 · Hasil kunjungan")).toBeVisible(NAV);
+    await expect(main.getByText("Ada item super yang dipesan, jadi hasilnya Order.")).toBeVisible();
+    await expect(hasil.getByRole("radio")).toHaveCount(1);
+    await expect(hasil.getByRole("radio", { name: "Order" })).toBeChecked();
+    await main.getByLabel("Nomor order di aplikasi CABANG A").fill("SO-77");
+    await noOverflow(page);
+    await page.screenshot({ path: `test-results/order-kunjungan/hasil-principal-${lebar}.png`, fullPage: true });
+    await simpan.click();
     await expect(main.getByText("Langkah 5 dari 5 · Check-out")).toBeVisible(NAV);
-    await expect(main.getByRole("heading", { name: "Item super" })).toHaveCount(0);
-    const [simpan] = postKe(tulis, "/order-kunjungan");
-    expect(simpan).toMatchObject({ salesCode: "S-01", custCode: "C-01", principle: "CABANG A", date: HARI_INI,
-        selesai: { ref: "principal", nomorOrderPrincipal: "SO-77" },
-        itemSuper: [{ kodeBarang: "A-4", ditawarkan: true, dipesan: true, alasan: null }] });
-    expect(simpan.stok).toEqual([
-        { kodeBarang: "A-1", namaBarang: "BARANG A", satuan: "PCS", stok: 10, rataBulan: 24 },
-        { kodeBarang: "A-2", namaBarang: "BARANG A2", satuan: "LSN", stok: 0, rataBulan: 2 },
-    ]);
-    expect(ws.kirim).toHaveLength(0);
+    await expect(page).toHaveURL(/\/form-kontrol\/visit\/C-01\?/);
+    expect(postKe(tulis, "/tawaran")).toMatchObject([{ salesCode: "S-01", custCode: "C-01", principle: "CABANG A", date: HARI_INI, itemSuper: [{ kodeBarang: "A-4", ditawarkan: true, dipesan: true }] }]);
+    expect(postKe(tulis, "/ao-control")).toMatchObject([{ status: "ordered", kunjungan: true, nomorOrderPrincipal: "SO-77" }]);
 });
 
-test("Pilot non-DMS menyimpan stok dan penawaran tanpa membuat order Web Sales", async ({ page }) => {
-    const k: Kunjungan = { sumber: "accapi", status: "ordered", orderRef: null, dicatat: null, tersimpan: [] };
-    const tulis = await mockFk(page, k);
-    await mockOrderCabang(page, { peran: "sales", riwayat: RIWAYAT });
-    const kirim: string[] = [];
-    page.on("request", r => { if (r.method()==="POST" && r.url().includes("/websales/")) kirim.push(r.url()); });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`/form-kontrol/visit/C-01/order?salesCode=S-01&principle=CABANG+A&date=${HARI_INI}`, NAV);
-    const main = page.locator("main");
-    await expect(main.getByText("Langkah 4 dari 5 · Order · konfirmasi kunjungan")).toBeVisible(NAV);
-    await expect(main.getByLabel("Cari barang")).toHaveCount(0);
-    await main.getByLabel("Stok di toko BARANG A (PCS), wajib").fill("10");
-    await main.getByLabel("Stok di toko BARANG A2 (LSN), wajib").fill("2");
-    const is = main.getByRole("list", { name: "Item super yang wajib ditawarkan" });
-    await is.getByRole("radiogroup", { name: /^Hasil penawaran/ }).getByText("Ditawarkan & Order", { exact: true }).click();
+test("Item super ditolak: pilih Order barang lain atau Tidak order; penolakan terkirim; mengubah jawaban meminta hasil disimpan lagi", async ({ page }) => {
+    const tulis = await mockFk(page, baru("accapi"));
+    const { main, is, simpan, hasil } = await bukaItemSuper(page);
+    const tawar = is.getByRole("radiogroup", { name: /^Hasil penawaran/ }), tidak = is.getByRole("radio", { name: "Ditawarkan Tidak Order" });
+    await tawar.getByText("Ditawarkan & Order", { exact: true }).click();
     // Ganti jawaban lewat papan ketik: tidak order wajib beralasan sebelum bisa disimpan.
-    const simpan = page.getByRole("button", { name: "Simpan hasil kunjungan" }), tidak = is.getByRole("radio", { name: "Ditawarkan Tidak Order" });
-    await expect(is.getByLabel("Alasan tidak order")).toHaveCount(0);
     await page.keyboard.press("ArrowRight");
     await expect(tidak).toBeChecked(); await expect(tidak).toBeFocused();
     await expect(simpan).toHaveAttribute("aria-disabled", "true");
     await is.getByLabel("Alasan tidak order").selectOption("HARGA");
     await noOverflow(page);
+    await simpan.click();
+    await expect(main.getByText("Langkah 4 dari 5 · Hasil kunjungan")).toBeVisible(NAV);
+    await expect(hasil.getByRole("radio", { name: "Order barang lain" })).toBeVisible();
+    await hasil.getByText("Tidak order", { exact: true }).click();
+    await main.getByLabel("Alasan tidak order").selectOption("R01");
     await page.screenshot({ path: "test-results/order-kunjungan/tidak-order-390.png", fullPage: true });
     await simpan.click();
-    await page.getByRole("dialog").getByRole("button", { name: "Simpan kunjungan" }).click();
     await expect(main.getByText("Langkah 5 dari 5 · Check-out")).toBeVisible(NAV);
-    const isi = tulis.find(r=>r.url().endsWith("/order-kunjungan"))?.postDataJSON();
-    expect(isi.selesai).toEqual({ref:"kunjungan"});
-    expect(isi.itemSuper).toMatchObject([{ kodeBarang: "A-4", ditawarkan: true, dipesan: false, alasan: "HARGA" }]);
-    expect(kirim).toEqual([]);
+    // Toko berubah pikiran sebelum check-out: jawaban diganti, lalu hasilnya wajib disimpan lagi sebagai Order.
+    const kembali = page.getByRole("button", { name: "Kembali", exact: true });
+    await kembali.click(); await kembali.click();
+    await tawar.getByText("Ditawarkan & Order", { exact: true }).click();
+    await simpan.click();
+    await expect(main.getByText("Langkah 4 dari 5 · Hasil kunjungan")).toBeVisible(NAV);
+    await expect(hasil.getByRole("radio", { name: "Order" })).toBeChecked();
+    await simpan.click();
+    await expect(main.getByText("Langkah 5 dari 5 · Check-out")).toBeVisible(NAV);
+    expect(postKe(tulis, "/tawaran").map((b) => [b.itemSuper[0].dipesan, b.itemSuper[0].alasan])).toEqual([[false, "HARGA"], [true, null]]);
+    expect(postKe(tulis, "/ao-control").map((b) => b.status)).toEqual(["not_order", "ordered"]);
+});
+
+test("Daftar item super gagal dimuat: muat ulang dulu, sesudah itu boleh lanjut", async ({ page }) => {
+    await mockFk(page, baru("accapi"));
+    await page.route("**/api/form-kontrol/item-super/saran**", (r) => r.fulfill(json({ error: "Server sibuk." }, 500)));
+    const { main } = await bukaItemSuper(page), lanjut = page.getByRole("button", { name: "Lanjut tanpa item super" });
+    await expect(lanjut).toHaveAttribute("aria-disabled", "true");
+    await main.getByRole("button", { name: "Muat ulang daftar item super" }).click();
+    await lanjut.click();
+    await expect(main.getByText("Langkah 4 dari 5 · Hasil kunjungan")).toBeVisible(NAV);
 });
 
 test("Salesman AccAPI: isian order terkunci sampai stok + item super; Kirim order = simpan dulu, lalu Web Sales, lalu dicatat ke kunjungan", async ({ page }) => {
@@ -222,21 +211,4 @@ test("Salesman AccAPI: isian order terkunci sampai stok + item super; Kirim orde
     expect(simpan[1].selesai).toEqual({ ref: `websales:${ID_WEBSALES}` });
     expect(ws.kirim).toHaveLength(1);
     expect(ws.kirim[0]).toMatchObject({ customer_no: "C-01", lines: [{ code: "A-1", unit: "PCS", quantity: "14" }] });
-});
-
-test("Wizard: Tidak order melewati langkah Order dan (Merchandising nonaktif, owner 16 Nov 2026) langsung ke Check-out tanpa item super", async ({ page }) => {
-    const k: Kunjungan = { sumber: "accapi", status: "not_visited", orderRef: null, dicatat: null, tersimpan: [] };
-    await mockFk(page, k);
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(URL_KUNJUNGAN, NAV);
-    const main = page.locator("main");
-    await lanjutTanpaStok(main);
-    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("Tidak order", { exact: true }).click();
-    await main.getByLabel("Alasan tidak order").selectOption("R01");
-    await main.getByRole("button", { name: "Simpan & lanjut" }).click();
-    await expect(main.getByText("Langkah 5 dari 5 · Check-out")).toBeVisible(NAV);
-    await expect(page.getByRole("list", { name: "Langkah kunjungan" })).toContainText("Order dilewati");
-    await expect(page.getByRole("list", { name: "Langkah kunjungan" })).not.toContainText("Merchandising");
-    await expect(main.getByRole("heading", { name: "Item super" })).toHaveCount(0);
-    await expect(page).toHaveURL(/\/form-kontrol\/visit\/C-01\?/);
 });

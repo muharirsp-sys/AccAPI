@@ -1,7 +1,7 @@
 /*
- * Tujuan: Permintaan retur dari kunjungan (Q1076, Q983; owner 26 Des 2026: yang didukung faktur langsung disetujui, kekurangannya ke Admin beserta riwayatnya) dan daftar tindak lanjut toko (kondisi toko Q1048, cek outlet NKA Q1154) untuk SPV/Admin.
+ * Tujuan: Permintaan retur dari kunjungan (Q1076; owner 28 Des 2026: langsung diputuskan dari riwayat faktur dan retur, tanpa pemeriksaan Admin) dan daftar tindak lanjut toko (kondisi toko Q1048, cek outlet NKA Q1154) untuk SPV/Admin.
  * Caller: app/api/form-kontrol/retur/route.ts, app/api/form-kontrol/tindak-lanjut/route.ts.
- * Dependensi: ./db (galatBukanRute, pelangganCabang), ./stok-db (kandidatFaktur, satuanBarang), lib/retur/{sisa,sisa-db}, ./saran-stok, ./uploads; tabel retur_kunjungan, ao_control_daily, cek_outlet_kunjungan.
+ * Dependensi: ./db (galatBukanRute, pelangganCabang), ./stok-db (satuanBarang), lib/retur/{sisa,sisa-db}, ./saran-stok, ./uploads; tabel retur_kunjungan, ao_control_daily, cek_outlet_kunjungan.
  * Main Functions: ajukanRetur, putuskanRetur, daftarRetur, tindakLanjutToko.
  * Side Effects: INSERT/UPDATE retur_kunjungan; riwayat toko yang belum terbaca dilengkapi dari Accurate (baca). Tidak menulis Accurate, tidak membuat SRB, tidak mengubah status pelanggan.
  */
@@ -13,8 +13,9 @@ import { aoControlDaily, cekOutletKunjungan, item, jksMaster, returKunjungan, sa
 import type { GalatOrder } from "@/lib/order-cabang";
 import { galatBukanRute, pelangganCabang, type HasilTulisKunjungan, type KunciKunjungan } from "./db";
 import { kodeDasar } from "./peluang-db";
-import { kandidatFaktur, satuanBarang } from "./stok-db";
-import { AKHIRAN_SISA, PEMUTUS_SISTEM, bagiPermintaan, untukDisimpan } from "@/lib/retur/sisa";
+import { satuanBarang } from "./stok-db";
+import { namaSaja } from "@/lib/nama";
+import { PEMUTUS_SISTEM, bagiPermintaan, kalimatSisa, riwayatBelum, untukDisimpan } from "@/lib/retur/sisa";
 import { DASAR, bacaSisa, lengkapiRiwayat, type Pengambil } from "@/lib/retur/sisa-db";
 import { KONDISI_TOKO, susunAlasan, tambahHari, type AlasanDicek, type BarisAlasan, type BarisTawaran, type CekOutlet, type IsianRetur } from "./saran-stok";
 import { UPLOAD_DIR } from "./uploads";
@@ -22,17 +23,16 @@ import { UPLOAD_DIR } from "./uploads";
 const tolak = (status: number, kode: string, error: string): { galat: GalatOrder } => ({ galat: { status, kode, error } });
 
 /**
- * Kirim ulang `id` yang sama tidak membuat baris kedua. Toko harus ada di rute. Jumlah yang didukung faktur langsung disetujui; kekurangannya jadi baris sendiri (`<id>-sisa`)
- * untuk Admin, juga barang yang belum tercatat dibeli (Q1077). ponytail: kekurangan belum ditolak otomatis karena faktur sebelum Juni 2026 belum lengkap di salinan kita.
+ * Kirim ulang `id` yang sama tidak membuat baris kedua. Toko harus ada di rute. Disetujui sebanyak yang didukung faktur: semuanya, sebagian, atau ditolak dengan kalimat yang
+ * dibaca Sales. Riwayat yang belum selesai dibaca = 409 RIWAYAT_BELUM_LENGKAP tanpa baris, supaya toko tidak ditolak karena data kita.
  */
 export async function ajukanRetur(k: KunciKunjungan & { isi: IsianRetur; oleh: string; ambil?: Pengambil }): Promise<HasilTulisKunjungan> {
     const pel = (await pelangganCabang([k.custCode], k.principle))(k.custCode);
     if (!pel) return tolak(409, "PELANGGAN_TIDAK_ADA", "Toko ini belum terbaca sebagai pelanggan principal ini, jadi retur belum bisa diajukan dari sini.");
     const { isi } = k;
-    const [[m], faktur, foto] = await Promise.all([
+    const [[m], foto] = await Promise.all([
         db.select({ nama: item.name, u1: item.unit1Name, u2: item.unit2Name, u3: item.unit3Name, u4: item.unit4Name, u5: item.unit5Name, r2: item.ratio2, r3: item.ratio3, r4: item.ratio4, r5: item.ratio5 })
             .from(item).where(eq(item.no, isi.kodeBarang)).limit(1),
-        kandidatFaktur(pel.customerNo, isi.kodeBarang, k.date),
         access(path.join(UPLOAD_DIR, path.basename(isi.fotoUrl))).then(() => true, () => false),
     ]);
     if (!m) return tolak(400, "BARANG_TIDAK_ADA", "Barang ini tidak ada di master barang. Muat ulang layar.");
@@ -48,25 +48,25 @@ export async function ajukanRetur(k: KunciKunjungan & { isi: IsianRetur; oleh: s
         const [sama] = await tx.select({ id: returKunjungan.id, salesCode: returKunjungan.salesCode, custCode: returKunjungan.custCode, kode: returKunjungan.kodeBarang }).from(returKunjungan).where(eq(returKunjungan.id, isi.id));
         if (sama) return sama.salesCode === k.salesCode && sama.custCode === k.custCode && sama.kode === isi.kodeBarang ? { id: sama.id } : tolak(409, "ID_DIPAKAI", "Permintaan retur tidak terbaca. Muat ulang layar.");
         const { hitung } = await bacaSisa(bahan, tx), bagi = bagiPermintaan(hitung, pilih);
-        const [toko] = await tx.select({ nama: jksMaster.custName }).from(jksMaster).where(eq(jksMaster.custCode, k.custCode)).limit(1);
-        const dasar = { ...isi, satuan: bagi.satuan, salesCode: k.salesCode, custCode: k.custCode, custName: toko?.nama ?? k.custCode, principle: k.principle, tanggal: k.date, namaBarang: m.nama, dibuatOleh: k.oleh, hitung: untukDisimpan(hitung) };
-        await tx.insert(returKunjungan).values([
-            ...(bagi.boleh > 0 ? [{ ...dasar, jumlah: bagi.boleh, status: "disetujui", jumlahDisetujui: bagi.boleh, kandidatFaktur: hitung.asal.map((a) => a.nomor), fakturAsal: hitung.asal[0].nomor, diputusOleh: PEMUTUS_SISTEM, diputusPada: new Date() }] : []),
-            ...(bagi.kurang > 0 ? [{ ...dasar, id: bagi.boleh > 0 ? `${isi.id}${AKHIRAN_SISA}` : isi.id, jumlah: bagi.kurang, kandidatFaktur: faktur }] : []),
-        ]);
+        const [toko] = await tx.select({ nama: jksMaster.custName }).from(jksMaster).where(eq(jksMaster.custCode, k.custCode)).limit(1), custName = toko?.nama ?? k.custCode, nama = namaSaja(custName);
+        if (riwayatBelum(hitung)) return tolak(409, "RIWAYAT_BELUM_LENGKAP", `Riwayat ${nama} belum selesai dibaca dari Accurate, masih ${hitung.returBelum + (hitung.sisa < hitung.minta ? hitung.fakturBelum : 0)} dokumen. Isiannya tetap di sini, ajukan ulang beberapa menit lagi.`);
+        const setuju = bagi.boleh > 0;
+        await tx.insert(returKunjungan).values({ ...isi, satuan: bagi.satuan, jumlah: bagi.minta, salesCode: k.salesCode, custCode: k.custCode, custName, principle: k.principle, tanggal: k.date, namaBarang: m.nama, dibuatOleh: k.oleh, hitung: untukDisimpan(hitung),
+            status: !setuju ? "ditolak" : bagi.boleh < bagi.minta ? "sebagian" : "disetujui", jumlahDisetujui: bagi.boleh, catatanPutusan: kalimatSisa(hitung, nama), kandidatFaktur: hitung.asal.map((a) => a.nomor), fakturAsal: hitung.asal[0]?.nomor ?? null,
+            diputusOleh: PEMUTUS_SISTEM, diputusPada: new Date() });
         return { id: isi.id };
     });
 }
 
 export type PutusanRetur = { id: string; putusan: "disetujui" | "sebagian" | "ditolak" | "dibatalkan"; jumlah: number | null; catatan: string | null; fakturAsal: string | null };
-/** Hanya dari `diajukan`; persetujuan sistem yang belum masuk SRB masih bisa dibatalkan Sales atau ditolak Admin. `salesCode` = pembatalan oleh Sales pemilik; null = pejabat (cakupan sudah diperiksa pemanggil). Faktur asal dipilih Admin; tanpa faktur asal, persetujuannya butuh catatan (Q1077). */
+/** Hanya dari `diajukan` (permintaan sebelum 28 Des 2026); persetujuan sistem yang belum masuk SRB masih bisa dibatalkan Sales atau ditolak Admin. `salesCode` = pembatalan oleh Sales pemilik; null = pejabat (cakupan sudah diperiksa pemanggil). Faktur asal dipilih Admin; tanpa faktur asal, persetujuannya butuh catatan (Q1077). */
 /** `salesCode` null = Admin; selain itu [kode sendiri, …rute yang digantikan]: di rute yang digantikan hanya ajuan sendiri yang bisa dibatalkan. */
 export async function putuskanRetur(p: PutusanRetur & { oleh: string; salesCode: string[] | null }): Promise<HasilTulisKunjungan> {
     return db.transaction(async (tx) => {
         const [r] = await tx.select().from(returKunjungan).where(eq(returKunjungan.id, p.id)).for("update");
         if (!r || (p.salesCode !== null && !(p.salesCode[0] === r.salesCode || (p.salesCode.includes(r.salesCode) && r.dibuatOleh === p.oleh)))) return tolak(404, "RETUR_TIDAK_ADA", "Permintaan retur tidak ditemukan.");
         // Yang disetujui sistem masih bisa ditarik selama belum masuk SRB: Sales membatalkan (toko tidak jadi menyerahkan), Admin menolak dengan alasan.
-        if (r.status !== "diajukan" && !((p.putusan === "dibatalkan" || p.putusan === "ditolak") && r.status === "disetujui" && r.diputusOleh === PEMUTUS_SISTEM && r.srbId === null)) return tolak(409, "RETUR_SUDAH_DIPUTUS", "Permintaan retur ini sudah diputuskan. Muat ulang daftar.");
+        if (r.status !== "diajukan" && !((p.putusan === "dibatalkan" || p.putusan === "ditolak") && (r.status === "disetujui" || r.status === "sebagian") && r.diputusOleh === PEMUTUS_SISTEM && r.srbId === null)) return tolak(409, "RETUR_SUDAH_DIPUTUS", "Permintaan retur ini sudah diputuskan. Muat ulang daftar.");
         if (p.putusan !== "dibatalkan" && r.dibuatOleh === p.oleh) return tolak(409, "PEMUTUS_SAMA", "Anda tidak bisa memutuskan permintaan Anda sendiri. Minta Admin lain.");
         const setuju = p.putusan === "disetujui" ? r.jumlah : p.putusan === "sebagian" ? p.jumlah : p.putusan === "ditolak" ? 0 : null;
         if (p.putusan === "sebagian" && !(setuju !== null && Number.isInteger(setuju) && setuju > 0 && setuju < r.jumlah)) return tolak(400, "JUMLAH_TIDAK_VALID", `Jumlah disetujui harus 1 sampai ${r.jumlah - 1}.`);

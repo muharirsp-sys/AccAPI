@@ -1,6 +1,6 @@
 /*
- * Tujuan: Permintaan retur kunjungan. GET ?salesCode&custCode&principle&date = retur kunjungan itu. POST { …kunci, isian } = ajukan;
- *   POST { id, putusan, jumlah?, catatan? } = putusan Admin per barang, atau `dibatalkan` oleh Sales pemilik selama masih diajukan atau belum masuk SRB. Sales hanya melihat riwayat barang yang kurang (tanpaRiwayat).
+ * Tujuan: Permintaan retur kunjungan. GET ?salesCode&custCode&principle&date = retur kunjungan itu. POST { …kunci, isian } = ajukan, langsung diputuskan dari riwayat toko;
+ *   POST { id, putusan, jumlah?, catatan? } = penolakan Admin sebelum SRB (atau putusan permintaan lama), atau `dibatalkan` oleh Sales pemilik selama masih diajukan atau belum masuk SRB. Sales hanya melihat riwayat barang yang kurang (tanpaRiwayat).
  * Caller: visit/[custCode]/ReturKunjungan.tsx, tabs/TabTindakLanjut.tsx. Dependensi: lib/form-kontrol/{retur-db,saran-stok,scope}.
  * Izin: ajukan/batal = form_kontrol.submit; putusan = form_kontrol.manage dengan cakupan semua (Admin/Manager/Admin Sales), bukan Sales atau SPV.
  * Main Functions: GET, POST. Side Effects: retur_kunjungan + kontrol_audit_log. Tidak menulis Accurate.

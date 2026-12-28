@@ -7,7 +7,7 @@ import {
     spvBriefing, smControl, kontrolAuditLog, salesProfile, kunjunganLuarRute, nooToko, tokoKoordinat, tawaranItemSuper, pengajuanLokasi,
     salesInvoiceCache, customer, branch, stokTokoKunjungan, cekOutletKunjungan,
 } from "@/db/schema";
-import { gabungRefOrder, type IsianStok, type LimitToko } from "./order-kunjungan";
+import { INPUT_WEB_JKS, REF_KUNJUNGAN, REF_PRINCIPAL, gabungRefOrder, type IsianStok, type LimitToko } from "./order-kunjungan";
 import type { Tagihan } from "./nota";
 import type { CekOutlet } from "./saran-stok";
 import { benderaWajah } from "./wajah";
@@ -650,6 +650,8 @@ export async function upsertAoControl(data: KunciKunjungan & {
      * ao_control_daily.invoice_number (sebelumnya tidak dipakai). undefined = tidak diubah; status selain ORDER mengosongkannya.
      */
     nomorOrderPrincipal?: string | null;
+    /** Hasil dari layar kunjungan: ORDER sekaligus menyelesaikan ordernya. Status yang ditandai di Rute hari ini atau dikoreksi Admin tidak. */
+    dariKunjungan?: boolean;
     /** Hasil tagih nota belum lunas (owner 16 Nov 2026; 0044): undefined = tidak diubah, null = dikosongkan. */
     tagihan?: Tagihan | null;
     /** Kondisi toko (Q1048; 0056): undefined = tidak diubah. Tidak pernah menonaktifkan pelanggan. */
@@ -671,6 +673,9 @@ export async function upsertAoControl(data: KunciKunjungan & {
         // baris AO dulu berakhir 23505 → 500. Yang diperbarui hanya kolom STATUS; check-in/check-out tidak disentuh; is_visited tanpa nilai
         // = tetap (dulu ditimpa null sesudah check-in menulis true).
         const order = data.status === "ordered" || data.status === "active";
+        // Barang pesanan tidak diinput di web (owner 28 Des 2026): langkah order selesai bersama hasilnya, tanpa halaman order.
+        const selesai = order && data.dariKunjungan === true, [profil] = selesai ? await tx.select({ sumberOrder: salesProfile.sumberOrder }).from(salesProfile).where(eq(salesProfile.salesCode, data.salesCode)).limit(1) : [];
+        const ref = !selesai ? null : profil?.sumberOrder === "principal" ? REF_PRINCIPAL : INPUT_WEB_JKS ? null : REF_KUNJUNGAN, lamaRef = aoControlDaily.orderRef;
         const nomor = !order ? null : data.nomorOrderPrincipal === undefined ? undefined : (data.nomorOrderPrincipal?.trim() || null);
         const t = data.tagihan;
         const bayar = t?.status === "tertagih" ? t : null;
@@ -702,7 +707,7 @@ export async function upsertAoControl(data: KunciKunjungan & {
             status: data.status, isVisited: data.isVisited ?? null,
             noOrderReasonCode: data.noOrderReasonCode ?? null,
             noOrderNote: data.noOrderNote ?? null,
-            invoiceNumber: nomor ?? null,
+            invoiceNumber: nomor ?? null, orderRef: ref, orderDicatatPada: ref ? now : null,
             ...tagih, ...kunjungan,
             autoMatched: false, source: "manual",
             createdBy: data.createdBy ?? null,
@@ -715,8 +720,9 @@ export async function upsertAoControl(data: KunciKunjungan & {
             ...(nomor === undefined ? {} : { invoiceNumber: nomor }),
             ...tagih, ...kunjungan,
             // Order kunjungan (0043): hasil bukan ORDER = langkah Order tidak lagi selesai; order_ref TETAP sebagai jejak (order Web Sales yang
-            // sudah terkirim tidak batal karena status diubah). Kembali ke ORDER = halaman order dibuka lagi.
-            ...(order ? {} : { orderDicatatPada: null }),
+            // sudah terkirim tidak batal karena status diubah). Kembali ke ORDER = halaman order dibuka lagi (bila barangnya diinput di web).
+            ...(!order ? { orderDicatatPada: null } : !ref ? {} : { orderDicatatPada: sql`coalesce(${aoControlDaily.orderDicatatPada}, ${now})`,
+                orderRef: sql`CASE WHEN ${lamaRef} IS NULL THEN ${ref} WHEN ${ref} = ANY(string_to_array(${lamaRef}, ',')) THEN ${lamaRef} ELSE ${lamaRef} || ',' || ${ref} END` }),
             updatedAt: now,
         } }).returning({ id: aoControlDaily.id });
         return { id: row.id };
@@ -796,7 +802,7 @@ export async function saveMerchandising(data: KunciKunjungan & {
 
 type BarisTawaran = { kodeBarang: string; namaBarang: string; ditawarkan: boolean; dipesan: boolean | null; alasan: string | null; catatan: string | null };
 
-/** Upsert penawaran item super satu kunjungan (idx_tis_unik); dipakai merchandising (TIDAK ORDER) dan order kunjungan (ORDER). */
+/** Upsert penawaran item super satu kunjungan (idx_tis_unik); dipakai langkah Item super, merchandising, dan halaman order. */
 async function tulisTawaran(tx: Tx, k: KunciKunjungan, tawaran: readonly BarisTawaran[], oleh: string) {
     for (const t of tawaran) {
         const isi = { namaBarang: t.namaBarang, ditawarkan: t.ditawarkan, dipesan: t.dipesan, alasan: t.alasan, catatan: t.catatan,
@@ -808,13 +814,26 @@ async function tulisTawaran(tx: Tx, k: KunciKunjungan, tawaran: readonly BarisTa
     }
 }
 
+/** Langkah Item super kunjungan (jawaban SUDAH diperiksa: periksaTawaran). Toko harus sudah check-in hari itu. */
+export async function simpanTawaran(data: KunciKunjungan & { tawaran: readonly BarisTawaran[]; dibuatOleh: string }): Promise<HasilTulisKunjungan> {
+    return db.transaction(async (tx) => {
+        const galat = await galatBukanRute(tx, data);
+        if (galat) return { galat };
+        const [ao] = await tx.select({ id: aoControlDaily.id }).from(aoControlDaily).where(and(eq(aoControlDaily.salesCode, data.salesCode), eq(aoControlDaily.custCode, data.custCode),
+            eq(aoControlDaily.principle, data.principle), eq(aoControlDaily.date, data.date), isNotNull(aoControlDaily.checkinAt))).for("update").limit(1);
+        if (!ao) return { galat: { status: 409, kode: "BELUM_CHECKIN", error: "Toko ini belum check-in hari ini. Check-in dulu, lalu tawarkan item super." } };
+        await tulisTawaran(tx, data, data.tawaran, data.dibuatOleh);
+        return { id: ao.id };
+    });
+}
+
 // ── Order kunjungan (owner 14 Nov 2026, 0043) ────────────────────────────────
 
 /**
  * Halaman order kunjungan: penawaran item super (SUDAH diperiksa route: periksaTawaran) + stok toko (periksaStok) untuk kunjungan berstatus
  * ORDER, dalam satu transaksi. `selesai` = langkah Order kunjungan selesai: ref (periksaRefOrder: websales:<id> | principal) DITAMBAHKAN ke
  * ao_control_daily.order_ref + order_dicatat_pada; salesman tipe principal boleh membawa nomor order sistem principal (kolom invoice_number,
- * sama dengan langkah Status lama; undefined = tidak diubah). Tidak ada yang dikirim ke Accurate dari sini.
+ * sama dengan kolom yang dipakai Hasil kunjungan; undefined = tidak diubah). Tidak ada yang dikirim ke Accurate dari sini.
  * Penolakan: toko tidak di rute (galatBukanRute), hasil kunjungan belum / bukan ORDER (409 STATUS_BUKAN_ORDER).
  */
 export async function simpanOrderKunjungan(data: KunciKunjungan & {
@@ -830,7 +849,7 @@ export async function simpanOrderKunjungan(data: KunciKunjungan & {
             .from(aoControlDaily).where(kunci).for("update").limit(1);
         if (!ao || (ao.status !== "ordered" && ao.status !== "active")) {
             return { galat: { status: 409, kode: "STATUS_BUKAN_ORDER",
-                error: "Hasil kunjungan toko ini belum tersimpan sebagai Order, jadi ordernya belum dicatat. Kembali ke langkah Status, pilih Order, lalu simpan." } };
+                error: "Hasil kunjungan toko ini belum tersimpan sebagai Order, jadi ordernya belum dicatat. Kembali ke langkah Hasil kunjungan, pilih Order, lalu simpan." } };
         }
         await tulisTawaran(tx, data, data.tawaran, data.dibuatOleh);
         for (const s of data.stok) {
@@ -1310,7 +1329,7 @@ export async function getVisitDetail(
             createdAt: l.k.dibuatPada, updatedAt: l.k.dibuatPada, luarRute: true, ...INFO_JKS_KOSONG };
     }
     if (!store) return null;
-    // Dua tipe sales (owner 13 Nov 2026): `principal` = order diinput di sistem principal → langkah Status meminta nomor order principal.
+    // Dua tipe sales (owner 13 Nov 2026): `principal` = order diinput di sistem principal → langkah Hasil kunjungan meminta nomor order principal.
     const [[profil], titik, realisasi, limit, stok, identitas, [cek]] = await Promise.all([
         db.select({ sumberOrder: salesProfile.sumberOrder }).from(salesProfile).where(eq(salesProfile.salesCode, salesCode)).limit(1),
         titikToko([custCode]),

@@ -1103,7 +1103,10 @@ export const beliPo = pgTable("beli_po", {
 export const returBarang = pgTable("retur_barang", {
     returId: bigint("retur_id", { mode: "number" }).primaryKey(),
     total: doublePrecision("total").notNull(),
-    barang: jsonb("barang").$type<{ no: string; dpp: number; qty: number }[]>().notNull(),
+    barang: jsonb("barang").$type<{ no: string; dpp: number; qty: number; disc?: string; pot?: number; ket?: string }[]>().notNull(),
+    /** 0095: diskon rupiah tingkat retur dan keterangannya. Kosong (NULL) = dibaca sebelum keduanya disimpan, jadi dibaca ulang di belakang layar. */
+    diskon: doublePrecision("diskon"),
+    keterangan: text("keterangan"),
     diambilPada: timestamp("diambil_pada", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -1394,8 +1397,8 @@ export const limitMenitSimpan = pgTable("limit_menit_simpan", {
 });
 
 // Audit F3 / PRD 02-03: cache faktur penjualan (sumber piutang/nota) dari Accurate.
-// Kolom typed nullable — hanya diisi bila field tersedia di respons list.do; rawData
-// menyimpan payload utuh sehingga tidak ada data yang dikarang.
+// Kolom typed nullable, hanya diisi bila isiannya ada di jawaban list.do. rawData = isian Accurate yang dibaca aplikasi beserta diskon dan
+// keterangannya, dengan nama dan nilai asli (lib/isi-faktur.ts, owner 28 Des 2026); faktur utuhnya ada di Accurate.
 export const salesInvoiceCache = pgTable("sales_invoice", {
     id: bigint("id", { mode: "number" }).primaryKey(), // Accurate's internal numeric ID
     number: text("number"),

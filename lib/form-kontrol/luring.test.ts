@@ -44,6 +44,11 @@ test("terapkanAntrean: check-in, status + tagih, check-out di atas keadaan serve
     assert.equal(server.status, "ordered", "masukan tidak diubah");
     assert.equal(terapkanAntrean(server, [item("ao-control", { status: "ordered", tagihan: null })])?.tagihStatus, null, "tagihan null = dihapus");
     assert.equal(terapkanAntrean(null, []), null);
+    // Item super dan hasil Order yang masih di ponsel: layar yang dibuka ulang tidak menanyakannya lagi.
+    const jawab = [{ kodeBarang: "A", ditawarkan: true, dipesan: true, alasan: null, catatan: null }];
+    const o = terapkanAntrean({ status: "not_visited" } as { status: string; itemSuperIsi?: unknown; orderDicatatPada?: string | null; invoiceNumber?: string },
+        [item("tawaran", { itemSuper: jawab }), item("ao-control", { status: "ordered", nomorOrderPrincipal: "SO-7" })]);
+    assert.deepEqual([o?.itemSuperIsi, o?.orderDicatatPada, o?.invoiceNumber], [jawab, "2026-12-12T01:00:00.000Z", "SO-7"]);
 });
 
 test("tungguPelengkap: data pelengkap yang macet tidak menahan layar; yang tiba tepat waktu dipakai", async () => {

@@ -61,7 +61,7 @@ test("Admin berizin lokasi_bebas: tanpa GPS, check-in + status + check-out jalan
     await expect(main.getByText(/GPS ponsel wajib menyala/)).toHaveCount(0);
     await foto(page, "Ambil selfie check-in", "Selfie check-in");
     await lanjutTanpaStok(main);
-    await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible(NAV);
+    await expect(main.getByText("Langkah 4 dari 5 · Hasil kunjungan")).toBeVisible(NAV);
     await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("Tidak order", { exact: true }).click();
     await main.getByLabel("Alasan tidak order").selectOption("R01");
     await main.getByRole("button", { name: "Simpan & lanjut" }).click();

@@ -1,7 +1,7 @@
 /*
  * Tujuan: Nota belum lunas toko di wizard Kunjungan (owner 16 Nov 2026): ringkasan (jumlah nota, keluar, tertagih, sisa, umur tertua) yang selalu
  *   terlihat + rincian per nota (tanggal, umur, jatuh tempo, nilai, tertagih, sisa, pembayaran yang tercatat Incaso) yang bisa dibuka; pertanyaan
- *   hasil tagih di langkah Status (tertagih + nominal / tidak tertagih + alasan) memakai ringkasan yang sama.
+ *   hasil tagih di langkah Hasil kunjungan (tertagih + nominal / tidak tertagih + alasan) memakai ringkasan yang sama.
  * Caller: ./Kunjungan.tsx.
  * Dependensi: GET /api/form-kontrol/nota, lib/form-kontrol/nota (tipe), lib/form-kontrol/constants (ALASAN_TIDAK_TERTAGIH), components/fiori/*,
  *   lib/promo-ui (rupiah), lib/tampil (tanggalWita, waktuWita), ../../lapangan (ambilJson, sebabGagal, PESAN_SINYAL).
@@ -247,7 +247,7 @@ const tombolPilih = (aktif: boolean, tone: "pos" | "neg" | "neu") => ({ height: 
 const radio = { flex: "none", width: 20, height: 20, minHeight: 0, minWidth: 0, margin: 0, accentColor: "var(--primary)" };
 
 /**
- * Pertanyaan hasil tagih (langkah Status). `wajib` false = nota tidak terbaca: boleh dilewati. `nota` null = daftar nota tidak terbaca (tertagih
+ * Pertanyaan hasil tagih (langkah Hasil kunjungan). `wajib` false = nota tidak terbaca: boleh dilewati. `nota` null = daftar nota tidak terbaca (tertagih
  * tidak bisa dicatat per nota; hanya tidak tertagih). `diForm` = faktur di Form Tagihan hari ini (dibawa salesman).
  */
 export function IsianTagihan({ t, ubah, nota, diForm, menunggu = {}, wajib, salesName, custName }: {

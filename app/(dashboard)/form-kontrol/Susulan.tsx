@@ -82,7 +82,9 @@ export function SusulanSales() {
 function IsiLangkah({ l, menunggu }: { l: LangkahTampil; menunggu: boolean }) {
     const b = l.body, t = b.tagihan as { status?: string; alasan?: string; cara?: string; fotoUrl?: string } | null | undefined;
     const foto = [b.photoUrl, t?.fotoUrl].filter((x): x is string => typeof x === "string" && x.startsWith("/api/uploads/"));
+    const tawar = Array.isArray(b.itemSuper) ? b.itemSuper as { dipesan?: unknown }[] : [];
     const isi = l.jalur === "stok" ? (typeof b.lewat === "string" && b.lewat ? `Dilewati: ${b.lewat}` : `${Array.isArray(b.stok) ? b.stok.length : 0} barang`)
+        : l.jalur === "tawaran" ? `${tawar.length} barang ditawarkan, ${tawar.filter((x) => x?.dipesan === true).length} dipesan`
         : l.jalur === "ao-control" ? [b.cekOutlet ? "Cek outlet" : b.status === "ordered" ? "ORDER" : `Tidak order${b.noOrderReasonCode ? ` (${String(b.noOrderReasonCode)})` : ""}`, typeof b.noOrderNote === "string" ? b.noOrderNote : "",
             t?.status === "tertagih" ? `Tertagih ${rupiah(uangLangkah(l))}${t.cara ? `, ${t.cara}` : ""}` : t?.status ? `Tidak tertagih: ${labelAlasanTagih(t.alasan)}` : ""].filter(Boolean).join(". ")
         : [typeof b.lat === "number" && typeof b.lng === "number" ? `${b.lat.toFixed(5)}, ${b.lng.toFixed(5)}` : "tanpa lokasi", typeof b.alasanLuarRadius === "string" ? b.alasanLuarRadius : ""].filter(Boolean).join(". ");

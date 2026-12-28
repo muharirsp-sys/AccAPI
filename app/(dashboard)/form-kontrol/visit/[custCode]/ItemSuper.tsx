@@ -1,12 +1,11 @@
 /*
- * Tujuan: Blok Item super kunjungan (owner 13 Nov 2026) + bentuk dan aturan jawabannya, dipakai dua layar: halaman order kunjungan (status
- *   ORDER, owner 14 Nov 2026: "wajib menawarkan item super terlebih dahulu" sebelum input order) dan langkah Merchandising wizard (status
- *   TIDAK ORDER, seperti semula). Saran WAJIB = item super principal × channel toko yang belum dibeli toko 3 bulan terakhir (maks. 10).
+ * Tujuan: Blok Item super kunjungan (owner 13 Nov 2026) + bentuk dan aturan jawabannya: langkah Item super wizard, sebelum hasil kunjungan (owner 28 Des
+ *   2026), dan halaman order. Saran WAJIB = item super principal × channel toko yang belum dibeli toko 3 bulan terakhir (maks. 10).
  * Caller: ./Kunjungan.tsx, ./order/OrderKunjungan.tsx.
  * Dependensi: GET /api/form-kontrol/item-super/saran (ambilSaran), ../../lapangan (ambilJson, PESAN_SINYAL, sebabGagal), components/fiori/*,
  *   lib/form-kontrol/item-super (ALASAN_ITEM_SUPER), lib/rekapan-nota/ui (tanggalPanjang).
- * Main Functions: ambilSaran, jawabanAwal, jawabanLengkap, ringkasItemSuper, ItemSuperBlok.
- * Side Effects: HTTP GET saran saja; jawaban disimpan pemanggil (POST /merchandising atau /order-kunjungan, server memeriksa ulang).
+ * Main Functions: ambilSaran, jawabanAwal, jawabanAntre, jawabanLengkap, ringkasItemSuper, ItemSuperBlok.
+ * Side Effects: HTTP GET saran saja; jawaban disimpan pemanggil (POST /tawaran atau /order-kunjungan, server memeriksa ulang).
  */
 "use client";
 
@@ -47,6 +46,10 @@ export function jawabanAwal(info: ItemSuperInfo | null, sebelumnya: Record<strin
     }));
 }
 
+/** Isian yang masih di antrean ponsel -> jawaban di layar. */
+export const jawabanAntre = (isi: ReturnType<typeof isianTawaran> | undefined): Record<string, Jawaban> =>
+    Object.fromEntries((isi ?? []).map((t) => [t.kodeBarang, { ditawarkan: t.ditawarkan, dipesan: t.dipesan, alasan: t.alasan ?? "", catatan: t.catatan ?? "" }]));
+
 /**
  * Jawaban saran item super lengkap, aturan SAMA dengan server (lib/form-kontrol/item-super.ts periksaTawaran): order, atau tidak order dengan alasan
  * (alasan Lainnya: catatan ≥ 5 huruf). "Tidak ditawarkan" hanya ada di jawaban sebelum 26 Des 2026.
@@ -61,7 +64,7 @@ export function jawabanLengkap(j: Jawaban | undefined): boolean {
 /** Saran wajib yang jawabannya belum lengkap. */
 export const jumlahBelum = (info: ItemSuperInfo | null, j: Record<string, Jawaban>) => (info ? info.wajib.filter((s) => !jawabanLengkap(j[s.kodeBarang])).length : 0);
 
-/** Isian POST (merchandising / order-kunjungan): semua jawaban lengkap (wajib + lain yang dijawab). */
+/** Isian POST (tawaran / order-kunjungan): semua jawaban lengkap (wajib + lain yang dijawab). */
 export function isianTawaran(j: Record<string, Jawaban>) {
     return Object.entries(j).filter(([, x]) => jawabanLengkap(x)).map(([kodeBarang, x]) => ({ kodeBarang, ditawarkan: x.ditawarkan,
         dipesan: x.ditawarkan ? x.dipesan : null, alasan: x.dipesan === true ? null : x.alasan || null, catatan: x.catatan.trim() || null }));

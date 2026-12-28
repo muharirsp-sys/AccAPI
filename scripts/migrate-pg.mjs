@@ -6660,6 +6660,17 @@ DO $pt$ BEGIN
       RESET lock_timeout;
     `,
   },
+  {
+    // 0095: diskon rupiah dan keterangan tiap retur. Kembaran db/migrations/0095_diskon_retur.sql.
+    nama: "diskon dan keterangan retur",
+    sudahAda: `SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'retur_barang' AND column_name = 'keterangan'`,
+    sql: `
+      SET lock_timeout = '5s';
+      ALTER TABLE retur_barang ADD COLUMN IF NOT EXISTS diskon double precision;
+      ALTER TABLE retur_barang ADD COLUMN IF NOT EXISTS keterangan text;
+      RESET lock_timeout;
+    `,
+  },
 ];
 
 async function main() {

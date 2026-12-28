@@ -164,7 +164,13 @@ test("isian penawaran: semua saran wajib dijawab; tidak dipesan wajib alasan; La
         { kodeBarang: "B", ditawarkan: true, dipesan: true, alasan: "HARGA" }, { kodeBarang: "C", ditawarkan: true, dipesan: false, alasan: "STOK_ADA" }], saran);
     assert.ok("baris" in ok);
     assert.deepEqual(ok.baris.map((b) => [b.kodeBarang, b.dipesan, b.alasan]), [["A", null, "TIDAK_SEMPAT"], ["B", true, null], ["C", false, "STOK_ADA"]]);
-    assert.deepEqual(periksaTawaran(null, { wajib: [], lain: [] }), { baris: [] });
+    assert.deepEqual(periksaTawaran(null, { wajib: [], lain: [] }), { baris: [], dilewati: [] });
+    // Kiriman yang baru sampai sesudah daftarnya berubah: yang masih saran dicatat, sisanya disebut, dan tidak menahan langkah berikutnya.
+    const telat = periksaTawaran([{ kodeBarang: "Z", ditawarkan: true, dipesan: true }, { kodeBarang: "A", ditawarkan: true, dipesan: false, alasan: "HARGA" }], saran, true);
+    assert.ok("baris" in telat);
+    assert.deepEqual([telat.baris.map((b) => b.kodeBarang), telat.dilewati], [["A"], ["Z"]]);
+    assert.ok("baris" in periksaTawaran(null, saran, true));
+    assert.ok("error" in periksaTawaran([{ kodeBarang: "A", ditawarkan: true, dipesan: false }], saran, true), "alasan tetap wajib");
 });
 
 test("F3 tiga dari empat minggu: M1+M2+M3 -> m123, terjadwal di m1/m2/m3 saja, frekuensi bawaan 3 per hari", () => {

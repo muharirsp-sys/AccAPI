@@ -31,7 +31,7 @@ interface Profile { salesCode: string; salesName: string; principle: string; bra
     sumberOrder?: SumberOrder;
     /** Acuan wajah (owner 16 Nov 2026); null = belum ada; undefined = tidak terbaca / server lama. */
     wajahAcuan?: { fotoUrl: string; dibuatPada: string } | null }
-/** Dua tipe sales (owner 13 Nov 2026): tempat salesman menginput order — menentukan langkah Status kunjungan dan kontrol di Supervisor Review. */
+/** Dua tipe sales (owner 13 Nov 2026): tempat salesman menginput order — menentukan langkah Hasil kunjungan dan kontrol di Supervisor Review. */
 type SumberOrder = "accapi" | "principal";
 const LABEL_SUMBER: Record<SumberOrder, string> = { accapi: "Input di AccAPI/Accurate", principal: "Input di sistem principal" };
 type Edit = { spvName: string; smName: string; noHp: string; sumberOrder: SumberOrder };

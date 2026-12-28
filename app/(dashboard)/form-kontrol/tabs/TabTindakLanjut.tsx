@@ -1,5 +1,5 @@
 /*
- * Tujuan: Tab Tindak Lanjut (owner 22 Des 2026): Admin memutus permintaan retur per barang (Q983); SPV/Admin melihat toko yang jadwal atau datanya perlu
+ * Tujuan: Tab Tindak Lanjut (owner 22 Des 2026): permintaan retur beserta keputusan otomatisnya, yang masih bisa ditolak Admin sebelum SRB (owner 28 Des 2026); SPV/Admin melihat toko yang jadwal atau datanya perlu
  *   ditinjau (Q1048), stok yang jauh di atas pembelian tokonya (owner 26 Des 2026), dan outlet NKA yang perlu tindakan (Q1154). SPV mengesahkan kunjungan susulan (Q975, ../Susulan.tsx). Tidak ada pelanggan yang dinonaktifkan dari sini.
  * Caller: ../FormKontrol.tsx. Dependensi: GET /api/form-kontrol/tindak-lanjut, ../PutusanRetur, ../lapangan, ../retur-ui, components/fiori.
  * Main Functions: TabTindakLanjut. Side Effects: HTTP baca + putusan retur + hasil pemeriksaan stok.
@@ -14,9 +14,8 @@ import type { StokDicek } from "@/lib/form-kontrol/stok-cek-db";
 import { BUTIR_OUTLET, CEK_STOK, labelKondisi, labelKondisiRetur, type AlasanDicek, type CekOutlet } from "@/lib/form-kontrol/saran-stok";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { ambilJson, kirimFk, sebabGagal } from "../lapangan";
-import { PEMUTUS_SISTEM } from "@/lib/retur/sisa";
 import { PutusanRetur, TolakRetur } from "../PutusanRetur";
-import { STATUS_RETUR, type BarisRetur } from "../retur-ui";
+import { STATUS_RETUR, bisaDitarik, type BarisRetur } from "../retur-ui";
 import { SusulanSpv } from "../Susulan";
 import { DaftarTindakan } from "../Tindakan";
 import { useIzinFk } from "../shared";
@@ -50,7 +49,7 @@ function DaftarTindakLanjut() {
     const d = load.data, menunggu = d.retur.filter((r) => r.status === "diajukan").length;
     return (
         <>
-            <Section id="retur" title="Permintaan retur" subtitle={menunggu > 0 ? `${menunggu} menunggu keputusan Admin` : "Tidak ada yang menunggu"}>
+            <Section id="retur" title="Permintaan retur" subtitle={menunggu > 0 ? `${menunggu} menunggu keputusan Admin` : "Diputuskan otomatis dari riwayat faktur dan retur toko"}>
                 <div className="fi-sect-in">
                 <MessageStrip tone="info">Sesudah disetujui, barang diambil dengan SRB. SRB, pemeriksaan gudang, dan nomor retur Accurate ada di <Link href="/retur">Retur dan SRB</Link>.</MessageStrip>
                 {d.retur.length === 0 ? <EmptyState title="Belum ada permintaan retur" /> : (
@@ -61,12 +60,13 @@ function DaftarTindakLanjut() {
                                 <span className="fi-small">{r.jumlah} {r.satuan}, {labelKondisiRetur(r.kondisi).toLowerCase()}{r.kedaluwarsa ? `, kedaluwarsa ${tanggalPendek(r.kedaluwarsa)}` : ""}{r.batch ? `, batch ${r.batch}` : ""}</span>
                                 <span className="fi-codes"><Nama>{r.custName}</Nama> · {r.principle} · {r.salesCode} · {tanggalPendek(r.tanggal)}</span>
                                 {r.keterangan && <span className="fi-small">{r.keterangan}</span>}
-                                <span className="fi-small fi-muted">{r.fakturAsal ? `Faktur asal ${r.fakturAsal}` : `Faktur yang memuat barang ini: ${r.kandidatFaktur.join(", ") || "belum ditemukan"}`}. <a href={r.fotoUrl} target="_blank" rel="noopener noreferrer">Lihat foto</a></span>
+                                <span className="fi-small fi-muted">{r.fakturAsal ? `Faktur asal ${r.fakturAsal}. ` : r.kandidatFaktur.length ? `Faktur yang memuat barang ini: ${r.kandidatFaktur.join(", ")}. ` : ""}<a href={r.fotoUrl} target="_blank" rel="noopener noreferrer">Lihat foto</a></span>
                                 {r.jumlahDisetujui !== null && <span className="fi-small">Disetujui {r.jumlahDisetujui} dari {r.jumlah} {r.satuan}{r.catatanPutusan ? `. ${r.catatanPutusan}` : ""}</span>}
+                                {r.hitung?.ditolak && bisaDitarik(r) && <span className="fi-small">Admin pernah menolak retur barang ini untuk toko ini.</span>}
                             </div>
                             <div className="flex items-center gap-2"><StatusBadge tone={STATUS_RETUR[r.status]?.tone ?? "neu"}>{STATUS_RETUR[r.status]?.label ?? r.status}</StatusBadge>
                                 {r.status === "diajukan" && d.bolehPutus && <Button onClick={() => setPutus(r)} aria-label={`Putuskan retur ${r.namaBarang} ${r.custName}`}>Putuskan</Button>}
-                                {r.status === "disetujui" && r.diputusOleh === PEMUTUS_SISTEM && !r.srbId && d.bolehPutus && <Button onClick={() => setTarik(r)} aria-label={`Tolak retur ${r.namaBarang} ${r.custName}`}>Tolak</Button>}</div>
+                                {bisaDitarik(r) && d.bolehPutus && <Button onClick={() => setTarik(r)} aria-label={`Tolak retur ${r.namaBarang} ${r.custName}`}>Tolak</Button>}</div>
                         </li>))}</ul>
                 )}
                 </div>

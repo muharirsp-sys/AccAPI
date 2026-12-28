@@ -13,7 +13,7 @@ import type { NotaDibayar } from "./nota";
 /** Kiriman lebih tua dari ini tidak diterima lewat ponsel; dicatat lewat formulir manual F02 dan F17. */
 export const SUSULAN_MAKS_HARI = 31;
 export type JalurKunjungan = ItemLuring["jalur"];
-export const LABEL_JALUR: Record<JalurKunjungan, string> = { checkin: "Check-in", stok: "Stok", "ao-control": "Hasil kunjungan", checkout: "Check-out" };
+export const LABEL_JALUR: Record<JalurKunjungan, string> = { checkin: "Check-in", stok: "Stok", tawaran: "Item super", "ao-control": "Hasil kunjungan", checkout: "Check-out" };
 /** `tolak` = kalimat penolakan server saat kiriman biasa; `fotoHilang` = foto langkah ini tidak ikut terkirim (hilang dari ponsel, atau Sales memilih mengirim tanpa foto). */
 export type LangkahSusulan = { jalur: JalurKunjungan; body: Record<string, unknown>; dibuatPada: string; tolak?: string; fotoHilang?: boolean };
 /** Langkah kiriman dibanding server: baru = belum ada; ganti = koreksi yang lebih baru dari server; uang_saja = hasil sudah ada, uangnya belum;
@@ -83,7 +83,7 @@ export function gabungLangkah(lama: readonly LangkahSusulan[], baru: readonly La
     return [...lama, ...baru.filter((l) => !ada.has(kunci(l)))].sort((a, b) => a.dibuatPada.localeCompare(b.dibuatPada));
 }
 
-export type AoSekarang = { status: string; checkinAt: unknown; checkoutAt: unknown; stokDicatatPada?: unknown; updatedAt?: unknown; tagihStatus?: string | null; tagihNominal?: number | null;
+export type AoSekarang = { status: string; checkinAt: unknown; checkoutAt: unknown; stokDicatatPada?: unknown; /** Penawaran item super terakhir disimpan. */ itemSuperPada?: unknown; updatedAt?: unknown; tagihStatus?: string | null; tagihNominal?: number | null;
     tagihNota?: readonly Pick<NotaDibayar, "fakturId" | "nominal">[] | null } | null | undefined;
 const waktu = (v: unknown) => (v instanceof Date ? v.getTime() : typeof v === "string" ? Date.parse(v) : NaN);
 /** Langkah dicatat di ponsel sesudah server terakhir mencatatnya. Jam ponsel yang mendahului server dibatasi jam tiba; tidak terbaca = bukan lebih baru. */
@@ -97,6 +97,7 @@ export function nasibLangkah(l: Pick<LangkahSusulan, "jalur" | "body" | "dibuatP
     if (l.jalur === "checkin") return ao.checkinAt ? "sudah_ada" : "baru";
     if (l.jalur === "checkout") return ao.checkoutAt ? "sudah_ada" : "baru";
     if (l.jalur === "stok") return !ao.stokDicatatPada ? "baru" : lebihBaru(l, ao.stokDicatatPada, tiba) ? "ganti" : "sudah_ada";
+    if (l.jalur === "tawaran") return !ao.itemSuperPada ? "baru" : lebihBaru(l, ao.itemSuperPada, tiba) ? "ganti" : "sudah_ada";
     if (!adaHasilKunjungan(ao.status) && !ao.tagihStatus) return "baru";
     if (lebihBaru(l, ao.updatedAt, tiba)) return "ganti";
     if (!obj(l.body.tagihan)) return "sudah_ada";
@@ -111,7 +112,7 @@ export function rencanaSusulan(r: { langkah: readonly LangkahSusulan[]; hasil: r
     return langkahAkhir(r.langkah).map((l) => {
         const dulu = r.hasil?.find((h) => h.jalur === l.jalur), sama = dulu?.pada === l.dibuatPada, tetap = Boolean(dulu?.lanjut) && Date.parse(dulu!.lanjut!) === ubah;
         // Koreksi atas langkah yang ditulis baris ini sendiri, dan server belum berubah sejak itu: menggantikannya walau jam tulis server lebih baru.
-        const koreksi = tetap && (l.jalur === "stok" || l.jalur === "ao-control") && dulu?.ditulis !== undefined && l.dibuatPada > dulu.ditulis.pada;
+        const koreksi = tetap && (l.jalur === "stok" || l.jalur === "tawaran" || l.jalur === "ao-control") && dulu?.ditulis !== undefined && l.dibuatPada > dulu.ditulis.pada;
         const nasib = koreksi ? "ganti" : tetap && sama && dulu?.nasib ? dulu.nasib : nasibLangkah(l, ao, r.diterimaPada);
         return { ...l, nasib, ...(sama && (dulu?.hasil === "tersimpan" || dulu?.hasil === "tanpa_tagih") ? { selesai: dulu.hasil } : {}) };
     });

@@ -1,6 +1,6 @@
 /*
- * Tujuan: Permintaan retur saat kunjungan (owner 22 Des 2026, Q1076, Q1077; 26 Des 2026: beberapa barang sekaligus, jawabannya langsung). Yang didukung faktur langsung disetujui;
- *   yang kurang menampilkan selisih dan fakturnya, lalu diperiksa Admin. Barang tetap di toko sampai SRB-nya terbit.
+ * Tujuan: Permintaan retur saat kunjungan (owner 22 Des 2026, Q1076, Q1077; beberapa barang sekaligus). Owner 28 Des 2026: jawabannya langsung dari riwayat toko, tanpa menunggu Admin;
+ *   yang jumlahnya tidak cukup menyebut berapa yang bisa diretur beserta faktur dan returnya. Barang tetap di toko sampai SRB-nya terbit.
  * Caller: ./Kunjungan.tsx (langkah Check-out). Dependensi: /api/form-kontrol/retur, lib/form-kontrol/saran-stok, lib/retur/sisa, ./FotoBukti, ../../{lapangan,retur-ui}.
  * Main Functions: ReturKunjungan. Side Effects: GET + POST (ajukan per barang, batal) /api/form-kontrol/retur. Butuh sinyal (tidak diantrekan).
  */
@@ -8,21 +8,20 @@
 
 import { useCallback, useState } from "react";
 import { Undo2 } from "lucide-react";
-import { Button, KeyValues, MessageStrip, StatusBadge } from "@/components/fiori/core";
+import { Button, DaftarNilai, KeyValues, MessageStrip, StatusBadge } from "@/components/fiori/core";
 import { FormField, useLoad, type Load } from "@/components/fiori/interactive";
 import { KONDISI_RETUR, labelKondisiRetur, periksaRetur, teksJumlah, type BarangStok } from "@/lib/form-kontrol/saran-stok";
-import { AKHIRAN_SISA, PEMUTUS_SISTEM, perluRiwayat } from "@/lib/retur/sisa";
+import { PEMUTUS_SISTEM, perluRiwayat, type FakturBarang, type HitungRetur } from "@/lib/retur/sisa";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { ambilJson, kirimFk, sebabGagal } from "../../lapangan";
 import FotoBukti from "./FotoBukti";
-import { RINGKAS_SISA, STATUS_RETUR, type BarisRetur } from "../../retur-ui";
+import { RINGKAS_SISA, STATUS_RETUR, bisaDitarik, teksDiskon, type BarisRetur } from "../../retur-ui";
 
 type Kunci = { salesCode: string; custCode: string; principle: string; date: string };
 const KOSONG = { kodeBarang: "", satuan: "", jumlah: "", kondisi: "", keterangan: "", batch: "", kedaluwarsa: "", fotoUrl: "" };
 type Isian = typeof KOSONG & { id: string; galat?: string };
 const baru = (): Isian => ({ ...KOSONG, id: crypto.randomUUID() });
 const pesan = (e: unknown) => (e instanceof Error ? e.message : "Permintaan retur belum tersimpan.");
-const bisaBatal = (r: BarisRetur) => r.status === "diajukan" || (r.status === "disetujui" && r.diputusOleh === PEMUTUS_SISTEM && !r.srbId);
 
 export function ReturKunjungan({ kunci, barang, salesName, custName, terkunci }: { kunci: Kunci; barang: BarangStok[]; salesName: string; custName: string; terkunci?: string }) {
     const { salesCode, custCode, principle, date } = kunci;
@@ -47,17 +46,16 @@ export function ReturKunjungan({ kunci, barang, salesName, custName, terkunci }:
         }
         setSibuk(false); ulang();
     }
-    async function batalkan(rows: BarisRetur[]) {
+    async function batalkan(id: string) {
         setSibuk(true); setGalat("");
-        try { for (const r of rows) await kirimFk("/api/form-kontrol/retur", { id: r.id, putusan: "dibatalkan" }, { ulangAman: true }); }
+        try { await kirimFk("/api/form-kontrol/retur", { id, putusan: "dibatalkan" }, { ulangAman: true }); }
         catch (e) { setGalat(pesan(e)); }
         setSibuk(false); ulang();
     }
-    const rows = daftar.data ?? [], induk = rows.filter((r) => !r.id.endsWith(AKHIRAN_SISA));
     return (
         <section className="fi-panel grid gap-3" aria-labelledby="judul-retur">
             <h2 className="fi-title-3" id="judul-retur">Permintaan retur</h2>
-            {induk.map((r) => <HasilRetur key={r.id} r={r} sisa={rows.find((x) => x.id === r.id + AKHIRAN_SISA)} terkunci={Boolean(terkunci)} sibuk={sibuk} batalkan={batalkan} />)}
+            {(daftar.data ?? []).map((r) => <HasilRetur key={r.id} r={r} terkunci={Boolean(terkunci)} sibuk={sibuk} batalkan={batalkan} />)}
             {daftar.status === "galat" && <p className="fi-small fi-muted" style={{ margin: 0 }}>Daftar retur belum terbaca. Permintaan retur butuh sinyal.</p>}
             {isian.length === 0 && <p className="fi-small fi-muted" style={{ margin: 0 }}>Isi bila toko meminta retur. Jumlah yang boleh diretur langsung terlihat. Barang tetap di toko sampai SRB-nya terbit.</p>}
             {isian.map((x, i) => <BarangRetur key={x.id} x={x} no={i + 1} barang={barang} ubah={(p) => ubah(x.id, p)} hapus={() => setIsian((v) => v.filter((y) => y.id !== x.id))} sibuk={sibuk} salesName={salesName} custName={custName} />)}
@@ -72,41 +70,37 @@ export function ReturKunjungan({ kunci, barang, salesName, custName, terkunci }:
     );
 }
 
-/** Faktur terbaru dulu; toko besar bisa punya ratusan. */
-const FAKTUR_AWAL = 20;
-/** Diminta, boleh, dan selisihnya. `sisa` = kekurangan yang dipisah untuk Admin. Fakturnya hanya ada bila barangnya kurang (lib/retur/sisa tanpaRiwayat). */
-function HasilRetur({ r, sisa, terkunci, sibuk, batalkan }: { r: BarisRetur; sisa?: BarisRetur; terkunci: boolean; sibuk: boolean; batalkan: (rows: BarisRetur[]) => Promise<void> }) {
-    const [buka, setBuka] = useState(false), [semua, setSemua] = useState(false), h = r.hitung, riwayat = h && perluRiwayat(h), batal = [r, ...(sisa ? [sisa] : [])].filter(bisaBatal), kurang = sisa ?? (r.status === "disetujui" ? null : r);
-    /** Bagian yang tadinya langsung disetujui, lalu ditolak Admin. */
-    const ditarik = h && r.status === "ditolak" && h.boleh > 0 ? h : null;
-    const jumlah = (n: number) => (h ? teksJumlah(n, h.satuan) : ""), status = sisa && ["diajukan", "disetujui", "sebagian"].includes(sisa.status) && r.status === "ditolak" ? { tone: "warn" as const, label: "Ditolak sebagian" } : STATUS_RETUR[sisa && r.status === "disetujui" ? "sebagian" : r.status];
+/** Dokumen terbaru dulu. Toko besar bisa punya ratusan, dan yang menentukan jumlahnya sudah ada di ringkasan di atasnya. */
+const DOKUMEN_AWAL = 5;
+function Dokumen({ judul, rows, satuan }: { judul: string; rows: readonly (FakturBarang & { dikurangi?: number })[]; satuan: HitungRetur["satuan"] }) {
+    const [semua, setSemua] = useState(false), lagi = rows.length - DOKUMEN_AWAL;
+    if (!rows.length) return null;
     return (
-        <div className="grid gap-1" style={{ borderTop: "1px solid var(--line)", paddingTop: 8 }}>
+        <div>
+            <b className="fi-small">{judul}</b>
+            <DaftarNilai label={judul} items={[...rows].reverse().slice(0, semua ? undefined : DOKUMEN_AWAL).map((f) => ({ key: f.nomor, nama: f.nomor, ket: `${tanggalPendek(f.tanggal)}${teksDiskon(f) ? `. ${teksDiskon(f)}` : ""}`,
+                nilai: teksJumlah(f.jumlah, satuan), ketNilai: f.dikurangi ? `${teksJumlah(f.dikurangi, satuan)} sudah diretur` : undefined }))} />
+            {!semua && lagi > 0 && <Button variant="tertiary" onClick={() => setSemua(true)}>Tampilkan {lagi} yang lebih lama</Button>}
+        </div>
+    );
+}
+/** Jawaban satu permintaan. Riwayatnya hanya dikirim server bila barangnya kurang (lib/retur/sisa tanpaRiwayat), dan langsung tampil. */
+function HasilRetur({ r, terkunci, sibuk, batalkan }: { r: BarisRetur; terkunci: boolean; sibuk: boolean; batalkan: (id: string) => Promise<void> }) {
+    const h = r.status !== "diajukan" && r.hitung && perluRiwayat(r.hitung) ? r.hitung : null, sistem = r.diputusOleh === PEMUTUS_SISTEM;
+    return (
+        <div className="grid gap-2" style={{ borderTop: "1px solid var(--line)", paddingTop: 8 }}>
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <b className="min-w-0" style={{ overflowWrap: "anywhere" }}>{r.namaBarang}</b>
-                <StatusBadge tone={status?.tone ?? "neu"}>{status?.label ?? r.status}</StatusBadge>
+                <StatusBadge tone={STATUS_RETUR[r.status]?.tone ?? "neu"}>{STATUS_RETUR[r.status]?.label ?? r.status}</StatusBadge>
             </div>
-            <span className="fi-small">{ditarik ? `Diminta ${jumlah(ditarik.minta)}. Admin menolak ${jumlah(ditarik.boleh)}${sisa ? `; ${jumlah(ditarik.minta - ditarik.boleh)} lagi ${sisa.status === "diajukan" ? "menunggu Admin" : `${(STATUS_RETUR[sisa.status]?.label ?? sisa.status).toLowerCase()}${sisa.status === "sebagian" ? ` ${sisa.jumlahDisetujui} ${sisa.satuan}` : ""}`}` : ""}`
-                : h && h.returBelum === 0 && !h.ditolak ? `Diminta ${jumlah(h.minta)}, boleh ${jumlah(h.boleh)}, selisih ${jumlah(h.minta - h.boleh)}` : `Diminta ${r.jumlah} ${r.satuan}`}. {labelKondisiRetur(r.kondisi)}.</span>
-            {h && h.returBelum > 0 && r.status === "diajukan" && <span className="fi-small">Riwayat retur toko ini belum selesai dibaca dari Accurate, jadi Admin yang memeriksanya.</span>}
-            {h?.ditolak && r.status === "diajukan" && <span className="fi-small">Admin pernah menolak retur barang ini untuk toko ini, jadi permintaannya diperiksa Admin dulu.</span>}
-            {r.catatanPutusan && !(riwayat && kurang === r) && <span className="fi-small">Catatan Admin: {[r.catatanPutusan, ditarik && sisa?.catatanPutusan].filter(Boolean).join(". ")}</span>}
-            {riwayat && kurang && !ditarik && <span className="fi-small">{kurang.status === "diajukan" ? `Jangan janjikan ${jumlah(h.minta - h.boleh)} itu ke toko. Fakturnya belum ditemukan dan sedang diperiksa Admin.`
-                : `${jumlah(h.minta - h.boleh)} itu: ${(STATUS_RETUR[kurang.status]?.label ?? kurang.status).toLowerCase()}.`}{kurang.catatanPutusan ? ` ${kurang.catatanPutusan}` : ""}</span>}
-            {riwayat && buka && (
-                <div className="grid gap-2">
-                    <KeyValues items={RINGKAS_SISA(h)} />
-                    {h.faktur.length > 0 && <ul aria-label={`Faktur ${r.namaBarang}`} className="fi-small" style={{ listStyle: "none", margin: 0, padding: 0 }}>{[...h.faktur].reverse().slice(0, semua ? undefined : FAKTUR_AWAL).map((f) => (
-                        <li key={f.nomor} style={{ borderTop: "1px solid var(--line)", padding: "6px 0", overflowWrap: "anywhere" }}><b>{f.nomor}</b>, {tanggalPendek(f.tanggal)}<span style={{ display: "block" }}>{jumlah(f.jumlah)}{f.dikurangi ? `, sudah dikurangi ${jumlah(f.dikurangi)}` : ""}</span></li>))}</ul>}
-                    {!semua && h.faktur.length > FAKTUR_AWAL && <Button variant="tertiary" onClick={() => setSemua(true)}>Tampilkan {h.faktur.length - FAKTUR_AWAL} faktur yang lebih lama</Button>}
-                </div>
-            )}
-            {(riwayat || (batal.length > 0 && !terkunci)) && (
-                <div className="flex flex-wrap gap-2">
-                    {riwayat && <Button variant="tertiary" aria-expanded={buka} onClick={() => setBuka(!buka)}>{buka ? "Tutup faktur" : "Lihat faktur dan returnya"}</Button>}
-                    {batal.length > 0 && !terkunci && <Button variant="tertiary" disabled={sibuk} aria-label={`Batalkan retur ${r.namaBarang}`} onClick={() => void batalkan(batal)}>Batalkan</Button>}
-                </div>
-            )}
+            <span className="fi-small">Diminta {h ? teksJumlah(h.minta, h.satuan) : `${r.jumlah} ${r.satuan}`}. {labelKondisiRetur(r.kondisi)}.</span>
+            {r.catatanPutusan && (sistem ? <p style={{ margin: 0, overflowWrap: "anywhere" }}>{r.catatanPutusan}</p> : <span className="fi-small">Catatan Admin: {r.catatanPutusan}</span>)}
+            {h && sistem && <>
+                <KeyValues items={RINGKAS_SISA(h)} />
+                <Dokumen judul={`Faktur ${r.namaBarang}`} rows={h.faktur} satuan={h.satuan} />
+                <Dokumen judul={`Retur ${r.namaBarang}`} rows={h.retur ?? []} satuan={h.satuan} />
+            </>}
+            {(r.status === "diajukan" || bisaDitarik(r)) && !terkunci && <div><Button variant="tertiary" disabled={sibuk} aria-label={`Batalkan retur ${r.namaBarang}`} onClick={() => void batalkan(r.id)}>Batalkan</Button></div>}
         </div>
     );
 }
@@ -121,7 +115,7 @@ function BarangRetur({ x, no, barang, ubah, hapus, sibuk, salesName, custName }:
                 <select {...a} className="fi-input" value={x.kodeBarang} onChange={(e) => { const b = barang.find((v) => v.kode === e.target.value); ubah({ kodeBarang: e.target.value, satuan: b?.satuan[0].nama ?? "" }); }}>
                     <option value="">Pilih barang</option>
                     {beli.length > 0 && <optgroup label="Dibeli 6 bulan terakhir">{beli.map((b) => <option key={b.kode} value={b.kode}>{b.nama} ({b.kode})</option>)}</optgroup>}
-                    {lain.length > 0 && <optgroup label="Belum tercatat dibeli, ditelusuri Admin">{lain.map((b) => <option key={b.kode} value={b.kode}>{b.nama} ({b.kode})</option>)}</optgroup>}
+                    {lain.length > 0 && <optgroup label="Tidak dibeli 6 bulan terakhir">{lain.map((b) => <option key={b.kode} value={b.kode}>{b.nama} ({b.kode})</option>)}</optgroup>}
                 </select>)}</FormField>
             <div className="grid grid-cols-2 gap-3">
                 <FormField label="Jumlah" required>{(a) => <input {...a} className="fi-input fi-tnum" inputMode="numeric" value={x.jumlah} onChange={(e) => ubah({ jumlah: e.target.value })} />}</FormField>

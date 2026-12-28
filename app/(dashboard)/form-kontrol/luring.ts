@@ -5,7 +5,7 @@
  * Dependensi: lib/form-kontrol/luring (murni), ./lapangan (kirimFk, GagalKirim), ./shared (hariIniWita), public/sw.js (pesan hangatkan/bersihkan).
  * Main Functions: simpanFotoLuring, antreLuring, daftarLuring, jalankanAntrean, kirimSusulan, tanggalKunci, buangAntreanKunjungan, useAntreanLuring, useSrcFoto,
  *   siapkanLuring.
- * Side Effects: IndexedDB "fk-luring"; POST /api/upload/form-kontrol + /api/form-kontrol/{checkin,stok,ao-control,checkout,susulan} saat antrean dikirim;
+ * Side Effects: IndexedDB "fk-luring"; POST /api/upload/form-kontrol + /api/form-kontrol/{checkin,stok,tawaran,ao-control,checkout,susulan} saat antrean dikirim;
  *   permintaan simpanan tetap ke browser (navigator.storage.persist); postMessage ke service worker.
  *
  * Urutan: kiriman dikirim satu per satu menurut waktu antre. Tanpa sinyal / jawaban tidak pasti / sesi berakhir (401) / 429 = berhenti, dicoba

@@ -1,7 +1,7 @@
 /*
  * Tujuan: Isian cek outlet NKA (owner 22 Des 2026, Q1154): ketersediaan, display, harga, promo. Order NKA lewat kantor pusat, jadi kunjungan outlet dinilai
  *   dari pemeriksaan ini dan tidak dihitung "tidak order".
- * Caller: ./Kunjungan.tsx (langkah Status), app/(dashboard)/nka/Cek.tsx (dengan `foto` sendiri). Dependensi: lib/form-kontrol/saran-stok, ./FotoBukti, components/fiori.
+ * Caller: ./Kunjungan.tsx (langkah Hasil kunjungan), app/(dashboard)/nka/Cek.tsx (dengan `foto` sendiri). Dependensi: lib/form-kontrol/saran-stok, ./FotoBukti, components/fiori.
  * Main Functions: CekOutletIsian. Side Effects: unggah foto lewat FotoBukti.
  */
 "use client";

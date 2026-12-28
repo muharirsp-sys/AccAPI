@@ -23,8 +23,7 @@ export const TAGIHAN_OD_CODE = "R07";
 
 /**
  * Owner 16 Nov 2026: "Merchandising di form kontrol, non-aktifkan saja dulu, jadi check in, order atau tidak, check out." Wizard Kunjungan
- * melewati langkah Merchandising (juga blok item super kunjungan TIDAK ORDER yang ada di langkah itu); kunjungan ORDER tetap menawarkan item
- * super di halaman order. true = langkah Merchandising kembali seperti semula (kode dan tabelnya tidak dihapus).
+ * melewati langkah Merchandising. true = langkahnya kembali seperti semula (kode dan tabelnya tidak dihapus).
  */
 export const MERCHANDISING_AKTIF = false;
 

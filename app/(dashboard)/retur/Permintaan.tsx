@@ -1,5 +1,5 @@
 /*
- * Tujuan: Dua antrean pertama retur (owner Q983, Q1077, Q1078): permintaan yang menunggu putusan Admin, dan yang sudah disetujui tetapi belum masuk SRB (dikelompokkan per toko dan divisi).
+ * Tujuan: Dua antrean pertama retur (owner Q983, Q1077, Q1078): permintaan lama yang masih menunggu putusan Admin (hilang sesudah habis; sejak 28 Des 2026 keputusannya otomatis), dan yang sudah disetujui tetapi belum masuk SRB (dikelompokkan per toko dan divisi).
  * Caller: ./Retur. Dependensi: POST terbit /api/retur, form-kontrol/PutusanRetur, lib/retur/aturan, components/fiori. Main Functions: Permintaan, BelumSrb. Side Effects: HTTP.
  */
 "use client";
@@ -8,11 +8,10 @@ import { useState } from "react";
 import { Button, EmptyState, ResponsiveTable, Section } from "@/components/fiori/core";
 import { ConfirmDialog, FormField } from "@/components/fiori/interactive";
 import { PutusanRetur, TolakRetur } from "@/app/(dashboard)/form-kontrol/PutusanRetur";
-import type { BarisRetur } from "@/app/(dashboard)/form-kontrol/retur-ui";
+import { bisaDitarik, type BarisRetur } from "@/app/(dashboard)/form-kontrol/retur-ui";
 import { kirim } from "@/app/(dashboard)/kasus/Kasus";
 import { BarisPonsel } from "@/app/(dashboard)/pengiriman/bersama";
 import { labelKondisiRetur, tambahHari } from "@/lib/form-kontrol/saran-stok";
-import { PEMUTUS_SISTEM } from "@/lib/retur/sisa";
 import { HARI_BERLAKU, HARI_BERLAKU_MAKS } from "@/lib/retur/aturan";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import type { DataRetur } from "./Retur";
@@ -22,9 +21,10 @@ const minta = (r: BarisRetur) => `${r.jumlah} ${r.satuan}, ${labelKondisiRetur(r
 export function Permintaan({ d, berubah }: Props) {
     const [putus, setPutus] = useState<BarisRetur | null>(null), rows = d.antrean.filter((r) => r.status === "diajukan");
     const aksi = (r: BarisRetur) => (d.boleh.admin ? <Button onClick={() => setPutus(r)} aria-label={`Putuskan retur ${r.namaBarang} ${r.custName}`}>Putuskan</Button> : null);
+    if (rows.length === 0) return null;
     return (
         <>
-            <ResponsiveTable<BarisRetur> title="Menunggu putusan Admin" count={rows.length} rows={rows} rowKey={(r) => r.id} empty={{ title: "Tidak ada permintaan yang menunggu", message: "Permintaan masuk dari Sales saat kunjungan toko." }}
+            <ResponsiveTable<BarisRetur> title="Menunggu putusan Admin" count={rows.length} rows={rows} rowKey={(r) => r.id} empty={{ title: "Tidak ada permintaan yang menunggu" }}
                 columns={[{ key: "barang", header: "Barang", cell: (r) => <>{r.namaBarang}<span className="fi-codes">{r.kodeBarang}</span></> }, { key: "minta", header: "Diminta", cell: (r) => <>{minta(r)}{r.keterangan && <span className="fi-small" style={{ display: "block" }}>{r.keterangan}</span>}</> },
                     { key: "toko", header: "Toko", cell: (r) => <>{r.custName}<span className="fi-codes">{r.custCode}, {r.principle}</span></> }, { key: "tanggal", header: "Diajukan", secondary: true, cell: (r) => `${tanggalPendek(r.tanggal)}, ${r.salesCode}` }, ...(d.boleh.admin ? [{ key: "aksi", header: "Tindakan", align: "end" as const, cell: aksi }] : [])]}
                 mobileItem={(r) => <BarisPonsel doc={r.kodeBarang} title={r.namaBarang} meta={`${minta(r)}. ${r.custName}, ${r.principle}`} aksi={aksi(r)} />} />
@@ -41,7 +41,8 @@ export function BelumSrb({ d, berubah }: Props) {
             <div className="fi-sect-in">{grup.length === 0 ? <EmptyState title="Semua yang disetujui sudah masuk SRB" /> : <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>{grup.map(([k, rows]) => (
                 <li key={k} className="flex flex-wrap items-center justify-between gap-2" style={{ borderTop: "1px solid var(--line)", padding: "12px 0" }}>
                     <div className="min-w-0" style={{ flex: "1 1 18rem" }}><b>{rows[0].custName}</b><span className="fi-codes">{rows[0].custCode}, {rows[0].principle}, {rows[0].salesCode}</span>{rows.map((r) => <span key={r.id} className="fi-small" style={{ display: "block" }}>{r.namaBarang}: {r.jumlahDisetujui} {r.satuan}{r.fakturAsal ? `, dari ${r.fakturAsal}` : ""}
-                        {d.boleh.admin && r.diputusOleh === PEMUTUS_SISTEM && <Button variant="tertiary" aria-label={`Tolak retur ${r.namaBarang} ${r.custName}`} onClick={() => setTarik(r)}>Tolak</Button>}</span>)}</div>
+                        {r.hitung?.ditolak && " Admin pernah menolak barang ini untuk toko ini."}
+                        {d.boleh.admin && bisaDitarik(r) && <Button variant="tertiary" aria-label={`Tolak retur ${r.namaBarang} ${r.custName}`} onClick={() => setTarik(r)}>Tolak</Button>}</span>)}</div>
                     {d.boleh.admin && <Button variant="primary" aria-label={`Terbitkan SRB ${rows[0].custName}`} onClick={() => setTerbit({ rows, pilih: new Set(rows.map((r) => r.id)), sampai: tambahHari(d.hariIni, HARI_BERLAKU) })}>Terbitkan SRB</Button>}
                 </li>))}</ul>}</div>
             {tarik && <TolakRetur key={tarik.id} r={tarik} onTutup={() => setTarik(null)} onJadi={() => { setTarik(null); berubah(`Retur ${tarik.namaBarang} ditolak.`); }} />}

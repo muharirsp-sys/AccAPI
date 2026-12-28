@@ -83,7 +83,7 @@ test("Tanpa sinyal: check-in, tagih per nota + foto, check-out antre di ponsel; 
 
     await foto(page, "Ambil selfie check-in", "Selfie check-in");
     await lanjutTanpaStok(main);
-    await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible(NAV);
+    await expect(main.getByText("Langkah 4 dari 5 · Hasil kunjungan")).toBeVisible(NAV);
     await expect(main.getByText("2 langkah tersimpan di ponsel, menunggu sinyal.")).toBeVisible();
     await expect(main.getByText("tersimpan di ponsel · terkirim saat ada sinyal").first()).toBeVisible();
     // Nota dari salinan data sinkron.
@@ -137,9 +137,9 @@ test("Dibuka ulang tanpa sinyal = langkah dari antrean; ditolak server = Buang d
     const main = page.locator("main");
     await foto(page, "Ambil selfie check-in", "Selfie check-in");
     await lanjutTanpaStok(main);
-    await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible(NAV);
+    await expect(main.getByText("Langkah 4 dari 5 · Hasil kunjungan")).toBeVisible(NAV);
     await page.reload(NAV);
-    await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible(NAV);
+    await expect(main.getByText("Langkah 4 dari 5 · Hasil kunjungan")).toBeVisible(NAV);
     await expect(main.getByText("2 langkah tersimpan di ponsel, menunggu sinyal.")).toBeVisible();
 
     sv.tolakCheckin = "BUKAN_RUTE_HARI_INI";
@@ -271,7 +271,7 @@ test("Tanpa sinyal + di luar radius titik toko: diperiksa di ponsel, alasan untu
     await main.getByLabel(/Kenapa lokasi Anda jauh/).fill("titik toko di peta salah, toko di belakang pasar");
     await main.getByRole("button", { name: "Ajukan ke IT & lanjutkan" }).click();
     await lanjutTanpaStok(main);
-    await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible(NAV);
+    await expect(main.getByText("Langkah 4 dari 5 · Hasil kunjungan")).toBeVisible(NAV);
     await expect(main.getByText("Diajukan ke IT.")).toBeVisible();
     await sinyalKembali(page, sv);
     await expect(main.getByText(/langkah tersimpan di ponsel/)).toHaveCount(0, NAV);
