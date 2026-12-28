@@ -57,7 +57,7 @@ before(async () => {
     const w = new URL(PG_URL); w.searchParams.set("options", `-c search_path=${skema}`);
     await buatPeran(admin, skema, PERAN); const wa = new URL(PG_URL); wa.searchParams.set("options", `-c search_path=${skema} -c role=${PERAN}`); // rute berjalan dengan hak aplikasi
     pool = new pg.Pool({ connectionString: w.toString(), max: 4 });
-    for (const f of ["0084_karyawan", "0085_gaji", "0085_gaji", "0086_kinerja_rekrutmen_pelatihan", "0087_urusan_umum"]) await pool.query(await migrasiUji(f, PERAN)); // 0085 dua kali: bisa diulang. 0086: Halaman Saya membaca penilaian dan materi belajarnya
+    for (const f of ["0084_karyawan", "0085_gaji", "0085_gaji", "0086_kinerja_rekrutmen_pelatihan", "0087_urusan_umum", "0088_pemasok_dokumen_ruangan"]) await pool.query(await migrasiUji(f, PERAN)); // 0085 dua kali: bisa diulang. 0086: Halaman Saya membaca penilaian dan materi belajarnya
     await q(`INSERT INTO branch (id, name, default_branch, suspended) VALUES (1, 'Divisi A', false, false)`);
     for (const [u, ...izin] of [["susun", "gaji.kelola"], ["susun2", "gaji.kelola"], ["periksa", "gaji.periksa"], ["sah", "gaji.sahkan"], ["bos", "gaji.kelola", "gaji.periksa", "gaji.sahkan", "gaji.bayar"], ["bayar", "gaji.bayar"], ["lihat", "gaji.lihat"], ["unduh", "gaji.unduh"], ["keuangan", "insentif_sales.view", "insentif_sales.view_all", "insentif_sales.manage_payment"], ["ani"], ["budi"], ["luar", "karyawan.kelola", "karyawan.pribadi"]]) {
         await q(`INSERT INTO "user" (id, name, email, role, "createdAt") VALUES ($1, upper($1), $1 || '@uji.invalid', 'staff', now())`, [u]); await q(`INSERT INTO user_group (user_id, group_id) VALUES ($1, $1)`, [u]);

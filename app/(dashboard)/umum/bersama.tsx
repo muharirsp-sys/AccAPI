@@ -16,9 +16,11 @@ import { uangTeks } from "@/lib/manajemen/aturan";
 import { waktuWita } from "@/lib/tampil";
 import { KONDISI, PRIORITAS, STATUS_BELI, STATUS_GANTI, STATUS_LEPAS, STATUS_MINTA, STATUS_RUSAK, type HakUmum, type Kondisi, type Prioritas, type StatusBeli, type StatusGanti, type StatusLepas, type StatusMinta, type StatusRusak } from "@/lib/umum/aturan";
 import type { isiAset, isiBarang, isiHitung, isiPermintaan, isiRusak, pilihanUmum, rinciAset, rinciBarang, rinciHitung, rinciRusak } from "@/lib/umum/lihat";
+import type { daftarRutin, pilihanRutin } from "@/lib/umum/rutin";
+import type { isiTempat } from "@/lib/umum/tempat";
 
 const URL_U = "/api/umum";
-export const BAGIAN = [["permintaan", "Permintaan"], ["barang", "Barang kantor"], ["aset", "Aset"], ["perbaikan", "Perbaikan"], ["hitung", "Hitung aset"], ["atur", "Pengaturan"]] as const;
+export const BAGIAN = [["permintaan", "Permintaan"], ["barang", "Barang kantor"], ["aset", "Aset"], ["perbaikan", "Perbaikan"], ["hitung", "Hitung aset"], ["ruang", "Ruangan"], ["rutin", "Biaya rutin"], ["atur", "Pengaturan"]] as const;
 export type Dasar = DasarKerangka<(typeof BAGIAN)[number][0]>;
 export type Satu = Dasar & { id: string; onKembali: () => void };
 export type Hak = HakUmum & { id: string; karyawanId: string | null };
@@ -34,6 +36,9 @@ export type IsiRinciRusak = Hasil<typeof rinciRusak> & Umum;
 export type IsiHitung = { rows: Hasil<typeof isiHitung> } & Umum;
 export type IsiRinciHitung = Hasil<typeof rinciHitung> & Umum;
 export type IsiPilihan = Hasil<typeof pilihanUmum> & Umum;
+export type IsiTempat = Hasil<typeof isiTempat> & Umum;
+export type IsiRutin = Hasil<typeof daftarRutin> & Umum;
+export type IsiPilihanRutin = Hasil<typeof pilihanRutin>;
 
 /** Foto dari kamera ponsel dikecilkan sebelum dikirim, jadi tidak tertahan batas 8 MB. */
 export const denganFoto = (k: Kirim): Kirim => async (aksi, isi, f) => k(aksi, isi, f?.type.startsWith("image/") ? new File([await kecilkanFoto(f)], "foto.jpg", { type: "image/jpeg" }) : f);

@@ -8,16 +8,18 @@ import { db } from "@/lib/db";
 import { geser, selisihHari } from "@/lib/hr/aturan";
 import { baris, masihBekerja } from "@/lib/hr/dasar";
 import { KELOMPOK_PEGANG, HARI_MENGANGGUR, HARI_PAKAI, pakaiBbm, prioritas, rusakBerulang, saranBeli, naikPakai, lewatTarget, tempuh, tingkatSetuju, type CaraLepas, type HasilCek, type HasilHitung, type JenisBarang, type JenisCatat, type JenisGerak, type JenisMinta, type KelompokAset, type Kondisi, type Milik, type StatusBeli, type StatusGanti, type StatusLepas, type StatusMinta, type StatusPegang, type StatusRusak, type Tawaran, type TemuanHitung } from "./aturan";
+import { pemasokBeli } from "@/lib/pemasok/db";
 import { serupa } from "./beli";
 import { muatSetelan, type AktorUmum } from "./dasar";
 import { kesiapanKendaraan } from "./kesiapan";
+import { cekJatuh } from "./tempat";
 
 const iso = (k: SQL) => sql`to_char(${k}, 'YYYY-MM-DD')`, jam = (k: SQL) => sql`to_char(${k} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`, hariWita = (k: SQL) => sql`(${k} AT TIME ZONE 'Asia/Makassar')::date`;
 /** Pemegang sekarang tiap aset; `ke_id` kosong = ada di petugas umum. */
 const PEGANG = sql`(SELECT DISTINCT ON (aset_id) aset_id, ke_id, kembali, diterima_pada FROM umum_pegang WHERE status = 'diterima' ORDER BY aset_id, urut DESC)`;
 /** Biaya satu perbaikan: jasa yang sudah datang dan suku cadang yang dipakai. Tidak pernah diketik lagi (Q531). */
 const BIAYA_RUSAK = sql`((SELECT coalesce(sum(m.nilai), 0) FROM umum_minta m WHERE m.rusak_id = r.id AND m.status IN ('diserahkan', 'selesai')) + (SELECT coalesce(sum(-g.jumlah * g.harga), 0) FROM umum_gerak g WHERE g.rusak_id = r.id))::float8`;
-export const jejakUmum = (refId: string, maks = 100) => baris<{ id: string; ket: string; oleh: string; pada: string }>(sql`SELECT id, ket, oleh_nama AS oleh, ${jam(sql`pada`)} AS pada FROM umum_jejak WHERE ref_id = ${refId}::uuid ORDER BY urut DESC LIMIT ${maks}`);
+export const jejakUmum = (refId: string, maks = 100, hanya: SQL = sql`true`) => baris<{ id: string; ket: string; oleh: string; pada: string }>(sql`SELECT id, ket, oleh_nama AS oleh, ${jam(sql`pada`)} AS pada FROM umum_jejak j WHERE ref_id = ${refId}::uuid AND ${hanya} ORDER BY urut DESC LIMIT ${maks}`);
 
 // ---------------------------------------------------------------- permintaan dan pembelian
 export type BarisMinta = { id: string; nomor: string; jenis: JenisMinta; barangId: string | null; rusak: string | null; nama: string; spek: string; jumlah: number; satuan: string; alasan: string; sebelum: string; mendesak: string; stok: boolean; karyawanId: string | null; bagian: string; olehId: string; oleh: string; pada: string; status: StatusMinta; beliId: string | null; beli: string | null; statusBeli: StatusBeli | null; nilai: number | null; ket: string; sisa: number | null; diganti: number };
@@ -37,7 +39,8 @@ export async function isiPermintaan(hariIni: string) {
         baris<{ id: string; kode: string; nama: string; kelompok: KelompokAset; lokasi: string }>(sql`SELECT s.id, s.kode, s.nama, s.kelompok, s.lokasi FROM umum_aset s LEFT JOIN ${PEGANG} p ON p.aset_id = s.id WHERE s.kondisi IN ('baik', 'kurang') AND p.ke_id IS NULL AND s.induk_id IS NULL AND s.kelompok NOT IN ('bangunan', 'ac') AND NOT EXISTS (SELECT 1 FROM umum_pegang w WHERE w.aset_id = s.id AND w.status = 'menunggu') ORDER BY s.kode LIMIT 500`),
         muatSetelan(),
     ]);
-    const rinci = await Promise.all(beli.map(async (b) => { const s = b.status === "menunggu" ? await serupa({ id: b.id, pada: new Date(b.pada) }, db) : []; return { ...b, serupa: s, tingkat: b.status === "menunggu" ? tingkatSetuju({ nilai: b.nilai, mendesak: b.mendesak, serupa: s }, setelan) : null }; }));
+    const kenal = await pemasokBeli(db, beli.map((b) => b.tawaran[b.pilih]));
+    const rinci = await Promise.all(beli.map(async (b, i) => { const s = b.status === "menunggu" ? await serupa({ id: b.id, pada: new Date(b.pada) }, db) : [], p = kenal[i]; return { ...b, serupa: s, statusPemasok: p?.status ?? null, /** null = tidak ada di daftar pemasok. */ pemasokSah: p?.sah ?? null, tingkat: b.status === "menunggu" ? tingkatSetuju({ nilai: b.nilai, mendesak: b.mendesak, serupa: s, terbatas: p?.status === "terbatas" }, setelan) : null }; }));
     return { minta, beli: rinci, ganti, bebas };
 }
 
@@ -82,7 +85,7 @@ export async function rinciRusak(id: string) {
 }
 /** `penuh` = pemegang izin Urusan Umum. Pemegang barang melihat identitas, keadaan, dan perbaikannya tanpa harga. */
 export async function rinciAset(kunci: { id?: string; kode?: string }, hariIni: string, penuh: boolean) {
-    const [s] = await baris<{ id: string; kode: string; nama: string; kelompok: KelompokAset; merek: string; seri: string; milik: Milik; pemilik: string; lokasi: string; kondisi: Kondisi; kelengkapan: string; perolehan: string | null; harga: number | null; pemasok: string; fakturNo: string; asetAccurate: string; garansiSampai: string | null; ket: string; fotoId: string | null; kendaraanId: number | null; plat: string | null; jenisKendaraan: string | null; indukId: string | null; induk: string | null; kmPasang: number | null; kmTotal: number; versi: string; dibuat: string }>(sql`SELECT s.id, s.kode, s.nama, s.kelompok, s.merek, s.seri, s.milik, s.pemilik, s.lokasi, s.kondisi, s.kelengkapan, ${iso(sql`s.perolehan`)} AS perolehan, s.harga::float8 AS harga, s.pemasok, s.faktur_no AS "fakturNo", s.aset_accurate AS "asetAccurate", ${iso(sql`s.garansi_sampai`)} AS "garansiSampai", s.ket, s.foto_id AS "fotoId", s.kendaraan_id::float8 AS "kendaraanId", v.plat, v.jenis AS "jenisKendaraan", s.induk_id AS "indukId", i.kode || ' ' || i.nama AS induk, s.km_pasang AS "kmPasang", s.km_total AS "kmTotal", ${jam(sql`s.diubah_pada`)} AS versi, ${iso(hariWita(sql`s.dibuat_pada`))} AS dibuat
+    const [s] = await baris<{ id: string; kode: string; nama: string; kelompok: KelompokAset; merek: string; seri: string; milik: Milik; pemilik: string; lokasi: string; kondisi: Kondisi; kelengkapan: string; perolehan: string | null; harga: number | null; pemasok: string; fakturNo: string; asetAccurate: string; garansiSampai: string | null; ket: string; fotoId: string | null; kendaraanId: number | null; plat: string | null; jenisKendaraan: string | null; indukId: string | null; induk: string | null; kmPasang: number | null; kmTotal: number; bisaDipesan: boolean; versi: string; dibuat: string }>(sql`SELECT s.id, s.kode, s.nama, s.kelompok, s.merek, s.seri, s.milik, s.pemilik, s.lokasi, s.kondisi, s.kelengkapan, ${iso(sql`s.perolehan`)} AS perolehan, s.harga::float8 AS harga, s.pemasok, s.faktur_no AS "fakturNo", s.aset_accurate AS "asetAccurate", ${iso(sql`s.garansi_sampai`)} AS "garansiSampai", s.ket, s.foto_id AS "fotoId", s.kendaraan_id::float8 AS "kendaraanId", v.plat, v.jenis AS "jenisKendaraan", s.induk_id AS "indukId", i.kode || ' ' || i.nama AS induk, s.km_pasang AS "kmPasang", s.km_total AS "kmTotal", s.bisa_dipesan AS "bisaDipesan", ${jam(sql`s.diubah_pada`)} AS versi, ${iso(hariWita(sql`s.dibuat_pada`))} AS dibuat
         FROM umum_aset s LEFT JOIN kirim_kendaraan v ON v.id = s.kendaraan_id LEFT JOIN umum_aset i ON i.id = s.induk_id WHERE ${kunci.id ? sql`s.id = ${kunci.id}::uuid` : sql`s.kode = ${kunci.kode ?? ""}`}`);
     if (!s) return null;
     const [serah, rusak, jejak, lepas, catatan, ban, [jalan], siap] = await Promise.all([
@@ -111,23 +114,25 @@ export async function rinciHitung(id: string) {
 
 // ---------------------------------------------------------------- pilihan, jumlah, berkas
 export async function pilihanUmum(hariIni: string) {
-    const [karyawan, lokasi, kendaraan, setelan, perbaikan] = await Promise.all([
+    const [karyawan, lokasi, kendaraan, setelan, perbaikan, pemasok] = await Promise.all([
         baris<{ id: string; nama: string; akun: boolean }>(sql`SELECT k.id, k.nama, k.user_id IS NOT NULL AS akun FROM hr.karyawan k WHERE k.digabung_ke IS NULL AND ${masihBekerja(sql`k.id`, hariIni)} ORDER BY k.nama`), baris<{ n: string }>(sql`SELECT DISTINCT lokasi AS n FROM umum_aset WHERE lokasi <> ''`),
         baris<{ id: number; plat: string; jenis: string; kode: string | null }>(sql`SELECT k.id::float8 AS id, k.plat, k.jenis, s.kode FROM kirim_kendaraan k LEFT JOIN umum_aset s ON s.kendaraan_id = k.id WHERE k.aktif ORDER BY k.plat`), muatSetelan(), baris<{ id: string; nomor: string; nama: string }>(sql`SELECT r.id, r.nomor, coalesce(s.nama, r.lokasi) AS nama FROM umum_rusak r LEFT JOIN umum_aset s ON s.id = r.aset_id WHERE r.status = 'ditangani' ORDER BY r.nomor DESC`),
+        baris<{ id: string; nama: string }>(sql`SELECT id, nama FROM pemasok WHERE gabung_ke IS NULL AND status NOT IN ('tahan', 'mati') ORDER BY upper(nama)`),
     ]);
-    return { karyawan, lokasi: [...new Set([...setelan.lokasi, ...lokasi.map((l) => l.n)])].sort((a, b) => a.localeCompare(b)), kendaraan, perbaikan, setelan };
+    return { karyawan, lokasi: [...new Set([...setelan.lokasi, ...lokasi.map((l) => l.n)])].sort((a, b) => a.localeCompare(b)), kendaraan, perbaikan, setelan, pemasok };
 }
 /** Yang menunggu tindakan akun ini menurut izinnya. */
 export async function jumlahUmum(a: AktorUmum, hariIni: string) {
     const [[r], beli, setelan] = await Promise.all([baris<{ minta: number; rusak: number; ganti: number; lepas: number; disetujui: number }>(sql`SELECT (SELECT count(*)::int FROM umum_minta WHERE status = 'diajukan') AS minta, (SELECT count(*)::int FROM umum_rusak WHERE status = 'dilapor') AS rusak, (SELECT count(*)::int FROM umum_ganti WHERE status = 'diajukan' AND karyawan_id IS DISTINCT FROM ${a.karyawan?.id ?? null}::uuid) AS ganti, (SELECT count(*)::int FROM umum_lepas WHERE status = 'menunggu') AS lepas, (SELECT count(*)::int FROM umum_beli WHERE status = 'disetujui') AS disetujui`),
-        a.hak.setuju || a.hak.atas ? baris<{ id: string; nilai: number; mendesak: boolean; pada: string }>(sql`SELECT id, nilai::float8 AS nilai, mendesak, ${jam(sql`pada`)} AS pada FROM umum_beli WHERE status = 'menunggu'`) : [], muatSetelan()]);
-    const tingkat = await Promise.all(beli.map(async (b) => tingkatSetuju({ ...b, serupa: await serupa({ id: b.id, pada: new Date(b.pada) }, db) }, setelan).atas)), n = { minta: a.hak.kelola ? r.minta : 0, rusak: a.hak.kelola ? r.rusak : 0, disetujui: a.hak.kelola ? r.disetujui : 0, beli: tingkat.filter((atas) => (atas ? a.hak.atas : true)).length, ganti: a.hak.bayar ? r.ganti : 0, lepas: a.hak.atas ? r.lepas : 0 };
-    return { ...n, hariIni, jumlah: n.minta + n.rusak + n.beli + n.ganti + n.lepas };
+        a.hak.setuju || a.hak.atas ? baris<{ id: string; nilai: number; mendesak: boolean; pada: string; tawaran: Tawaran }>(sql`SELECT id, nilai::float8 AS nilai, mendesak, ${jam(sql`pada`)} AS pada, tawaran -> pilih::int AS tawaran FROM umum_beli WHERE status = 'menunggu'`) : [], muatSetelan()]), [kenal, cek] = await Promise.all([pemasokBeli(db, beli.map((b) => b.tawaran)), a.hak.kelola ? cekJatuh(null, hariIni) : 0]);
+    const tingkat = await Promise.all(beli.map(async (b, i) => tingkatSetuju({ ...b, terbatas: kenal[i]?.status === "terbatas", serupa: await serupa({ id: b.id, pada: new Date(b.pada) }, db) }, setelan).atas)), n = { minta: a.hak.kelola ? r.minta : 0, rusak: a.hak.kelola ? r.rusak : 0, disetujui: a.hak.kelola ? r.disetujui : 0, beli: tingkat.filter((atas) => (atas ? a.hak.atas : true)).length, ganti: a.hak.bayar ? r.ganti : 0, lepas: a.hak.atas ? r.lepas : 0, cek };
+    return { ...n, hariIni, jumlah: n.minta + n.rusak + n.beli + n.ganti + n.lepas + n.cek };
 }
 /** Foto dan nota: pemegang izin Urusan Umum, pengunggahnya, atau orang yang menerima, memegang, atau mengemudikan barangnya. */
 export async function bolehBerkas(id: string, a: AktorUmum): Promise<boolean> {
     if (Object.values(a.hak).some(Boolean)) return true;
     const k = a.karyawan?.id ?? null, [r] = await baris<{ ya: boolean }>(sql`SELECT (EXISTS (SELECT 1 FROM umum_berkas WHERE id = ${id}::uuid AND oleh_id = ${a.id}) OR EXISTS (SELECT 1 FROM umum_pegang WHERE foto_id = ${id}::uuid AND ke_id = ${k}::uuid) OR EXISTS (SELECT 1 FROM umum_aset s JOIN ${PEGANG} p ON p.aset_id = s.id WHERE s.foto_id = ${id}::uuid AND p.ke_id = ${k}::uuid)
+        OR EXISTS (SELECT 1 FROM umum_cek_isi i JOIN umum_cek c ON c.id = i.cek_id WHERE i.foto_id = ${id}::uuid AND c.pic_id = ${k}::uuid)
         OR EXISTS (SELECT 1 FROM umum_aset s JOIN umum_pegang w ON w.aset_id = s.id AND w.status = 'menunggu' WHERE s.foto_id = ${id}::uuid AND w.ke_id = ${k}::uuid)
         OR EXISTS (SELECT 1 FROM umum_aset s JOIN kirim_kendaraan v ON v.id = s.kendaraan_id WHERE s.foto_id = ${id}::uuid AND ((v.aktif AND v.driver_id = ${a.id}) OR EXISTS (SELECT 1 FROM kirim_perjalanan j WHERE j.kendaraan_id = v.id AND j.driver_id = ${a.id} AND j.status <> 'dibatalkan' AND (j.status = 'berangkat' OR j.tanggal = (now() AT TIME ZONE 'Asia/Makassar')::date))))) AS ya`);
     return r.ya;

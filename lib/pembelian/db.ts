@@ -72,6 +72,19 @@ export function dalamPerjalanan(s: SemuaPesanan): Map<string, number> {
     for (const p of s.pesanan) for (const [i, n] of s.nilai.get(p.id)!.baris.entries()) { const kode = p.isi[i].gantiItemNo ?? p.isi[i].kode; if (kode && n.sisa > 0) hasil.set(kode, bulat((hasil.get(kode) ?? 0) + n.sisa)); }
     return hasil;
 }
+export type Kirim = { nomor: string; baik: boolean; ket: string };
+/** Ketepatan waktu dan jumlah pesanan pemasok ini, tiap pesanannya bisa ditelusuri (Q488). Yang belum lewat tanggal janjinya belum dinilai. */
+export async function kirimPesanan(hariIni: string, nama: ReadonlySet<string>): Promise<{ waktu: Kirim[]; jumlah: Kirim[] }> {
+    const s = await muatSemua(hariIni), waktu: Kirim[] = [], jumlah: Kirim[] = [];
+    for (const p of s.pesanan) {
+        const n = s.nilai.get(p.id)!;
+        if (!nama.has(p.kepala.pemasok) || n.keadaan === "batal") continue;
+        const datang = p.baris.flatMap((b) => s.pasangan.baris.get(`${p.id}|${b.baris}`) ?? []).map((l) => l.tanggal).sort(), akhir = datang.at(-1), tuntas = !masihDitunggu(n.keadaan);
+        if (p.janji && (tuntas ? akhir : p.janji < hariIni)) waktu.push({ nomor: p.nomor, baik: tuntas && akhir! <= p.janji, ket: tuntas ? `Dijanjikan ${p.janji.split("-").reverse().join("/")}, terakhir datang ${akhir!.split("-").reverse().join("/")}` : `Lewat ${n.telat} hari dari janjinya` });
+        if (tuntas) { const kurang = n.baris.filter((b, i) => b.diterima < p.baris[i].dipesan).length; jumlah.push({ nomor: p.nomor, baik: kurang === 0, ket: kurang ? `${kurang} dari ${p.baris.length} barang datang kurang dari yang dipesan` : "Semua barang datang penuh" }); }
+    }
+    return { waktu, jumlah };
+}
 /** Hari dari pesan sampai barang pertama datang, per pemasok (Q467); hanya bila sudah ada cukup riwayat. */
 export function lamaKirim(s: SemuaPesanan): Map<string, number> {
     const hari = new Map<string, number[]>();

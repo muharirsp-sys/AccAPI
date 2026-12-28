@@ -12,8 +12,9 @@ import { BarisPonsel } from "@/app/(dashboard)/pengiriman/bersama";
 import { Tunggu, useSebagian } from "@/app/(dashboard)/pusat-barang/bersama";
 import { Baris, IsianPanjang } from "@/app/(dashboard)/tutup-buku/bersama";
 import { Button, ResponsiveTable, Section, StatusBadge } from "@/components/fiori/core";
+import { ARTI_STATUS, STATUS_PEMASOK } from "@/lib/pemasok/aturan";
 import { tanggalWita } from "@/lib/tampil";
-import { JENIS_MINTA } from "@/lib/umum/aturan";
+import { JENIS_MINTA, jumlahTawaran } from "@/lib/umum/aturan";
 import type { BarisGanti, BarisMinta } from "@/lib/umum/lihat";
 import { FormBeli, FormDatang } from "./Beli";
 import { Foto, LencanaBeli, LencanaGanti, LencanaMinta, angka, jml, tindak, uang, useUmum, type Dasar, type Hak, type IsiBarang, type IsiPermintaan } from "./bersama";
@@ -63,17 +64,22 @@ function Buat(p: Bentuk & { hariIni: string }) {
     const [load] = useUmum<IsiBarang>({ bagian: "barang" });
     return <FormMinta {...p} kirim={tindak} barang={(load.data?.rows ?? []).filter((b) => b.aktif).map((b) => ({ id: b.id, nama: b.nama, satuan: b.satuan, ada: b.sisa > 0 }))} />;
 }
+/** Keterangan dan syarat satu penawaran dalam satu kalimat. */
+const syarat = (x: Beli["tawaran"][number]) => [x.ket, x.ongkir ? `termasuk ongkos kirim ${uang(x.ongkir)}` : "", x.garansi && `garansi ${x.garansi}`, x.lama && `dikirim ${x.lama}`, x.termin && `bayar ${x.termin}`].filter(Boolean).join(", ");
 /** Satu pembelian: isinya, tawaran pemasok, dan kenapa tingkat persetujuannya begitu (Q473, Q475). */
 function SatuBeli({ b, minta, hak, onPutus, onDatang }: { b: Beli; minta: BarisMinta[]; hak: Hak; onPutus?: (l: "setuju" | "tolak" | "batal") => void; onDatang?: () => void }) {
     const p = b.tawaran[b.pilih], t = b.tingkat, boleh = t && (t.atas ? hak.atas : hak.setuju || hak.atas), lain = b.tawaran.filter((_, i) => i !== b.pilih);
     return (
         <Baris judul={`${p?.pemasok ?? b.nomor}, ${uang(b.datangNilai ?? b.nilai)}`} ket={[b.nomor, `disusun ${b.oleh}`, tanggalWita(b.pada), b.datang && `datang ${tanggalWita(b.datang)}, faktur ${b.fakturNo}`].filter(Boolean).join(", ")} lencana={<LencanaBeli s={b.status} />}>
             <ul style={POLOS}>{minta.map((m) => <li key={m.id} style={{ overflowWrap: "anywhere" }}>{jml(m.jumlah, m.satuan)} {m.nama}{m.nilai !== null && `, ${uang(m.nilai)}`}<Catatan>{siapa(m)}. {m.alasan}</Catatan></li>)}</ul>
-            {lain.length > 0 && <Catatan>Tawaran lain: {lain.map((x) => `${x.pemasok} ${uang(x.harga)}${x.ket ? ` (${x.ket})` : ""}`).join("; ")}.</Catatan>}
+            {p && syarat(p) && <Catatan>{syarat(p)}</Catatan>}
+            {lain.length > 0 && <Catatan>Tawaran lain: {lain.map((x) => `${x.pemasok} ${uang(jumlahTawaran(x))}${syarat(x) ? ` (${syarat(x)})` : ""}`).join("; ")}.</Catatan>}
+            {b.statusPemasok && b.statusPemasok !== "aktif" && b.status === "menunggu" && <Catatan><b>Pemasok {STATUS_PEMASOK[b.statusPemasok].toLowerCase()}.</b> {ARTI_STATUS[b.statusPemasok]}</Catatan>}
+            {b.status === "menunggu" && !b.pemasokSah && <Catatan>{b.pemasokSah === false ? "Pendaftaran pemasok ini belum disahkan." : "Pemasok ini belum ada di daftar pemasok."}</Catatan>}
             {b.alasan && <Catatan>Alasan memilih: {b.alasan}</Catatan>}
             {b.ulang && <Catatan>{b.ulang}</Catatan>}
             {t && t.dasar > b.nilai && <Catatan>Ada pembelian serupa dalam 14 hari ({b.serupa.map((x) => `${x.nomor} ${uang(x.nilai)}`).join(", ")}), jadi nilainya dihitung bersama: {uang(t.dasar)}.</Catatan>}
-            {t && <Catatan>{t.batas === null ? "Batas nilai belum diatur, jadi diputuskan yang berwenang untuk nilai besar." : t.atas ? `Di atas batas ${uang(t.batas)}, jadi diputuskan yang berwenang untuk nilai besar.` : `Masih dalam batas ${uang(t.batas)}${b.mendesak ? " untuk yang mendesak" : ""}.`}</Catatan>}
+            {t && !(b.statusPemasok === "terbatas") && <Catatan>{t.batas === null ? "Batas nilai belum diatur, jadi diputuskan yang berwenang untuk nilai besar." : t.atas ? `Di atas batas ${uang(t.batas)}, jadi diputuskan yang berwenang untuk nilai besar.` : `Masih dalam batas ${uang(t.batas)}${b.mendesak ? " untuk yang mendesak" : ""}.`}</Catatan>}
             {b.putus && <Catatan>{b.status === "ditolak" ? "Tidak disetujui" : "Diputuskan"} {b.putus}{b.putusKet && `: ${b.putusKet}`}</Catatan>}
             {(boleh || (hak.kelola && onPutus) || onDatang || b.notaId) && <span className="fi-btnrow fi-btnrow--teks">
                 {boleh && onPutus && <><Button aria-label={`Setujui ${b.nomor}`} onClick={() => onPutus("setuju")}>Setujui</Button><Button variant="tertiary" aria-label={`Tolak ${b.nomor}`} onClick={() => onPutus("tolak")}>Tolak</Button></>}

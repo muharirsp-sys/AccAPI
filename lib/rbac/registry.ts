@@ -176,6 +176,10 @@ export const PERMISSION_REGISTRY = {
     // Urusan Umum (owner Q468-Q534): kelola = petugas umum; setuju = menyetujui pembelian sampai batas nilai; setuju_atas = di atas batas, dan melepas aset; bayar = Finance yang mengganti uang karyawan; atur = batas nilai, target perbaikan,
     //   dan daftar pemeriksaan kendaraan. Permintaan dan laporan rusak terbuka untuk semua karyawan lewat Halaman Saya. setuju, setuju_atas, dan bayar = kunci kapabilitas. Aturan: lib/umum/aturan.ts.
     umum: ["kelola", "setuju", "setuju_atas", "bayar", "atur"],
+    // Pemasok (owner Q478-Q491): kelola = mendaftarkan, membetulkan, dan mengusulkan rekening atau penggabungan; sahkan = memutuskan usulan orang lain dan menahan pemasok (kunci kapabilitas). Aturan: lib/pemasok/aturan.ts.
+    pemasok: ["lihat", "kelola", "sahkan"],
+    // Dokumen (owner Q521, Q541, Q542, Q734-Q742): kelola = mencatat, memperbarui, dan meminjamkan; sahkan = menyatakan berlaku; rahasia = membuka dokumen rahasia orang lain. sahkan dan rahasia = kunci kapabilitas. Aturan: lib/dokumen/aturan.ts.
+    dokumen: ["lihat", "kelola", "sahkan", "rahasia"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;
@@ -219,6 +223,7 @@ export const CAPABILITY_KEYS: ReadonlySet<string> = new Set([
     "claim_workflow.tax_review", "karyawan.pribadi", "karyawan.aduan",
     "gaji.lihat", "gaji.kelola", "gaji.periksa", "gaji.sahkan", "gaji.unduh", "gaji.bayar",
     "umum.setuju", "umum.setuju_atas", "umum.bayar",
+    "pemasok.sahkan", "dokumen.sahkan", "dokumen.rahasia",
 ]);
 
 const moduleKeys = (mod: PermissionModule) => PERMISSION_REGISTRY[mod].map((a) => `${mod}.${a}`);

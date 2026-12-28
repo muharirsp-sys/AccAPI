@@ -14,6 +14,8 @@ import Hitung, { RinciHitung } from "./Hitung";
 import Perbaikan, { RinciPerbaikan } from "./Perbaikan";
 import Permintaan from "./Permintaan";
 import RinciAset from "./RinciAset";
+import Ruang from "./Ruang";
+import Rutin from "./Rutin";
 
 function Isi(p: Dasar) {
     const { bagian, id } = p.di, satu = { ...p, id: id ?? "", onKembali: () => p.buka({ bagian }) };
@@ -21,6 +23,8 @@ function Isi(p: Dasar) {
     if (bagian === "aset") return id ? <RinciAset {...satu} key={id} /> : <Aset {...p} />;
     if (bagian === "perbaikan") return id ? <RinciPerbaikan {...satu} key={id} /> : <Perbaikan {...p} />;
     if (bagian === "hitung") return id ? <RinciHitung {...satu} key={id} /> : <Hitung {...p} />;
+    if (bagian === "ruang") return <Ruang {...p} />;
+    if (bagian === "rutin") return <Rutin {...p} />;
     return bagian === "atur" ? <Atur {...p} /> : <Permintaan {...p} />;
 }
 export default function Umum({ boleh, awal }: { boleh: boolean; awal: { bagian: string; id: string } }) {

@@ -1,12 +1,13 @@
 /* Uji aturan Urusan Umum (owner Q468-Q534). Angka dan nama karangan. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CEK_AWAL, SETELAN_AWAL, alurBeli, alurMinta, alurRusak, kesiapan, lewatTarget, naikPakai, pakaiBbm, periksaBbm, periksaTawaran, prioritas, rusakBerulang, saranBeli, tempuh, tingkatSetuju, uraiCek, uraiSetelan } from "./aturan.ts";
+import { CEK_AWAL, SETELAN_AWAL, alurBeli, alurMinta, alurRusak, jumlahTawaran, kesiapan, lewatTarget, naikPakai, pakaiBbm, periksaBbm, periksaTawaran, prioritas, rusakBerulang, saranBeli, tempuh, tingkatSetuju, uraiCek, uraiSetelan } from "./aturan.ts";
 
 test("persetujuan: batas belum diisi = selalu tingkat atas; yang dipecah dijumlahkan; batas mendesak hanya untuk yang mendesak", () => {
     const b = (nilai: number, serupa: number[] = [], mendesak = false) => ({ nilai, mendesak, serupa: serupa.map((n, i) => ({ nomor: `BL-${i}`, nilai: n, sebab: "pemohon" as const })) }), s = { batas: 1_000_000, batasMendesak: 2_500_000 };
     assert.deepEqual(tingkatSetuju(b(1), { batas: null, batasMendesak: null }), { atas: true, dasar: 1, batas: null });
     assert.deepEqual([tingkatSetuju(b(1_000_000), s).atas, tingkatSetuju(b(1_000_001), s).atas, tingkatSetuju(b(600_000, [500_000]), s)], [false, true, { atas: true, dasar: 1_100_000, batas: 1_000_000 }]);
+    assert.equal(tingkatSetuju({ ...b(1), terbatas: true }, s).atas, true, "pemasok terbatas selalu ke penyetuju nilai besar");
     assert.deepEqual([tingkatSetuju(b(2_000_000, [], true), s).atas, tingkatSetuju(b(2_600_000, [], true), s).atas, tingkatSetuju(b(900_000, [], true), { batas: 1_000_000, batasMendesak: null }).atas], [false, true, false]);
 });
 
@@ -26,6 +27,9 @@ test("permintaan dan laporan rusak: pemohon menutup miliknya, petugas perlu alas
 test("penawaran: pilihan yang bukan termurah harus beralasan, dan pemasok tidak ditulis dua kali", () => {
     const t = [{ pemasok: "Toko A", harga: 100, ket: "" }, { pemasok: "Toko B", harga: 120, ket: "" }];
     assert.deepEqual([periksaTawaran(t, 0, ""), periksaTawaran(t, 1, "Garansi lebih lama")], [null, null]); assert.match(periksaTawaran(t, 1, "")!, /termurah/); assert.match(periksaTawaran([], 0, "")!, /satu pemasok/); assert.match(periksaTawaran([t[0], { ...t[0], pemasok: "toko a" }], 0, "")!, /dua kali/); assert.match(periksaTawaran([{ ...t[0], harga: 0 }], 0, "")!, /Lengkapi/);
+    // Ongkos kirim ikut menentukan yang termurah, dan jumlah penawaran minimal hanya berlaku di atas nilainya (Q486, Q487).
+    const o = [{ ...t[0], ongkir: t[1].harga }, t[1]], w = { dari: t[0].harga, jumlah: 3 }; assert.equal(jumlahTawaran(o[0]), t[0].harga + t[1].harga); assert.match(periksaTawaran(o, 0, "")!, /termurah/); assert.equal(periksaTawaran(o, 1, ""), null);
+    assert.equal(periksaTawaran([t[0]], 0, "", w), null); assert.match(periksaTawaran([t[1]], 0, "", w)!, /paling sedikit 3 penawaran/); assert.equal(periksaTawaran([t[1]], 0, "Hanya satu yang menjual", w), null);
 });
 
 test("barang kantor: saran beli memakai pemakaian nyata, yang sudah dipesan ikut dihitung, dan tanpa pemakaian tidak menebak", () => {
@@ -58,5 +62,5 @@ test("BBM: liter kali harga harus sama dengan bayarnya, kilometer tidak mundur, 
 
 test("setelan: batas mendesak tidak di bawah batas biasa, dan daftar periksanya tidak boleh kosong", () => {
     const s = { ...SETELAN_AWAL, batas: 1_000_000, batasMendesak: 2_000_000, lokasi: ["Kantor", "Gudang"] };
-    assert.deepEqual(uraiSetelan(s), s); assert.match(uraiSetelan({ ...s, batasMendesak: 1 }) as string, /mendesak/); assert.match(uraiSetelan({ ...s, batas: null }) as string, /batas biasa/); assert.match(uraiSetelan({ ...s, cek: [] }) as string, /1 sampai 30/); assert.match(uraiSetelan({ ...s, lokasi: ["Kantor", "kantor"] }) as string, /sama/); assert.match(uraiSetelan({ ...s, targetHari: { darurat: 0, tinggi: 3, biasa: 14 } }) as string, /Target/); assert.match(uraiSetelan({ ...s, batas: 1.5 }) as string, /bulat/);
+    assert.deepEqual(uraiSetelan(s), s); assert.deepEqual((uraiSetelan({ ...s, tawar: { dari: 500_000, jumlah: 3 } }) as typeof s).tawar, { dari: 500_000, jumlah: 3 }); for (const w of [{ dari: 1 }, { jumlah: 2 }, { dari: 1, jumlah: 1 }, { dari: 1, jumlah: 7 }]) assert.match(uraiSetelan({ ...s, tawar: w }) as string, /penawaran/); assert.match(uraiSetelan({ ...s, batasMendesak: 1 }) as string, /mendesak/); assert.match(uraiSetelan({ ...s, batas: null }) as string, /batas biasa/); assert.match(uraiSetelan({ ...s, cek: [] }) as string, /1 sampai 30/); assert.match(uraiSetelan({ ...s, lokasi: ["Kantor", "kantor"] }) as string, /sama/); assert.match(uraiSetelan({ ...s, targetHari: { darurat: 0, tinggi: 3, biasa: 14 } }) as string, /Target/); assert.match(uraiSetelan({ ...s, batas: 1.5 }) as string, /bulat/);
 });
