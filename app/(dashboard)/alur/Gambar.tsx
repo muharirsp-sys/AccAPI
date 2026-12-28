@@ -8,7 +8,7 @@ import { useId } from "react";
 import { Catatan } from "@/app/(dashboard)/karyawan/bersama";
 import { namaPetugas, susunGambar, type Langkah, type StatusTugas } from "@/lib/alur/aturan";
 
-const LEBAR = 208, TINGGI = 68, SELA = 20, TURUN = 80, JALUR = 12;
+const LEBAR = 208, TINGGI = 78, SELA = 20, TURUN = 80, JALUR = 12;
 type Tanda = Partial<Record<string, StatusTugas>>;
 const KATA: Record<StatusTugas, string> = { buka: "Sedang dikerjakan", tunggu: "Menunggu langkah lain", selesai: "Selesai", lewat: "Dilewati" };
 /** Keadaan terakhir tiap langkah pada satu pekerjaan atau percobaan. */
@@ -17,13 +17,13 @@ const pendek = (s: string) => (s.length > 22 ? `${s.slice(0, 21)}…` : s);
 
 export default function Gambar({ langkah, tanda }: { langkah: readonly Langkah[]; tanda?: Tanda }) {
     const id = useId(), { baris, garis } = susunGambar(langkah), tingkat = new Map(baris.flatMap((b, y) => b.map((k) => [k, y] as const))), dekat = (g: (typeof garis)[number]) => tingkat.get(g.ke)! === tingkat.get(g.dari)! + 1;
-    const kiri = garis.filter((g) => !g.balik && !dekat(g)), kanan = garis.filter((g) => g.balik), isi = Math.max(...baris.map((b) => b.length)) * (LEBAR + SELA) - SELA, tepi = (n: number) => (n ? n * JALUR + 8 : 1), x0 = tepi(kiri.length), lebar = x0 + isi + tepi(kanan.length), bawah = kanan.some((g) => tingkat.get(g.dari) === baris.length - 1) ? 36 + kanan.length * 4 : 2, tinggi = baris.length * (TINGGI + TURUN) - TURUN + bawah;
-    const letak = new Map(baris.flatMap((b, y) => b.map((k, i) => [k, { x: x0 + (isi - (b.length * (LEBAR + SELA) - SELA)) / 2 + i * (LEBAR + SELA), y: y * (TINGGI + TURUN) }] as const))), urut = new Map(langkah.map((l, i) => [l.kode, i + 1])), cabang = new Map(langkah.map((l) => [l.kode, l.hasil.length > 1]));
+    const kiri = garis.filter((g) => !g.balik && !dekat(g)), kanan = garis.filter((g) => g.balik), isi = Math.max(...baris.map((b) => b.length)) * (LEBAR + SELA) - SELA, tepi = (n: number) => (n ? n * JALUR + 8 : 1), x0 = tepi(kiri.length), lebar = x0 + isi + tepi(kanan.length), atas = kanan.some((g) => tingkat.get(g.ke) === 0) ? 22 + kanan.length * 4 : 0, bawah = kanan.some((g) => tingkat.get(g.dari) === baris.length - 1) ? 36 + kanan.length * 4 : 2, tinggi = baris.length * (TINGGI + TURUN) - TURUN + bawah + atas;
+    const letak = new Map(baris.flatMap((b, y) => b.map((k, i) => [k, { x: x0 + (isi - (b.length * (LEBAR + SELA) - SELA)) / 2 + i * (LEBAR + SELA), y: atas + y * (TINGGI + TURUN) }] as const))), urut = new Map(langkah.map((l, i) => [l.kode, i + 1])), cabang = new Map(langkah.map((l) => [l.kode, l.hasil.length > 1]));
     const jalan = garis.map((g) => {
         const a = letak.get(g.dari)!, b = letak.get(g.ke)!, y1 = a.y + TINGGI, y2 = b.y - 3, geser = g.balik ? 34 : dekat(g) ? 0 : -34, x1 = a.x + LEBAR / 2 + geser, x2 = b.x + LEBAR / 2 + geser;
-        if (!g.balik && dekat(g)) return { g, d: `M${x1} ${y1}C${x1} ${y1 + TURUN * 0.6} ${x2} ${y2 - TURUN * 0.6} ${x2} ${y2}`, x: (x1 + x2) / 2, y: y1 + TURUN * 0.55, rata: "middle" as const };
+        if (!g.balik && dekat(g)) return { g, d: `M${x1} ${y1}C${x1} ${y1 + TURUN * 0.6} ${x2} ${y2 - TURUN * 0.6} ${x2} ${y2}`, x: (x1 + x2) / 2, y: y1 + TURUN * 0.64, rata: "middle" as const };
         const n = (g.balik ? kanan : kiri).indexOf(g), turun = y1 + 12 + n * 4, naik = b.y - 14 - n * 4, jalur = g.balik ? x0 + isi + 8 + n * JALUR : x0 - 8 - n * JALUR;
-        return { g, d: `M${x1} ${y1}V${turun}H${jalur}V${Math.max(naik, 4)}H${x2}V${y2}`, x: x1 + (g.balik ? 6 : -6), y: turun + 13, rata: g.balik ? "start" as const : "end" as const };
+        return { g, d: `M${x1} ${y1}V${turun}H${jalur}V${naik}H${x2}V${y2}`, x: x1 + (g.balik ? 6 : -6), y: turun + 13, rata: g.balik ? "start" as const : "end" as const };
     });
     return (
         <div className="grid gap-2">
