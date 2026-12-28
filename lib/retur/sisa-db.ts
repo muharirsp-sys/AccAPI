@@ -47,8 +47,8 @@ export async function bacaSisa(b: BahanSisa, x: Db = db): Promise<{ hitung: Hitu
                 FROM jsonb_array_elements(rb.barang) v WHERE v ->> 'no' = ${b.kodeBarang} AND (v ->> 'qty')::numeric > 0) b ON true
             WHERE r.customer_no = ANY(${semua}) AND coalesce(${divisiRetur(sql`r.number`)} = ${P(sql`${b.principle}::text`)}, r.customer_no = ANY(${divisi})) ORDER BY r.id DESC`, x),
         await baris<{ faktur: [string, string, number][]; diretur: number }>(sql`SELECT faktur, diretur::float8 AS diretur FROM riwayat_lama WHERE cust_code = ${DASAR(sql`${b.customerNo}::text`)} AND item_no = ${b.kodeBarang} AND ${P(sql`principle`)} = ${P(sql`${b.principle}::text`)}`, x),
-        // Sudah tercatat di Accurate dan terbaca = sudah ada di `retur`, jadi permintaannya tidak dihitung lagi. SRB yang ditutup hanya menghitung yang benar-benar diambil dari toko.
-        await baris<{ jumlah: number; satuan: string }>(sql`SELECT CASE WHEN EXISTS (SELECT 1 FROM srb s WHERE s.id = k.srb_id AND s.status = 'selesai') THEN coalesce((SELECT sum(coalesce(m.periksa_jumlah, m.jumlah)) FROM srb_ambil m WHERE m.retur_id = k.id), 0)
+        // Sudah tercatat di Accurate dan terbaca = sudah ada di `retur`, jadi permintaannya tidak dihitung lagi. SRB yang ditutup hanya menghitung yang benar-benar diambil dari toko; hitungan gudang yang lebih sedikit tidak mengembalikan sisanya ke toko.
+        await baris<{ jumlah: number; satuan: string }>(sql`SELECT CASE WHEN EXISTS (SELECT 1 FROM srb s WHERE s.id = k.srb_id AND s.status = 'selesai') THEN coalesce((SELECT sum(greatest(m.jumlah, m.periksa_jumlah)) FROM srb_ambil m WHERE m.retur_id = k.id), 0)
                 ELSE coalesce(k.jumlah_disetujui, k.jumlah) END::float8 AS jumlah, k.satuan FROM retur_kunjungan k WHERE ${milik("k")} AND k.status IN ('diajukan', 'disetujui', 'sebagian')
             AND NOT EXISTS (SELECT 1 FROM srb s JOIN sales_return r ON r.number = s.retur_accurate JOIN retur_barang rb ON rb.retur_id = r.id WHERE s.id = k.srb_id)`, x),
         // Keterangan untuk Admin sebelum menerbitkan SRB, bukan penahan.

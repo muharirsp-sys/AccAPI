@@ -265,6 +265,10 @@ test("PG retur: langsung diputuskan dari riwayat faktur dan retur toko, tanpa me
     assert.deepEqual(await hitung(), [10, 0, 45]);
     await pool.query(`INSERT INTO srb_ambil (kiriman, srb_id, retur_id, jumlah, kondisi, foto, oleh, nama, kejadian_pada) VALUES ('k-uji', $1, $2, 7, 'sesuai', '/api/uploads/form-kontrol/x.jpg', 'drv', 'DRV', now())`, [srb.id, id1]);
     assert.deepEqual(await hitung(), [10, 7, 38]);
+    for (const [hasil, n, harap] of [["kurang", 5, 7], ["lebih", 9, 9]] as const) {
+        await pool.query(`UPDATE srb_ambil SET periksa_hasil = $1, periksa_jumlah = $2, periksa_catatan = 'dihitung ulang', periksa_oleh = 'gdg', periksa_nama = 'GDG', periksa_pada = now()`, [hasil, n]);
+        assert.deepEqual(await hitung(), [10, harap, 45 - harap], hasil);
+    }
     await pool.query(`INSERT INTO sales_return (id, number, trans_date, customer_no, total_amount) VALUES (4, 'RJN/2612/CS00002', '29/12/2026', 'C-A1-CS', 250)`);
     await pool.query(`INSERT INTO retur_barang (retur_id, total, barang) VALUES (4, 250, '[{"no":"SP","dpp":250,"qty":25}]')`);
     await pool.query(`UPDATE srb SET retur_accurate = 'RJN/2612/CS00002', retur_accurate_pada = now() WHERE id = $1`, [srb.id]);
