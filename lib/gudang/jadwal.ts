@@ -50,7 +50,9 @@ export async function putaranGudang(kini = Date.now()): Promise<string[] | null>
         const po = await langkah("PO pembelian", () => cocokkanPo(creds));
         if (po) { console.log(`[pembelian] ${po.dokumen} PO yang belum selesai dicocokkan (${po.gagal} gagal)`); sebagian("PO pembelian", po.gagal); }
     }
-    if (bacaStok) { const h = await bacaStokGudang(creds); await tandai("gudang_stok", new Date(kini).toISOString()); console.log(`[gudang] stok ${h.gudang} gudang lain dibaca (${h.gagal} gagal): ${h.barang} barang berisi`); sebagian("stok gudang lain", h.gagal); }
+    // Dibungkus `langkah`: yang gagal menjelang 03.00 tetap disebut gagal sampai malam berikutnya berhasil.
+    const h = bacaStok ? await langkah("stok gudang lain", () => bacaStokGudang(creds)) : undefined;
+    if (h) { await tandai("gudang_stok", new Date(kini).toISOString()); console.log(`[gudang] stok ${h.gudang} gudang lain dibaca (${h.gagal} gagal): ${h.barang} barang berisi`); sebagian("stok gudang lain", h.gagal); }
     return hasil();
 }
 const g = globalThis as { __jadwalGudang?: ReturnType<typeof setInterval>; __gudangJalan?: boolean };

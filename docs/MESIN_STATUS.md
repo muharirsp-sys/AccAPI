@@ -153,6 +153,15 @@ Keadaan satu periode (`statusPeriode`) dan keadaan insentif yang tampil (`status
 
 Lulus, perlu diulang, dan lewat batas waktu tidak disimpan: dihitung saat dibaca dari `lib/pelatihan/aturan.ts` (`keadaanBelajar`) memakai jawaban yang tersimpan di `hr.belajar`.
 
+### Pusat Aturan
+
+| Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
+|---|---|---|---|---|
+| Versi aturan | `aturan.status` | draf → ajukan → sah → henti; ajukan → draf (ditarik atau dikembalikan); draf → batal | satu | `lib/aturan/aturan.ts` `langkahAturan`, dijalankan `lib/aturan/db.ts` + CHECK (0091). Diajukan dan disahkan hanya sesudah percobaannya lolos; pengesahnya bukan penyusunnya, dan penyusun tidak bisa menghentikannya sendiri. Versi yang dihentikan sebelum mulai mengembalikan versi yang dipotongnya. Satu rancangan terbuka per aturan (`uq_aturan_rancangan`). |
+| Pengecualian aturan | `aturan_kecuali.status` | usul → sah / tolak; usul / sah → cabut | satu | `putusKecuali`, `cabutKecuali`. Diputuskan orang lain, paling lama setahun, dan berakhir sendiri pada tanggal selesainya. |
+
+Belum mulai, berlaku, dan masa berlakunya selesai tidak disimpan: dihitung saat dibaca (`keadaanAturan`). Yang sedang kena ada di `aturan_kena`: `hilang_pada` kosong berarti masih kena, `ditangani_pada` terisi berarti sudah ditangani.
+
 ### Pekerjaan otomatis dan usulan perbaikan
 
 | Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |

@@ -7,7 +7,7 @@
  *   jalankanGanti, periksaLagi, putaranGantiNama, imporKatalog, putusKelompok, putusRelasi.
  * Side Effects: tulis tabel barang_* dan principal_mapping (kind item); jalankanGanti menulis nama barang ke Accurate (zona bahaya AGENTS §3). Setiap perubahan dicatat di barang_log.
  */
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { appSetting, barangGantiNama, barangKemasan, barangSementara, barangSisaLama, item, principalMapping } from "@/db/schema";
 import { tanggalSah } from "@/lib/kasir/pembaca";
@@ -419,13 +419,13 @@ export async function putaranGantiNama(buka: () => Promise<Pintu> = pintuAccurat
     return n;
 }
 const putar = pelangkah("pusat-barang");
-/** Untuk layar Pekerjaan Otomatis. Rencana yang hasilnya belum pasti menghentikan sapuan, jadi tetap disebut gagal sampai diperiksa orang. */
+/** Untuk layar Pekerjaan Otomatis. Rencana yang hasilnya belum pasti, atau berhenti di tengah jalan lebih dari 15 menit, menghentikan sapuan, jadi tetap disebut gagal sampai diperiksa orang. */
 export async function jadwalGantiNama(buka: () => Promise<Pintu> = pintuAccurate, kini = new Date()): Promise<HasilPutaran> {
     if (!await otomatisNyala()) return "mati";
     const { salah, baik, hasil } = putar(), sebab: string[] = [];
     await putaranGantiNama(buka, kini, (t) => sebab.push(t));
     if (sebab.length) salah("ganti nama barang", sebab.join("; ")); else if (diJam(kini)) baik("ganti nama barang");
-    if ((await db.select({ id: G.id }).from(G).where(eq(G.status, "periksa")).limit(1)).length) salah("hasil yang perlu diperiksa di Pusat Barang"); else baik("hasil yang perlu diperiksa di Pusat Barang");
+    if ((await db.select({ id: G.id }).from(G).where(or(eq(G.status, "periksa"), and(eq(G.status, "dijalankan"), lt(G.dijalankanPada, new Date(kini.getTime() - 15 * 60_000))))).limit(1)).length) salah("hasil yang perlu diperiksa di Pusat Barang"); else baik("hasil yang perlu diperiksa di Pusat Barang");
     return hasil();
 }
 const w = globalThis as unknown as { __jadwalGantiNama?: ReturnType<typeof setInterval>; __gantiNamaJalan?: boolean };

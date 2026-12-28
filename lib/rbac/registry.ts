@@ -186,6 +186,8 @@ export const PERMISSION_REGISTRY = {
     otomatis: ["view", "atur"],
     // Usulan Perbaikan (owner Q854-Q863): nilai = menerima, menolak, dan menilai hasil; semua = membaca semua usulan, lama tiap tahap, dan laporan. Tanpa izin pun tiap akun bisa mengusulkan. Aturan: lib/perbaikan/aturan.ts.
     perbaikan: ["nilai", "semua"],
+    // Pusat Aturan (owner Q824-Q833, Q845-Q852): view = membaca aturan yang berlaku; susun = menyusun aturan dan mengusulkan pengecualian; sahkan = mengesahkan yang disusun orang lain dan menghentikannya (kunci kapabilitas). Tanpa izin pun tiap akun membuka tugasnya. Aturan: lib/aturan/aturan.ts.
+    aturan: ["view", "susun", "sahkan"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;
@@ -229,7 +231,7 @@ export const CAPABILITY_KEYS: ReadonlySet<string> = new Set([
     "claim_workflow.tax_review", "karyawan.pribadi", "karyawan.aduan",
     "gaji.lihat", "gaji.kelola", "gaji.periksa", "gaji.sahkan", "gaji.unduh", "gaji.bayar",
     "umum.setuju", "umum.setuju_atas", "umum.bayar",
-    "pemasok.sahkan", "dokumen.sahkan", "dokumen.rahasia", "rapat.semua",
+    "pemasok.sahkan", "dokumen.sahkan", "dokumen.rahasia", "rapat.semua", "aturan.sahkan",
 ]);
 
 const moduleKeys = (mod: PermissionModule) => PERMISSION_REGISTRY[mod].map((a) => `${mod}.${a}`);

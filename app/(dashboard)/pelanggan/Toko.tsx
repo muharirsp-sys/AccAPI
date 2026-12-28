@@ -76,6 +76,7 @@ export default function Toko({ no, izin }: { no: string; izin: string[] }) {
                 <div className="fi-sect-in grid gap-3">
                     <p style={{ margin: 0 }}><b>{KONDISI[t.kondisi.kondisi].label}.</b> {t.kondisi.alasan}</p>
                     {t.sebab.length > 0 && <div><p className="fi-small" style={{ margin: "0 0 4px" }}>Periksa ini dulu sebelum menyimpulkan toko berhenti:</p><ul className="fi-titik" aria-label="Kemungkinan sebab">{t.sebab.map((s) => <li key={s}>{s}</li>)}</ul></div>}
+                    {t.aturan.length > 0 && <div><p className="fi-small" style={{ margin: "0 0 4px" }}>Dari aturan usaha yang berlaku:</p><ul className="fi-titik" aria-label="Dari aturan usaha">{t.aturan.map((x) => <li key={`${x.nomor}|${x.kunci}`}>{x.pesan} <Ket>{x.nama}, sejak {tanggalWita(x.sejak)}{t.anggota.length > 1 ? `, ${x.kunci}` : ""}{x.ditangani ? ", sudah ditangani" : ""}</Ket></li>)}</ul></div>}
                     <KeyValues items={[["Value bulan ini", nilai(t.omzet.bulanIni)], ["Value bulan lalu sampai tanggal yang sama", nilai(t.omzet.bulanLalu)], ...(tren ? [["Perubahan", tren] as [string, string]] : []), ["Value 90 hari", nilai(t.omzet.hari90)], ["Jenis barang 30 hari terakhir", t.sampai ? angka(t.omzet.barang30) : "Belum dihitung"]]} />
                 </div>
                 {t.anggota.length > 1 && <ResponsiveTable<Anggota> title="Per divisi" count={t.anggota.length} rows={t.anggota} rowKey={(a) => a.no} empty={{ title: "Tidak ada divisi" }}

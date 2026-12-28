@@ -68,7 +68,8 @@ export type Pihak = "internal" | "eksternal";
 export type Serah = { divisi: Divisi; alasan: string; oleh: string; nama: string; pada: string };
 
 // ---- jam kerja (Q43). ponytail: satu jam kantor untuk semua divisi (08.00-17.00 WITA, hari kerja menurut kalender_kerja); shift per divisi menyusul P0.6.
-const BUKA = 8 * 60, TUTUP = 17 * 60, WITA = 8 * 3_600_000, HARI = 86_400_000, MENIT = 60_000;
+export const BUKA = 8 * 60, TUTUP = 17 * 60;
+const WITA = 8 * 3_600_000, HARI = 86_400_000, MENIT = 60_000;
 export const MENIT_HARI = TUTUP - BUKA;
 export type Kalender = { ubahan: readonly UbahanKalender[]; principal: string };
 const pecah = (d: Date) => { const w = d.getTime() + WITA, awal = Math.floor(w / HARI) * HARI; return { awal, menit: (w - awal) / MENIT }; };
