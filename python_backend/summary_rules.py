@@ -6,6 +6,7 @@ Side Effects: Tidak ada I/O; uang dibulatkan dua desimal, tidak memakai float un
 import re
 from datetime import date
 from fractions import Fraction
+from functools import lru_cache
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, ROUND_UP
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -478,31 +479,33 @@ def calculate(programs, raw_lines, order_date, channel, outlet_classes=(), known
     return hasil
 
 
-def _susunan(calon, persen):
-    """Semua susunan program yang rantai persennya sama dengan yang tersimpan di satu baris. Yang tidak bisa digabung berdiri sendiri, seperti `calculate`."""
-    if not persen:
-        yield []
-        return
-    if not calon:
-        return
-    (gabung, tahap), sisa = calon[0], list(persen)
-    for p, _ in tahap:
-        if p not in sisa:
-            break
-        sisa.remove(p)
-    else:
-        if gabung or not sisa:
-            yield from (tahap + lanjut for lanjut in _susunan([c for c in calon[1:] if c[0]], sisa))
-    yield from _susunan(calon[1:], persen)
-
-
-def _porsi_principal(rantai):
-    """Bagian principal dari potongan berantai ini, 0 sampai 1."""
-    sisa, milik = Decimal(1), Decimal(0)
-    for p, principal in rantai:
-        potong = sisa * p / 100
-        sisa, milik = sisa - potong, milik + (potong if principal else 0)
-    return milik / (1 - sisa) if sisa < 1 else Decimal(0)
+def _porsi_principal(calon, persen):
+    """Bagian principal terkecil, 0 sampai 1, dari semua susunan program yang rantai persennya sama dengan yang tersimpan di satu baris. Yang tidak
+    bisa digabung berdiri sendiri, seperti `calculate`. Tidak ada yang cocok = 0. Hasil antara diingat, supaya banyak program berpersen sama tetap cepat."""
+    @lru_cache(None)
+    def terkecil(i, sisa, gabungan):
+        if not sisa:
+            return Decimal(0)
+        if i == len(calon):
+            return None
+        gabung, tahap = calon[i]
+        pilihan, lanjut, nilai, milik = [terkecil(i + 1, sisa, gabungan)], list(sisa), Decimal(1), Decimal(0)
+        if gabung or (not gabungan and len(tahap) == len(sisa)):
+            for p, principal in tahap:
+                if p not in lanjut:
+                    break
+                lanjut.remove(p)
+                potong = nilai * p / 100
+                nilai, milik = nilai - potong, milik + (potong if principal else 0)
+            else:
+                ekor = terkecil(i + 1, tuple(lanjut), True)
+                if ekor is not None:
+                    pilihan.append(milik + nilai * ekor)
+        return min((x for x in pilihan if x is not None), default=None)
+    sisa = Decimal(1)
+    for p in persen:
+        sisa *= 1 - p / 100
+    return (terkecil(0, tuple(sorted(persen)), False) or 0) / (1 - sisa) if sisa < 1 else Decimal(0)
 
 
 def dukungan_principal(rules, result):
@@ -523,8 +526,8 @@ def dukungan_principal(rules, result):
             calon.append((set(aturan.get("codes") or []), (bool(aturan.get("stacking")), tahap)))
     for line in result.get("lines") or []:
         rupiah = number(line.get("cash") or 0)
-        rantai = _susunan([c for kode, c in calon if line["code"] in kode], [number(p) for p in line.get("percents") or [] if number(p) > 0])
-        nilai = rupiah + (number(line["gross"]) - number(line["net"]) - rupiah) * min(map(_porsi_principal, rantai), default=Decimal(0))
+        porsi = _porsi_principal([c for kode, c in calon if line["code"] in kode], [number(p) for p in line.get("percents") or [] if number(p) > 0])
+        nilai = rupiah + (number(line["gross"]) - number(line["net"]) - rupiah) * porsi
         nilai = nilai.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         if nilai > 0:
             hasil[f"{line['code']}|{line['unit']}"] = str(nilai)

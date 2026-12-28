@@ -1,5 +1,7 @@
 """Tujuan: uji bagian potongan order yang ditanggung principal (owner Q301). Caller: `npm run test:python`. Dependensi: summary_rules. Main Functions: main. Side Effects: tidak ada."""
-from summary_rules import Program, calculate, dukungan_principal
+from decimal import Decimal
+
+from summary_rules import Program, _porsi_principal, calculate, dukungan_principal
 
 
 def program(id_, codes, tier, **lain):
@@ -37,6 +39,8 @@ def main():
     d, hasil = hitung(program("P1", ["A", "B"], dict(minimum="10", percentages=["10"], beban=["P"]), mix=False), program("P2", ["A"], distributor, priority=2))
     assert hasil["lines"][0]["net"] == "90000.00" and d == {"B|KRT": "1000000.00"}, (d, hasil)
     baris[:] = [dict(code="A", unit="KRT", quantity="10", price="100000"), dict(code="B", unit="KRT", quantity="1", price="50000")]
+    # Banyak program berpersen sama di satu barang tetap selesai seketika, bukan mencoba semua susunannya satu per satu.
+    assert _porsi_principal([(True, [(Decimal(5), i % 2 == 0)]) for i in range(60)], [Decimal(5)] * 30) == 0
     # Persen beban distributor dengan potongan rupiah dari principal di tingkat yang sama.
     assert hitung(program("P1", ["A"], dict(minimum="1", percentages=["5"], beban=["D"], rupiah="20000")))[0] == {"A|KRT": "20000.00"}
     # Hasil yang rantainya tidak cocok dengan aturannya tidak dianggap diganti principal.
