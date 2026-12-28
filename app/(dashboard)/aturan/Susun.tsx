@@ -58,7 +58,7 @@ function Formulir({ d, b, jaga, onTutup, onJadi }: Prop & { b: Akun & BentukAtur
     return (
         <div className="grid gap-4">
             <div className="fi-btnrow fi-btnrow--teks"><Button variant="tertiary" onClick={() => jaga.tanya(onTutup)}>{r ? "Kembali ke aturan" : "Kembali ke daftar"}</Button></div>
-            {!r && <DariKebijakan onIsi={(x) => ubah({ objek: x.objek, syarat: x.syarat.map((s) => keSyarat(x.objek, s)), contoh: [], ganti: "", tindakan: x.tindakan, pesan: x.pesan || f.pesan, nama: f.nama || x.nama })} />}
+            {!r && <DariKebijakan onIsi={(x) => ubah({ objek: x.objek, syarat: x.syarat.map((s) => keSyarat(x.objek, s)), ...(x.objek === o ? {} : { contoh: [], ganti: "" }), tindakan: x.tindakan, pesan: x.pesan || f.pesan, nama: f.nama || x.nama })} />}
             <Section title={r ? `Ubah ${r.nomor} versi ${r.ke}` : "Aturan baru"} subtitle="Aturan hanya memberi keterangan, saran, peringatan, atau tugas. Tidak ada transaksi yang ditahan.">
                 <div className="fi-sect-in grid gap-3">
                     <Isian><Tulis label="Nama aturan" nilai={f.nama} onUbah={(nama) => ubah({ nama })} maks={B.nama} /><Pilih label="Kelompok" nilai={f.kelompok} onUbah={(kelompok) => ubah({ kelompok })} isi={daftarIsi(KELOMPOK)} /></Isian>
@@ -71,9 +71,9 @@ function Formulir({ d, b, jaga, onTutup, onJadi }: Prop & { b: Akun & BentukAtur
             </Section>}
             <Section title="Tindakan dan penanggung jawab"><div className="fi-sect-in grid gap-3">
                 <Isian><Pilih label="Tindakan" nilai={f.tindakan} onUbah={(tindakan) => ubah({ tindakan })} isi={Object.entries(TINDAKAN).map(([k, [n]]) => [k, n] as const)} help={tindakanSah(f.tindakan) ? TINDAKAN[f.tindakan][1] : undefined} />{f.tindakan === "tugas" && <PilihOrang label="Penerima tugas" orang={b.orang} nilai={f.penerimaId} onUbah={(penerimaId) => ubah({ penerimaId })} />}</Isian>
-                <IsianPanjang label="Yang harus dilakukan" required nilai={f.pesan} onUbah={(x) => ubah({ pesan: x })} maks={B.pesan} help="Satu kalimat yang dibaca orang saat datanya kena aturan ini." />
+                <IsianPanjang label="Yang harus dilakukan" required nilai={f.pesan} onUbah={(x) => ubah({ pesan: x })} maks={B.pesan} help={`Satu kalimat yang dibaca orang saat datanya kena aturan ini.${o === "toko" ? " Untuk toko, nama dan kalimat ini terbaca semua yang membuka Pelanggan 360." : ""}`} />
                 <Isian><Pilih label="Dasar aturan" nilai={f.sumberJenis} onUbah={(sumberJenis) => ubah({ sumberJenis })} isi={daftarIsi(SUMBER)} /><Tulis label="Nomor atau nama dasarnya" nilai={f.sumberKet} onUbah={(sumberKet) => ubah({ sumberKet })} maks={B.sumber} help="Misalnya nomor surat atau nama SOP." /></Isian>
-                <Isian><PilihOrang label="Penanggung jawab" orang={b.orang} nilai={f.pemilikId} onUbah={(pemilikId) => ubah({ pemilikId })} help="Menjaga aturannya tetap sesuai dan boleh menghentikannya." /></Isian>
+                <Isian><PilihOrang label="Penanggung jawab" orang={b.orang} nilai={f.pemilikId} onUbah={(pemilikId) => ubah({ pemilikId })} help="Menjaga aturannya tetap sesuai, dan boleh menghentikannya bila bukan penyusunnya." /></Isian>
                 <Isian><Tanggal label="Mulai berlaku" nilai={f.mulai} onUbah={(mulai) => ubah({ mulai })} /><Tanggal label="Selesai" wajib={false} nilai={f.sampai} onUbah={(sampai) => ubah({ sampai })} dari={f.mulai > b.hariIni ? f.mulai : b.hariIni} help="Kosongkan bila tanpa tanggal akhir." /></Isian>
                 {lanjutan && <IsianPanjang label="Yang berubah dan alasannya" required nilai={f.ubahKet} onUbah={(ubahKet) => ubah({ ubahKet })} maks={B.ket} />}
                 <div className="grid"><label className="fi-check"><input type="checkbox" checked={f.bolehKecuali} onChange={(e) => ubah({ bolehKecuali: e.target.checked })} />Boleh diberi pengecualian</label>{!f.ganti && <label className="fi-check"><input type="checkbox" checked={f.bolehGanti} onChange={(e) => ubah({ bolehGanti: e.target.checked })} />Boleh digantikan aturan yang lebih khusus</label>}</div>
@@ -121,7 +121,7 @@ function DariKebijakan({ onIsi }: { onIsi: (x: Rancangan) => void }) {
     return (
         <Section title="Mulai dari kebijakan tertulis" subtitle="Boleh dilewati. SuPer AI mengisikan syarat dan tindakannya di bawah, lalu Anda memeriksanya.">
             <div className="fi-sect-in grid gap-3">
-                <IsianPanjang label="Kebijakannya" nilai={teks} onUbah={setTeks} baris={3} maks={1500} help="Nama dan angka disamarkan sebelum dikirim. Syarat yang sudah diisi di bawah akan diganti." />
+                <IsianPanjang label="Kebijakannya" nilai={teks} onUbah={setTeks} baris={3} maks={1500} help="Nama dan angka disamarkan sebelum dikirim. Syarat yang sudah diisi di bawah akan diganti, dan contohnya dikosongkan bila data yang diperiksa berbeda." />
                 <span className="fi-btnrow"><Button busy={sibuk} disabled={pendek} disabledReason={pendek ? "Tulis kebijakannya dulu, paling sedikit 20 huruf" : undefined} onClick={() => void susun()}>Isikan rancangan</Button></span>
                 {galat && <MessageStrip tone="neg" title="Belum bisa dibaca.">{galat}</MessageStrip>}
                 {hasil === null && <MessageStrip tone="warn" title="SuPer AI belum bisa membacanya.">Isi sendiri di bawah, atau tulis kebijakannya lebih rinci lalu coba lagi.</MessageStrip>}

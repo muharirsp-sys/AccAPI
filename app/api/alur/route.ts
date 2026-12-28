@@ -37,7 +37,6 @@ export async function GET(req: Request) {
             case "mulai": return jawab({ ...akun, rows: await daftarMulai(a, hariIni) });
             case "alur": return jawab({ ...akun, rows: await daftarAlur(a, hariIni) });
             case "bersama": return a.lihat ? jawab({ ...akun, rows: await daftarBersama(hariIni) }) : TUTUP();
-            // Pemilihan orang untuk mengalihkan juga dipakai penanggung jawab alur, yang belum tentu punya izin menyusun.
             case "bentuk": return a.susun ? jawab({ ...akun, ...await bentukAlur(hariIni) }) : SUSUN();
         }
         return galat(400, "Bagian itu tidak dikenal.");

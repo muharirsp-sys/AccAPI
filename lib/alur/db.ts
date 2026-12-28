@@ -5,11 +5,10 @@
  */
 import { and, eq, ne, sql } from "drizzle-orm";
 import { accessGroup, alur, alurBersama, hrBagian, hrJabatan } from "@/db/schema";
-import { bertemu, lihatAturan, teksMasa } from "@/lib/aturan/aturan";
+import { bukaVersi, lihatAturan, teksMasa, tutupVersi } from "@/lib/aturan/aturan";
 import { id as idSah, tanggal, teks } from "@/lib/gudang/aturan";
 import type { Tx } from "@/lib/gudang/cermin";
 import { AKTIF, ASING, BERUBAH, SUDAH_ADA, TIADA, baris, isiSama, jalankan, tolak, type Isian, type Tolak } from "@/lib/hr/dasar";
-import { geser } from "@/lib/hr/aturan";
 import { paragraf } from "@/lib/hr/setelan";
 import { tulisJejak } from "@/lib/pemulihan/jejak";
 import { BATAS_ALUR as B, SIAPA_MULAI, bacaJam, bacaLangkah, bacaPetugas, kurangCoba, langkahVersi, namaPetugas, periksaAlur, punyaDaftar, telusuri, type AktorAlur, type LangkahVersi, type Pemulai, type Percobaan, type Petugas } from "./aturan";
@@ -152,20 +151,19 @@ export const sahkan = (v: Isian, a: AktorAlur, hariIni: string) => ubah(v, a, ha
     const c = await ujiLagi(tx, r, hariIni), catatan = teks(v.catatan, B.catatan), kini = new Date(), telat = r.mulai < hariIni, mulai = telat ? hariIni : r.mulai;
     if ("galat" in c) return c;
     const lama = await tx.select().from(A).where(and(eq(A.kode, r.kode), eq(A.status, "sah"), ne(A.id, r.id)));
-    for (const l of lama.filter((x) => bertemu(x, { mulai, sampai: null }))) {
-        if (l.mulai >= mulai) await tulis(tx, l, { status: "henti", hentiPada: kini, hentiNama: a.nama, hentiKet: `Digantikan versi ${r.ke}` });
-        else await tulis(tx, l, { sampai: geser(mulai, -1) });
-    }
+    for (const l of tutupVersi(lama, r.id, mulai)) await tulis(tx, l.r, l.isi ?? { status: "henti", hentiPada: kini, hentiNama: a.nama, hentiKet: `Digantikan versi ${r.ke}` });
     await tulis(tx, r, { status: "sah", mulai, coba: c.coba, catatan, diputusId: a.id, diputusNama: a.nama, diputusPada: kini });
     await jejak(tx, r.kode, `Versi ${r.ke} disahkan. ${teksMasa({ mulai, sampai: r.sampai })}.${telat ? " Tanggal mulainya sudah lewat, jadi berlaku sejak hari ini." : ""}${catatan ? ` ${catatan}` : ""}`, a, { langkah: r.langkah });
     return { id: r.id };
 });
-/** Menghentikan alur hanya mencegah pekerjaan baru. Yang sudah berjalan diselesaikan atau dihentikan satu per satu. */
+/** Menghentikan alur hanya mencegah pekerjaan baru. Yang sudah berjalan diselesaikan atau dihentikan satu per satu. Versi yang dihentikan sebelum mulai mengembalikan versi yang ditutupnya. */
 export const henti = (v: Isian, a: AktorAlur, hariIni: string) => ubah(v, a, hariIni, "henti", async (tx, r) => {
     const alasan = teks(v.alasan, B.catatan);
     if (alasan.length < ALASAN) return tolak(400, "Tulis alasan menghentikannya.");
     await tulis(tx, r, { status: "henti", hentiPada: new Date(), hentiNama: a.nama, hentiKet: alasan });
-    await jejak(tx, r.kode, `Versi ${r.ke} dihentikan. ${alasan}`, a);
+    const kembali = r.mulai > hariIni ? await tx.select().from(A).where(and(eq(A.potongId, r.id), eq(A.status, "sah"))) : [];
+    for (const l of kembali) await tulis(tx, l, bukaVersi(l, r));
+    await jejak(tx, r.kode, `Versi ${r.ke} dihentikan${kembali.length ? ` sebelum mulai, jadi versi ${kembali.map((l) => l.ke).join(" dan ")} tetap berlaku` : ""}. ${alasan}`, a);
     return { id: r.id };
 });
 /** Versi baru dari isi versi ini, juga untuk kembali ke versi lama: tetap lewat percobaan dan pengesahan. */

@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS alur (
     pemilik_nama  text NOT NULL,
     mulai         date NOT NULL,
     sampai        date,
+    potong_id     uuid,
+    sampai_semula date,
     ubah_ket      text NOT NULL DEFAULT '',
     coba          jsonb,
     status        text NOT NULL DEFAULT 'draf',

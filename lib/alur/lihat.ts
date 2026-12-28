@@ -46,10 +46,10 @@ export async function rincianKerja(a: AktorAlur, id: string, hariIni: string) {
     const [ada] = await baris<{ id: string }>(sql`${PERAN(hariIni)} SELECT k.id FROM alur_kerja k JOIN alur a ON a.id = k.alur_id WHERE k.id = ${id}::uuid AND ${BOLEH_KERJA(a)}`);
     if (!ada) return null;
     const [[{ k, r }], tugas, peran, jejak] = await Promise.all([db.select({ k: K, r: A }).from(K).innerJoin(A, eq(A.id, K.alurId)).where(eq(K.id, id)), db.select().from(T).where(eq(T.kerjaId, id)).orderBy(asc(T.urut)), peranAkun(a.id, hariIni), riwayat(ENTITAS_KERJA, id)]);
-    const jalan = k.status === "jalan", orang = await orangKunci(jalan ? tugas.filter((t) => t.status === "buka").map((t) => t.penerima) : [], hariIni), kini = Date.now(), urus = jalan && (a.sahkan || r.pemilikId === a.id);
+    const jalan = k.status === "jalan", urus = jalan && (a.sahkan || r.pemilikId === a.id), orang = await orangKunci(jalan ? tugas.filter((t) => t.status === "buka").map((t) => t.penerima) : [], hariIni), kini = Date.now();
     return {
         k: { id: k.id, nomor: k.nomor, judul: k.judul, uraian: k.uraian, rujukan: k.rujukan, pemulai: k.pemulaiNama, status: k.status, dibuat: k.dibuatPada.toISOString(), selesai: iso(k.selesaiPada), hentiNama: k.hentiNama, hentiKet: k.hentiKet, versi: k.versi },
-        alur: { id: r.id, nomor: r.nomor, nama: r.nama, ke: r.ke, tujuan: r.tujuan, pemilik: r.pemilikNama, langkah: r.langkah, terbaca: lihatAturan(r, a) }, alihkan: urus, hentikan: jalan && (urus || k.pemulaiId === a.id),
+        alur: { id: r.id, nomor: r.nomor, nama: r.nama, ke: r.ke, tujuan: r.tujuan, pemilik: r.pemilikNama, langkah: r.langkah, terbaca: lihatAturan(r, a) }, /** Orang yang bisa menerima alihan; null = akun ini tidak boleh mengalihkan. */ alihkan: urus ? await semuaOrang() : null, hentikan: jalan && (urus || k.pemulaiId === a.id),
         tugas: tugas.map((t): TugasRinci => { const l = r.langkah.find((x) => x.kode === t.langkah), buka = jalan && t.status === "buka"; return { urut: t.urut, langkah: t.langkah, nama: t.nama, putaran: t.putaran, status: t.status, penerima: t.penerimaNama, orang: buka ? (orang.get(t.penerima) ?? []).map((o) => o.nama) : [], dibuka: iso(t.dibukaPada), batas: iso(t.batas), lewat: buka && t.batas!.getTime() < kini, hasil: t.hasil, catatan: t.catatan, oleh: t.olehNama, selesai: iso(t.selesaiPada), kerjakan: buka && l && peran.has(t.penerima) ? { tugas: l.tugas, hasil: l.hasil } : null }; }),
         riwayat: jejak,
     };
@@ -122,8 +122,9 @@ export async function daftarBersama(hariIni: string): Promise<BarisBersama[]> {
     const hidup = pakai.map((r) => ({ r, k: keadaanAturan(r, hariIni) })).filter((x) => x.k !== "habis");
     return semua.map((m) => ({ id: m.id, nama: m.nama, tugas: m.tugas, petugas: m.petugas, jam: m.jam, hasil: m.hasil, versi: m.versi, oleh: m.olehNama, pada: m.pada.toISOString(), dipakai: hidup.flatMap(({ r, k }) => { const s = r.langkah.filter((l) => l.bersama?.id === m.id); return s.length ? [{ id: r.id, nomor: r.nomor, nama: r.nama, ke: r.ke, keadaan: k, lama: s.some((l) => l.bersama!.versi < m.versi) }] : []; }) }));
 }
+const semuaOrang = () => baris<{ id: string; nama: string }>(sql`SELECT u.id, coalesce(u.name, u.id) AS nama FROM "user" u WHERE ${AKTIF} ORDER BY 2, 1 LIMIT 1000`);
 export async function bentukAlur(hariIni: string) {
-    const [pilihan, orang, bersama] = await Promise.all([pilihanPetugas(db), baris<{ id: string; nama: string }>(sql`SELECT u.id, coalesce(u.name, u.id) AS nama FROM "user" u WHERE ${AKTIF} ORDER BY 2, 1 LIMIT 1000`), daftarBersama(hariIni)]);
+    const [pilihan, orang, bersama] = await Promise.all([pilihanPetugas(db), semuaOrang(), daftarBersama(hariIni)]);
     return { pilihan, orang, bersama: bersama.map(({ dipakai: _d, oleh: _o, pada: _p, ...m }) => m) };
 }
 export type BentukAlur = Awaited<ReturnType<typeof bentukAlur>>;

@@ -26,8 +26,8 @@ export function bacaJawaban(mentah: string, ganti: Record<string, string>): Ranc
     try { o = JSON.parse(mentah.slice(awal, akhir + 1)) as Record<string, unknown>; } catch { return null; }
     if (!o || !objekSah(o.objek) || !tindakanSah(o.tindakan) || !Array.isArray(o.syarat)) return null;
     const objek = o.objek, kata = (v: unknown, n: number) => (typeof v === "string" ? pasangKembali(v, ganti).replace(/\s+/g, " ").trim().slice(0, n) : "");
-    /** Angka hanya boleh berasal dari teks kebijakannya sendiri. */
-    const angka = (v: unknown, kali: unknown) => { const asli = typeof v === "string" ? ganti[v.trim()] : undefined, n = asli === undefined ? NaN : Number(asli.replace(/[^\d.,-]/g, "").replace(/\.(?=\d{3}(?!\d))/g, "").replace(",", ".")); return asli && Number.isFinite(n) ? n * (KALI.includes(kali as number) ? kali as number : 1) : null; };
+    /** Angka hanya boleh berasal dari teks kebijakannya sendiri, dan harus berbentuk angka: nama atau kode tidak pernah dibaca sebagai angka. */
+    const angka = (v: unknown, kali: unknown) => { const k = typeof v === "string" ? v.trim() : "", asli = /^\[K\d+\]$/.test(k) ? ganti[k] : undefined, n = asli && /^(?:rp\.?)?(?:\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d{1,15}(?:[.,]\d{1,2})?)$/i.test(asli) ? Number(asli.replace(/^rp\.?/i, "").replace(/\.(?=\d{3}(?!\d))/g, "").replace(",", ".")) : NaN; return Number.isFinite(n) ? n * (KALI.includes(kali as number) ? kali as number : 1) : null; };
     const syarat = bacaSyarat(objek, o.syarat.map((s: Record<string, unknown>) => ({ kolom: s?.kolom, op: s?.op, nilai: Object.hasOwn(OP_ANGKA, String(s?.op)) ? angka(s.nilai, s.kali) : Object.hasOwn(OP_TEKS, String(s?.op)) && Array.isArray(s.nilai) ? s.nilai.map((x) => kata(x, 100)) : null })));
     return typeof syarat === "string" ? null : { objek, syarat, tindakan: o.tindakan, nama: kata(o.nama, BATAS_ATURAN.nama), pesan: kata(o.pesan, BATAS_ATURAN.pesan), luar: (Array.isArray(o.luar) ? o.luar : []).slice(0, 5).map((x) => kata(x, 200)).filter(Boolean) };
 }

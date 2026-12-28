@@ -12,7 +12,7 @@ import { geser } from "@/lib/hr/aturan";
 import { paragraf } from "@/lib/hr/setelan";
 import { tulisJejak } from "@/lib/pemulihan/jejak";
 import { tanggalWita } from "@/lib/tampil";
-import { BATAS_ATURAN as B, bacaSyarat, bertemu, kelompokSah, keadaanAturan, kolomDari, kurangCoba, kurangContoh, langkahAturan, lihatAturan, objekSah, sumberSah, teksMasa, tindakanSah, type AktorAturan, type Contoh, type IsiCatatan, type LangkahAturan, type Objek, type Percobaan } from "./aturan";
+import { BATAS_ATURAN as B, bacaSyarat, bukaVersi, kelompokSah, keadaanAturan, kolomDari, kurangCoba, kurangContoh, langkahAturan, lihatAturan, objekSah, sumberSah, teksMasa, tutupVersi, tindakanSah, type AktorAturan, type Contoh, type IsiCatatan, type LangkahAturan, type Objek, type Percobaan } from "./aturan";
 import { TERLALU_LAMA, cariCatatan, coba, dalamBatas, kelamaan, type Aturan } from "./mesin";
 
 const A = aturan, X = aturanKecuali, K = aturanKena, ALASAN = 5;
@@ -128,6 +128,9 @@ async function ujiLagi(tx: Tx, r: Aturan, hariIni: string): Promise<{ coba: Perc
     if (contoh || ganti) return tolak(400, (contoh ?? ganti)!);
     if (sibuk) return sibuk;
     if (r.sampai && r.sampai < hariIni) return tolak(400, "Tanggal selesainya sudah lewat.");
+    // Aturan khusus yang sudah berlaku tidak boleh diam-diam kehilangan izinnya untuk menggantikan (Q828).
+    const [anak] = r.bolehGanti ? [] : await tx.select({ nomor: A.nomor }).from(A).where(and(eq(A.ganti, r.kode), eq(A.status, "sah"), or(isNull(A.sampai), gte(A.sampai, r.mulai < hariIni ? hariIni : r.mulai)))).limit(1);
+    if (anak) return tolak(409, `${anak.nomor} masih menggantikan aturan ini untuk sebagian data. Hentikan dulu aturan itu, atau biarkan aturan ini boleh digantikan.`);
     const c = await coba(r, hariIni, tx), kurang = kurangCoba(c, r.tindakan);
     return kurang.length ? tolak(409, kurang.join(" ")) : { coba: c };
 }
@@ -156,26 +159,31 @@ export const kembalikan = (v: Isian, a: AktorAturan, hariIni: string) => ubah(v,
     await jejak(tx, r.kode, `Versi ${r.ke} dikembalikan. ${catatan}`, a);
     return { id: r.id };
 });
-/** Versi yang sedang berlaku ditutup sehari sebelum versi baru mulai. Isinya tidak pernah diubah. */
-export const sahkan = (v: Isian, a: AktorAturan, hariIni: string) => ubah(v, a, hariIni, "putus", async (tx, r) => {
+/** Versi yang sedang berlaku ditutup sehari sebelum versi baru mulai. Isinya tidak pernah diubah, dan tanggal selesainya semula disimpan supaya bisa dikembalikan bila versi baru dihentikan sebelum mulai. */
+const mengesahkan = (v: Isian, a: AktorAturan, hariIni: string) => ubah(v, a, hariIni, "putus", async (tx, r) => {
     const c = await ujiLagi(tx, r, hariIni), catatan = teks(v.catatan, B.ket), kini = new Date(), telat = r.mulai < hariIni, mulai = telat ? hariIni : r.mulai;
     if ("galat" in c) return c;
     const lama = await tx.select().from(A).where(and(eq(A.kode, r.kode), eq(A.status, "sah"), ne(A.id, r.id)));
-    for (const l of lama.filter((x) => bertemu(x, { mulai, sampai: null }))) {
-        if (l.mulai >= mulai) await tulis(tx, l, { status: "henti", hentiPada: kini, hentiNama: a.nama, hentiKet: `Digantikan versi ${r.ke}` });
-        else await tulis(tx, l, { sampai: geser(mulai, -1) });
-    }
+    for (const l of tutupVersi(lama, r.id, mulai)) await tulis(tx, l.r, l.isi ?? { status: "henti", hentiPada: kini, hentiNama: a.nama, hentiKet: `Digantikan versi ${r.ke}` });
     await tulis(tx, r, { status: "sah", mulai, coba: c.coba, catatan, diputusId: a.id, diputusNama: a.nama, diputusPada: kini });
     await jejak(tx, r.kode, `Versi ${r.ke} disahkan. ${teksMasa({ mulai, sampai: r.sampai })}.${telat ? " Tanggal mulainya sudah lewat, jadi berlaku sejak hari ini." : ""}${catatan ? ` ${catatan}` : ""}`, a, { syarat: r.syarat, coba: { kena: c.coba.kena, diperiksa: c.coba.diperiksa } });
     return { id: r.id };
 });
-/** Yang masih tampil kena ikut dibersihkan bila tidak ada versi lain yang sedang berlaku. */
+/** Yang mulai berlaku hari ini langsung diperiksa, supaya tugas dan keterangannya tidak memakai versi lama sampai putaran berikutnya. */
+export async function sahkan(v: Isian, a: AktorAturan, hariIni: string) {
+    const h = await mengesahkan(v, a, hariIni);
+    if (!("galat" in h)) await (await import("./jalan")).jalankanSegera(h.id, hariIni);
+    return h;
+}
+/** Versi yang dihentikan sebelum mulai mengembalikan versi yang dipotongnya. Yang masih tampil kena ikut dibersihkan bila versi ini yang sedang berlaku. */
 export const henti = (v: Isian, a: AktorAturan, hariIni: string) => ubah(v, a, hariIni, "henti", async (tx, r) => {
     const alasan = teks(v.alasan, B.ket), kini = new Date(), berjalan = keadaanAturan(r, hariIni) === "berlaku";
     if (alasan.length < ALASAN) return tolak(400, "Tulis alasan menghentikannya.");
     await tulis(tx, r, { status: "henti", hentiPada: kini, hentiNama: a.nama, hentiKet: alasan });
     if (berjalan) await tx.update(K).set({ hilangPada: kini }).where(and(eq(K.kode, r.kode), isNull(K.hilangPada)));
-    await jejak(tx, r.kode, `Versi ${r.ke} dihentikan. ${alasan}`, a);
+    const kembali = r.mulai > hariIni ? await tx.select().from(A).where(and(eq(A.potongId, r.id), eq(A.status, "sah"))) : [];
+    for (const l of kembali) await tulis(tx, l, bukaVersi(l, r));
+    await jejak(tx, r.kode, `Versi ${r.ke} dihentikan${kembali.length ? ` sebelum mulai, jadi versi ${kembali.map((l) => l.ke).join(" dan ")} tetap berlaku` : ""}. ${alasan}`, a);
     return { id: r.id };
 });
 /** Versi baru dari isi versi ini. Dipakai juga untuk kembali ke versi lama (Q852): tetap lewat percobaan dan pengesahan. */
@@ -186,8 +194,8 @@ export const salin = (v: Isian, a: AktorAturan, hariIni: string) => ubah(v, a, h
     const ke = Math.max(...versi.map((x) => x.ke)) + 1, terbaru = versi.filter((x) => x.status !== "batal").sort((x, y) => y.ke - x.ke)[0], kembali = terbaru && terbaru.id !== r.id;
     // Contoh dari kesalahan yang pernah terjadi ikut terus ke versi berikutnya (Q847).
     const contoh = [...r.contoh, ...(kembali ? terbaru.contoh.filter((c) => !r.contoh.some((x) => x.ket === c.ket)) : [])].slice(0, B.contoh);
-    const { id: _id, versi: _v, jalan: _j, coba: _c, diajukanPada: _a, diputusId: _d, diputusNama: _n, diputusPada: _p, hentiNama: _h, hentiKet: _k, hentiPada: _t, ...isi } = r;
-    void [_id, _v, _j, _c, _a, _d, _n, _p, _h, _k, _t];
+    const { id: _id, versi: _v, jalan: _j, coba: _c, diajukanPada: _a, diputusId: _d, diputusNama: _n, diputusPada: _p, hentiNama: _h, hentiKet: _k, hentiPada: _t, potongId: _o, sampaiSemula: _s, ...isi } = r;
+    void [_id, _v, _j, _c, _a, _d, _n, _p, _h, _k, _t, _o, _s];
     await tx.insert(A).values({ ...isi, id: baru, ke, contoh, mulai: hariIni, sampai: r.sampai && r.sampai >= hariIni ? r.sampai : null, status: "draf", catatan: "", ubahKet: kembali ? `Memakai lagi isi versi ${r.ke}.` : "", olehId: a.id, olehNama: a.nama, dibuatPada: new Date() });
     await jejak(tx, r.kode, `Rancangan versi ${ke} dibuat dari versi ${r.ke}`, a);
     return { id: baru };

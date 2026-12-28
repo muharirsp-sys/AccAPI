@@ -21,6 +21,8 @@ export const TUNGGU = { semua: "Semua yang masih berjalan ke sini selesai dulu",
 export type Tunggu = { jenis: keyof typeof TUNGGU; n: number };
 /** `ke` kosong = cabang ini berakhir; `tutup` = seluruh pekerjaan berakhir dan langkah lain yang masih terbuka ditutup. */
 export type Hasil = { nama: string; ke: string[]; tutup: boolean };
+/** Ke mana sebuah hasil berlanjut, dalam kalimat. */
+export const lanjutnya = (h: Hasil, semua: readonly Pick<Langkah, "kode" | "nama">[]) => (h.tutup ? "seluruh pekerjaan berakhir" : h.ke.length ? `lanjut ke ${h.ke.map((k) => semua.find((x) => x.kode === k)?.nama ?? k).join(" dan ")}` : "jalur ini selesai");
 /** `bersama` = disalin dari langkah bersama itu, pada versi itu (Q821). */
 export type Langkah = { kode: string; nama: string; tugas: string; petugas: Petugas; jam: number; tunggu: Tunggu; hasil: Hasil[]; bersama: { id: string; versi: number } | null };
 export const SIAPA_MULAI = { semua: "Semua karyawan yang punya akun", ...{ jabatan: PETUGAS.jabatan, bagian: PETUGAS.bagian, grup: PETUGAS.grup } } as const;

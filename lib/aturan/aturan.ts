@@ -69,6 +69,17 @@ export const kolomDari = (o: Objek, k: unknown): Kolom | undefined => (typeof k 
 export const baku = (t: string) => t.replace(/\s+/g, " ").trim().toUpperCase();
 const obj = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {});
 
+/** `potongId` = versi sesudahnya yang menutup versi ini, `sampaiSemula` = tanggal selesainya sebelum ditutup. */
+export type Potongan = { id: string; mulai: string; sampai: string | null; potongId: string | null; sampaiSemula: string | null };
+type Ditutup = Pick<Potongan, "sampai" | "potongId" | "sampaiSemula">;
+/** Versi sah yang ditutup oleh versi `id` yang mulai pada `mulai`: yang belum sempat mulai dihentikan (null), yang lain berhenti sehari sebelumnya. */
+export function tutupVersi<T extends Potongan>(lama: readonly T[], id: string, mulai: string): { r: T; isi: Ditutup | null }[] {
+    const kena = (x: T) => bertemu(x, { mulai, sampai: null }), diganti = new Set(lama.filter((x) => kena(x) && x.mulai >= mulai).map((x) => x.id));
+    return lama.flatMap((r) => (diganti.has(r.id) ? [{ r, isi: null }] : kena(r) || (r.potongId && diganti.has(r.potongId)) ? [{ r, isi: { sampai: geser(mulai, -1), potongId: id, sampaiSemula: r.potongId ? r.sampaiSemula : r.sampai } }] : []));
+}
+/** Isi versi `l` sesudah versi `r` yang menutupnya dihentikan sebelum mulai. Bila `r` sendiri sudah ditutup versi sesudahnya, `l` berhenti di tanggal yang sama supaya tidak bertumpuk. */
+export const bukaVersi = (l: Potongan, r: Potongan): Ditutup => (r.potongId !== null && (l.sampaiSemula === null || l.sampaiSemula > r.sampai!) ? { sampai: r.sampai, potongId: r.potongId, sampaiSemula: l.sampaiSemula } : { sampai: l.sampaiSemula, potongId: null, sampaiSemula: null });
+
 /** Membaca syarat dari isian maupun dari rancangan SuPer AI. Teks = yang salah. */
 export function bacaSyarat(o: Objek, v: unknown): Syarat[] | string {
     if (!Array.isArray(v) || !v.length) return "Isi paling sedikit satu syarat.";
@@ -155,8 +166,8 @@ export function langkahAturan(r: Dasar, a: AktorAturan, hariIni: string): Langka
     const k = keadaanAturan(r, hariIni), milik = r.olehId === a.id, hidup = k === "berlaku" || k === "nanti";
     return [
         ...(k === "draf" && milik && a.susun ? ["ubah", "ajukan", "batal"] as const : []), ...(k === "ajukan" && milik ? ["tarik"] as const : []),
-        // Penyusun tidak bisa mengesahkan rancangannya sendiri.
-        ...(k === "ajukan" && a.sahkan && !milik ? ["putus"] as const : []), ...(hidup && r.bolehKecuali && a.susun ? ["kecuali"] as const : []), ...(hidup && (a.sahkan || r.pemilikId === a.id) ? ["henti"] as const : []), ...(a.susun && k !== "draf" && k !== "ajukan" ? ["salin"] as const : []),
+        // Penyusun tidak bisa mengesahkan rancangannya sendiri. Sebagai penanggung jawab ia juga tidak bisa menghentikan sendiri yang sudah disahkan orang lain.
+        ...(k === "ajukan" && a.sahkan && !milik ? ["putus"] as const : []), ...(hidup && r.bolehKecuali && a.susun ? ["kecuali"] as const : []), ...(hidup && (a.sahkan || (r.pemilikId === a.id && !milik)) ? ["henti"] as const : []), ...(a.susun && k !== "draf" && k !== "ajukan" ? ["salin"] as const : []),
     ];
 }
 export const lihatAturan = (r: Pick<Dasar, "pemilikId">, a: AktorAturan) => a.lihat || r.pemilikId === a.id;
