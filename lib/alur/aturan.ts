@@ -234,3 +234,5 @@ export function susunGambar(semua: readonly Langkah[]): Gambar {
     for (const l of semua) (baris[tingkat.get(l.kode)!] ??= []).push(l.kode);
     return { baris: baris.filter(Boolean), garis: semua.flatMap((l) => tujuan(l).map((ke) => ({ dari: l.kode, ke, label: l.hasil.filter((h) => h.ke.includes(ke)).map((h) => h.nama).join(" / "), balik: tingkat.get(ke)! <= tingkat.get(l.kode)! }))) };
 }
+/** Hasil yang mengembalikan pekerjaan ke langkah sebelumnya, garis putus-putus di gambarnya. Yang mengulang harus tahu sebabnya, jadi wajib disertai catatan. */
+export const kembaliKe = (semua: readonly Langkah[], dari: string, ke: readonly string[]): boolean => susunGambar(semua).garis.some((g) => g.balik && g.dari === dari && ke.includes(g.ke));

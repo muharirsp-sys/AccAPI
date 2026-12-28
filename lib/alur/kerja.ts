@@ -14,7 +14,7 @@ import { paragraf } from "@/lib/hr/setelan";
 import { tambahKerja, type Kalender } from "@/lib/kasus/aturan";
 import { bacaKalender } from "@/lib/kpi-sales-db";
 import { tulisJejak } from "@/lib/pemulihan/jejak";
-import { BATAS_ALUR as B, lanjut, maju, masihJalan, mulaiAlur, tahanPindah, type AktorAlur, type Langkah, type Tugas } from "./aturan";
+import { BATAS_ALUR as B, kembaliKe, lanjut, maju, masihJalan, mulaiAlur, tahanPindah, type AktorAlur, type Langkah, type Tugas } from "./aturan";
 import { ALASAN, orangAktif, type Alur } from "./db";
 import { kunciPemulai, kunciPetugas, orangKunci, peranAkun, type Orang } from "./peran";
 
@@ -83,8 +83,8 @@ export async function selesaikan(v: Isian, a: AktorAlur, hariIni: string): Promi
         if (k.status !== "jalan") return SELESAI;
         const baru = maju(r.langkah, lama, t.urut, hasil), kini = new Date();
         if (typeof baru === "string") return tolak(409, baru);
-        const ulang = baru.slice(lama.length).filter((x) => x.putaran > 1);
-        if (ulang.length && catatan.length < ALASAN) return tolak(400, "Langkah sebelumnya akan dikerjakan ulang. Tulis yang harus dibetulkan.");
+        const tujuan = r.langkah.find((l) => l.kode === t.langkah)!.hasil.find((x) => x.nama === hasil)!.ke, ulang = baru.slice(lama.length).some((x) => x.putaran > 1) && kembaliKe(r.langkah, t.langkah, tujuan);
+        if (ulang && catatan.length < ALASAN) return tolak(400, "Langkah sebelumnya akan dikerjakan ulang. Tulis yang harus dibetulkan.");
         await tx.update(T).set({ status: "selesai", hasil, catatan, olehId: a.id, olehNama: a.nama, selesaiPada: kini }).where(and(eq(T.kerjaId, k.id), eq(T.urut, t.urut)));
         await tulisTugas(tx, k, r.langkah, lama.map((x) => (x.urut === t.urut ? { ...x, status: "selesai" } : x)), baru, kini, kal);
         const s = jadi(baru);

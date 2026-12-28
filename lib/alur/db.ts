@@ -171,8 +171,9 @@ export const salin = (v: Isian, a: AktorAlur, hariIni: string) => ubah(v, a, har
     const baru = idSah(v.baru), versi = await tx.select({ id: A.id, ke: A.ke, status: A.status }).from(A).where(eq(A.kode, r.kode)), jalan = versi.find((x) => x.status === "draf" || x.status === "ajukan");
     if (!baru) return ASING;
     if (jalan) return tolak(409, `Versi ${jalan.ke} masih disusun atau menunggu pengesahan. Selesaikan dulu versi itu.`);
-    const ke = Math.max(...versi.map((x) => x.ke)) + 1, terbaru = versi.filter((x) => x.status !== "batal").sort((x, y) => y.ke - x.ke)[0], kembali = terbaru && terbaru.id !== r.id;
-    await tx.insert(A).values({ id: baru, kode: r.kode, ke, nomor: r.nomor, nama: r.nama, tujuan: r.tujuan, langkah: r.langkah, pemulai: r.pemulai, pemilikId: r.pemilikId, pemilikNama: r.pemilikNama, mulai: hariIni, sampai: r.sampai && r.sampai >= hariIni ? r.sampai : null, status: "draf", ubahKet: kembali ? `Memakai lagi isi versi ${r.ke}.` : "", olehId: a.id, olehNama: a.nama, dibuatPada: new Date() });
+    // Tanggal selesai yang terpotong versi sesudahnya bukan tanggal yang dipilih penyusunnya.
+    const sampai = r.potongId ? r.sampaiSemula : r.sampai, ke = Math.max(...versi.map((x) => x.ke)) + 1, terbaru = versi.filter((x) => x.status !== "batal").sort((x, y) => y.ke - x.ke)[0], kembali = terbaru && terbaru.id !== r.id;
+    await tx.insert(A).values({ id: baru, kode: r.kode, ke, nomor: r.nomor, nama: r.nama, tujuan: r.tujuan, langkah: r.langkah, pemulai: r.pemulai, pemilikId: r.pemilikId, pemilikNama: r.pemilikNama, mulai: hariIni, sampai: sampai && sampai >= hariIni ? sampai : null, status: "draf", ubahKet: kembali ? `Memakai lagi isi versi ${r.ke}.` : "", olehId: a.id, olehNama: a.nama, dibuatPada: new Date() });
     await jejak(tx, r.kode, `Rancangan versi ${ke} dibuat dari versi ${r.ke}`, a);
     return { id: baru };
 });

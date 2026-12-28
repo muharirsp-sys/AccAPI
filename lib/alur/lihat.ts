@@ -15,6 +15,8 @@ import { PERAN, kunciPemulai, orangKunci, peranAkun } from "./peran";
 
 const A = alur, K = alurKerja, T = alurTugas, M = alurBersama, L = kontrolAuditLog, MAKS = 300;
 const iso = (d: Date | null) => d?.toISOString() ?? null;
+/** Jumlah seluruhnya menempel di tiap baris dan tidak ikut keluar. */
+const tanpaN = <X extends { n: number }>({ n, ...r }: X) => { void n; return r; };
 const riwayat = async (entitas: string, id: string) => (await db.select({ id: L.id, ket: L.action, oleh: L.actorName, pada: L.createdAt }).from(L).where(and(eq(L.entity, entitas), eq(L.entityId, id))).orderBy(desc(L.createdAt)).limit(100)).map((j) => ({ ...j, oleh: j.oleh ?? "", pada: j.pada.toISOString() }));
 
 // ---------------------------------------------------------------- tugas saya
@@ -24,7 +26,7 @@ const DARI = sql`FROM alur_tugas t JOIN alur_kerja k ON k.id = t.kerja_id JOIN a
 export type TugasAlur = { kerjaId: string; urut: number; nomor: string; judul: string; alur: string; nama: string; putaran: number; penerima: string; pemulai: string; dibuka: string; batas: string; lewat: boolean; /** Tidak ada petugasnya, jadi tampil di penanggung jawab alur untuk dialihkan. */ tanpa: boolean };
 export async function tugasSaya(akunId: string, hariIni: string): Promise<{ rows: TugasAlur[]; jumlah: number }> {
     const rows = await baris<TugasAlur & { n: number }>(sql`${PERAN(hariIni)} SELECT k.id::text AS "kerjaId", t.urut, k.nomor, k.judul, a.nama AS alur, t.nama, t.putaran, t.penerima_nama AS penerima, k.pemulai_nama AS pemulai, t.dibuka_pada AS dibuka, t.batas, t.batas < now() AS lewat, NOT EXISTS (SELECT 1 FROM peran p WHERE p.kunci = t.penerima) AS tanpa, count(*) OVER ()::int AS n ${DARI} WHERE ${TUGASKU(akunId)} ORDER BY t.batas, k.nomor, t.urut LIMIT ${MAKS}`);
-    return { rows: rows.map(({ n: _n, ...r }) => ({ ...r, dibuka: new Date(r.dibuka).toISOString(), batas: new Date(r.batas).toISOString() })), jumlah: rows[0]?.n ?? 0 };
+    return { rows: rows.map(tanpaN).map((r) => ({ ...r, dibuka: new Date(r.dibuka).toISOString(), batas: new Date(r.batas).toISOString() })), jumlah: rows[0]?.n ?? 0 };
 }
 /** Untuk Halaman Saya. */
 export async function jumlahTugasAlur(akunId: string, hariIni: string): Promise<{ jumlah: number; lewat: number }> {
@@ -39,7 +41,7 @@ const BOLEH_KERJA = (a: AktorAlur): SQL => (a.lihat ? sql`true` : sql`(k.pemulai
 export async function daftarKerja(a: AktorAlur, hariIni: string, selesai: boolean): Promise<{ rows: BarisKerja[]; jumlah: number }> {
     const rows = await baris<Omit<BarisKerja, "kini"> & { n: number }>(sql`${PERAN(hariIni)} SELECT k.id::text AS id, k.nomor, k.judul, a.nama AS alur, a.ke::int AS ke, k.pemulai_nama AS pemulai, k.status, k.dibuat_pada AS dibuat, k.selesai_pada AS selesai, count(*) OVER ()::int AS n FROM alur_kerja k JOIN alur a ON a.id = k.alur_id WHERE (k.status <> 'jalan') = ${selesai} AND ${BOLEH_KERJA(a)} ORDER BY ${selesai ? sql`k.selesai_pada DESC` : sql`k.dibuat_pada`}, k.nomor LIMIT ${MAKS}`);
     const tugas = rows.length ? await db.select().from(T).where(and(inArray(T.kerjaId, rows.map((r) => r.id)), eq(T.status, "buka"))).orderBy(asc(T.batas)) : [], kini = Date.now();
-    return { rows: rows.map(({ n: _n, ...r }) => ({ ...r, dibuat: new Date(r.dibuat).toISOString(), selesai: r.selesai && new Date(r.selesai).toISOString(), kini: tugas.filter((t) => t.kerjaId === r.id).map((t) => ({ nama: t.nama, penerima: t.penerimaNama, batas: t.batas!.toISOString(), lewat: t.batas!.getTime() < kini })) })), jumlah: rows[0]?.n ?? 0 };
+    return { rows: rows.map(tanpaN).map((r) => ({ ...r, dibuat: new Date(r.dibuat).toISOString(), selesai: r.selesai && new Date(r.selesai).toISOString(), kini: tugas.filter((t) => t.kerjaId === r.id).map((t) => ({ nama: t.nama, penerima: t.penerimaNama, batas: t.batas!.toISOString(), lewat: t.batas!.getTime() < kini })) })), jumlah: rows[0]?.n ?? 0 };
 }
 export type TugasRinci = { urut: number; langkah: string; nama: string; putaran: number; status: StatusTugas; penerima: string; /** Orang yang bisa mengerjakannya sekarang, hanya untuk yang sedang terbuka. */ orang: string[]; dibuka: string | null; batas: string | null; lewat: boolean; hasil: string | null; catatan: string; oleh: string | null; selesai: string | null; /** Yang harus dikerjakan dan pilihan hasilnya, hanya untuk pemegangnya. */ kerjakan: { tugas: string; hasil: Hasil[] } | null };
 export async function rincianKerja(a: AktorAlur, id: string, hariIni: string) {
@@ -125,6 +127,6 @@ export async function daftarBersama(hariIni: string): Promise<BarisBersama[]> {
 const semuaOrang = () => baris<{ id: string; nama: string }>(sql`SELECT u.id, coalesce(u.name, u.id) AS nama FROM "user" u WHERE ${AKTIF} ORDER BY 2, 1 LIMIT 1000`);
 export async function bentukAlur(hariIni: string) {
     const [pilihan, orang, bersama] = await Promise.all([pilihanPetugas(db), semuaOrang(), daftarBersama(hariIni)]);
-    return { pilihan, orang, bersama: bersama.map(({ dipakai: _d, oleh: _o, pada: _p, ...m }) => m) };
+    return { pilihan, orang, bersama: bersama.map(({ id, nama, tugas, petugas, jam, hasil, versi }) => ({ id, nama, tugas, petugas, jam, hasil, versi })) };
 }
 export type BentukAlur = Awaited<ReturnType<typeof bentukAlur>>;

@@ -13,7 +13,7 @@ import { Tunggu } from "@/app/(dashboard)/pusat-barang/bersama";
 import { Baris, angka } from "@/app/(dashboard)/tutup-buku/bersama";
 import { Riwayat } from "@/app/(dashboard)/umum/bersama";
 import { Button, EmptyState, KeyValues, MessageStrip, Section } from "@/components/fiori/core";
-import { SIAPA_MULAI, maju, mulaiAlur, type Langkah } from "@/lib/alur/aturan";
+import { BATAS_ALUR as B, SIAPA_MULAI, maju, mulaiAlur, type Langkah } from "@/lib/alur/aturan";
 import type { RincianAlur } from "@/lib/alur/lihat";
 import { teksMasa } from "@/lib/aturan/aturan";
 import { waktuWita } from "@/lib/tampil";
@@ -53,7 +53,7 @@ export default function Rinci(p: Dasar) {
             <Section title="Langkah"><DaftarLangkah langkah={r.langkah} /></Section>
             {(rancangan || d.keadaan === "berlaku") && <CobaSendiri key={r.versi} langkah={r.langkah} />}
             {rancangan && r.ke > 1 && <Banding id={r.id} />}
-            {(d.kerja.length > 0 || d.keadaan === "berlaku") && <Section title="Pekerjaan yang sedang berjalan" subtitle={d.kerja.length ? `${angka(d.kerja.length)} pekerjaan pada semua versi` : undefined} actions={pindah > 0 ? <Button onClick={() => setLangkah("pindah")}>Pindahkan ke versi ini</Button> : undefined}>
+            {(d.kerja.length > 0 || d.keadaan === "berlaku") && <Section title="Pekerjaan yang sedang berjalan" subtitle={d.kerja.length ? `${angka(d.kerja.length)} pekerjaan${d.kerja.length === B.pindah ? " yang paling lama" : ""} pada semua versi` : undefined} actions={pindah > 0 ? <Button onClick={() => setLangkah("pindah")}>Pindahkan ke versi ini</Button> : undefined}>
                 {d.kerja.length ? <ul style={POLOS}>{d.kerja.map((k) => (
                     <Baris key={k.id} judul={k.judul} ket={`${k.nomor}, memakai versi ${k.ke}. Dimulai ${waktuWita(k.dibuat)} WITA`}>
                         <Catatan>Sekarang: {k.kini.join(", ")}.{k.tahan && d.pindah ? ` Tidak bisa dipindah. ${k.tahan}` : ""}</Catatan>

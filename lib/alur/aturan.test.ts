@@ -1,7 +1,7 @@
 /* Uji ./aturan: bentuk isian, susunan yang salah, mesin langkah (bersamaan, tiga syarat membuka, mengulang, menutup), percobaan semua jalur, dan pembandingan versi. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bacaLangkah, kurangCoba, maju, masihJalan, mulaiAlur, periksaAlur, putarUlang, susunGambar, tahanPindah, telusuri, type Langkah, type Tugas, type Tunggu } from "./aturan.ts";
+import { bacaLangkah, kembaliKe, kurangCoba, maju, masihJalan, mulaiAlur, periksaAlur, putarUlang, susunGambar, tahanPindah, telusuri, type Langkah, type Tugas, type Tunggu } from "./aturan.ts";
 
 /** "Lengkap>b,c" = lanjut ke b dan c; "Selesai>" = cabang berakhir; "Tolak!" = seluruh pekerjaan berakhir. */
 const l = (kode: string, hasil: string[], tunggu: Partial<Tunggu> = {}): Langkah => ({ kode, nama: kode.toUpperCase(), tugas: "Periksa", petugas: { jenis: "pemulai", id: "", nama: "" }, jam: 4, tunggu: { jenis: "semua", n: 0, ...tunggu }, bersama: null, hasil: hasil.map((h) => { const [nama, ke = ""] = h.replace("!", "").split(">"); return { nama, ke: ke ? ke.split(",") : [], tutup: h.endsWith("!") }; }) });
@@ -97,4 +97,5 @@ test("isian layar dibaca ketat", () => {
 test("gambar: gabungan diletakkan di bawah langkah terjauhnya, dan yang kembali ditandai", () => {
     const g = susunGambar([l("a", ["Mulai>b,c"]), l("b", ["Beres>d"]), l("c", ["Beres>e"]), l("e", ["Beres>d", "Cukup>d"]), l("d", ["Kembali>a", "Setuju>"])]);
     assert.deepEqual(g.baris, [["a"], ["b", "c"], ["e"], ["d"]]); assert.deepEqual(g.garis.filter((x) => x.balik), [{ dari: "d", ke: "a", label: "Kembali", balik: true }]); assert.equal(g.garis.find((x) => x.dari === "e")!.label, "Beres / Cukup");
+    const s = [l("a", ["Lanjut>b"]), l("b", ["Lanjut>c", "Ulangi>b"]), l("c", ["Beres>", "Betulkan>b"])]; assert.deepEqual([kembaliKe(s, "a", ["b"]), kembaliKe(s, "b", ["c"]), kembaliKe(s, "b", ["b"]), kembaliKe(s, "c", ["b"]), kembaliKe(s, "c", [])], [false, false, true, true, false]);
 });

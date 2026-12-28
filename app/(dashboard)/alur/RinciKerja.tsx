@@ -12,7 +12,7 @@ import { Tunggu } from "@/app/(dashboard)/pusat-barang/bersama";
 import { Baris, IsianPanjang } from "@/app/(dashboard)/tutup-buku/bersama";
 import { Riwayat } from "@/app/(dashboard)/umum/bersama";
 import { Button, KeyValues, MessageStrip, Section, StatusBadge, type Tone } from "@/components/fiori/core";
-import { BATAS_ALUR as B, STATUS_TUGAS, lanjutnya, type StatusTugas } from "@/lib/alur/aturan";
+import { BATAS_ALUR as B, STATUS_TUGAS, kembaliKe, lanjutnya, type StatusTugas } from "@/lib/alur/aturan";
 import type { RincianKerja, TugasRinci } from "@/lib/alur/lihat";
 import { waktuWita } from "@/lib/tampil";
 import { LencanaKerja, panjang, tindak, useAlur, type Akun, type Dasar } from "./bersama";
@@ -63,12 +63,12 @@ export default function RinciKerja({ di, kabar, jaga, buka }: Dasar) {
 }
 /** Catatan dari langkah yang mengembalikannya, supaya yang mengulang tahu yang harus dibetulkan. */
 function Pengulangan({ d, t }: { d: Data; t: TugasRinci }) {
-    const asal = t.putaran > 1 ? d.tugas.filter((x) => x.catatan && x.urut < t.urut && x.status === "selesai" && d.alur.langkah.find((l) => l.kode === x.langkah)?.hasil.some((h) => h.nama === x.hasil && h.ke.includes(t.langkah))).at(-1) : undefined;
+    const asal = t.putaran > 1 ? d.tugas.filter((x) => x.catatan && x.urut < t.urut && x.status === "selesai" && d.alur.langkah.find((l) => l.kode === x.langkah)?.hasil.some((h) => h.nama === x.hasil && h.ke.includes(t.langkah)) && kembaliKe(d.alur.langkah, x.langkah, [t.langkah])).at(-1) : undefined;
     return asal ? <MessageStrip tone="warn" title={`Dikerjakan ulang, dikembalikan ${asal.oleh} dari langkah ${asal.nama}.`}>{asal.catatan}</MessageStrip> : null;
 }
 type Prop = Bentuk & { d: Data };
 function Menyelesaikan({ d, t, jaga, onTutup, onJadi }: Prop & { t: TugasRinci }) {
-    const [hasil, setHasil] = useState(""), [catatan, setCatatan] = useState(""), pilihan = t.kerjakan!.hasil, h = pilihan.find((x) => x.nama === hasil), ulang = h?.ke.some((k) => d.tugas.some((x) => x.langkah === k && x.status === "selesai") || k === t.langkah) ?? false;
+    const [hasil, setHasil] = useState(""), [catatan, setCatatan] = useState(""), pilihan = t.kerjakan!.hasil, h = pilihan.find((x) => x.nama === hasil), ulang = h ? kembaliKe(d.alur.langkah, t.langkah, h.ke) : false;
     return (
         <DialogIsian jaga={jaga} terisi={hasil !== "" || catatan !== ""} open onClose={onTutup} title={`Selesaikan ${t.nama}`} description="Hasil yang sudah disimpan tidak bisa diubah." confirmLabel="Simpan hasil" cancelLabel="Kembali" confirmDisabled={!h ? "Pilih hasilnya" : ulang && catatan.trim().length < ALASAN ? "Tulis yang harus dibetulkan" : undefined}
             onConfirm={async () => { const r = await tindak("selesaikan", { id: d.k.id, urut: t.urut, hasil, catatan }) as { selesai: boolean; lanjut: string[] }; onJadi(r.selesai ? "Langkah selesai, dan pekerjaannya selesai." : `Langkah selesai. Sekarang berjalan: ${r.lanjut.join(", ")}.`); }}>

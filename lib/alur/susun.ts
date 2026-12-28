@@ -7,7 +7,7 @@ import { MENIT_HARI } from "@/lib/kasus/aturan";
 import { peranAkun } from "@/lib/super-ai/akun";
 import { kosakata } from "@/lib/super-ai/panduan";
 import { panggil } from "@/lib/super-ai/penyedia";
-import { pasangKembali, samarkan } from "@/lib/super-ai/samar";
+import { pasangKembali, samarkan, satukanAngka } from "@/lib/super-ai/samar";
 import { BATAS_ALUR as B, TUNGGU, type Hasil, type JenisPetugas, type Tunggu } from "./aturan";
 
 type Pilihan = Record<"jabatan" | "bagian" | "grup", { id: string; nama: string }[]>;
@@ -45,6 +45,6 @@ export function bacaJawaban(mentah: string, ganti: Record<string, string>, pilih
     return langkah.some((l) => !l) ? null : { nama: kata(o.nama, B.nama), tujuan: kata(o.tujuan, B.tujuan), langkah: langkah as LangkahUsul[], luar: (Array.isArray(o.luar) ? o.luar : []).slice(0, 5).map((x) => kata(x, 200)).filter(Boolean) };
 }
 export async function susunAi(teks: string, u: { id: string; name?: string | null; role?: string | null }, pilihan: Pilihan): Promise<RancanganAlur | null> {
-    const { teks: aman, ganti } = samarkan(teks, kosakata);
+    const { teks: aman, ganti } = samarkan(satukanAngka(teks), kosakata);
     return panggil({ fitur: "asisten", keahlian: "aturan", pemakai: { id: u.id, peran: await peranAkun(u) }, sistem: SISTEM, isi: aman, rahasia: [...Object.values(ganti), ...(u.name ? [u.name] : [])], baca: (t) => bacaJawaban(t, ganti, pilihan) });
 }
