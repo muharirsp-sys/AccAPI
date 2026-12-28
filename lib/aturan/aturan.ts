@@ -75,10 +75,13 @@ type Ditutup = Pick<Potongan, "sampai" | "potongId" | "sampaiSemula">;
 /** Versi sah yang ditutup oleh versi `id` yang mulai pada `mulai`: yang belum sempat mulai dihentikan (null), yang lain berhenti sehari sebelumnya. */
 export function tutupVersi<T extends Potongan>(lama: readonly T[], id: string, mulai: string): { r: T; isi: Ditutup | null }[] {
     const kena = (x: T) => bertemu(x, { mulai, sampai: null }), diganti = new Set(lama.filter((x) => kena(x) && x.mulai >= mulai).map((x) => x.id));
-    return lama.flatMap((r) => (diganti.has(r.id) ? [{ r, isi: null }] : kena(r) || (r.potongId && diganti.has(r.potongId)) ? [{ r, isi: { sampai: geser(mulai, -1), potongId: id, sampaiSemula: r.potongId ? r.sampaiSemula : r.sampai } }] : []));
+    return lama.flatMap((r): { r: T; isi: Ditutup | null }[] => (diganti.has(r.id) ? [{ r, isi: null }] : kena(r) || (r.potongId && diganti.has(r.potongId)) ? [{ r, isi: { sampai: geser(mulai, -1), potongId: id, sampaiSemula: r.potongId ? r.sampaiSemula : r.sampai } }] : []));
 }
-/** Isi versi `l` sesudah versi `r` yang menutupnya dihentikan sebelum mulai. Bila `r` sendiri sudah ditutup versi sesudahnya, `l` berhenti di tanggal yang sama supaya tidak bertumpuk. */
-export const bukaVersi = (l: Potongan, r: Potongan): Ditutup => (r.potongId !== null && (l.sampaiSemula === null || l.sampaiSemula > r.sampai!) ? { sampai: r.sampai, potongId: r.potongId, sampaiSemula: l.sampaiSemula } : { sampai: l.sampaiSemula, potongId: null, sampaiSemula: null });
+/** Isi versi `l` sesudah versi yang menutupnya dihentikan sebelum mulai. `lain` = versi sah lain yang masih ada: yang paling dekat sesudah `l` tetap menutupnya, jadi tidak pernah ada dua versi yang berlaku bersamaan. */
+export function bukaVersi(l: Potongan, lain: readonly Potongan[]): Ditutup {
+    const nanti = lain.filter((x) => x.id !== l.id && x.mulai > l.mulai).sort((a, b) => a.mulai.localeCompare(b.mulai))[0], batas = nanti && geser(nanti.mulai, -1);
+    return batas && (l.sampaiSemula === null || l.sampaiSemula > batas) ? { sampai: batas, potongId: nanti.id, sampaiSemula: l.sampaiSemula } : { sampai: l.sampaiSemula, potongId: null, sampaiSemula: null };
+}
 
 /** Membaca syarat dari isian maupun dari rancangan SuPer AI. Teks = yang salah. */
 export function bacaSyarat(o: Objek, v: unknown): Syarat[] | string {

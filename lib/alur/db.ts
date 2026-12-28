@@ -161,8 +161,8 @@ export const henti = (v: Isian, a: AktorAlur, hariIni: string) => ubah(v, a, har
     const alasan = teks(v.alasan, B.catatan);
     if (alasan.length < ALASAN) return tolak(400, "Tulis alasan menghentikannya.");
     await tulis(tx, r, { status: "henti", hentiPada: new Date(), hentiNama: a.nama, hentiKet: alasan });
-    const kembali = r.mulai > hariIni ? await tx.select().from(A).where(and(eq(A.potongId, r.id), eq(A.status, "sah"))) : [];
-    for (const l of kembali) await tulis(tx, l, bukaVersi(l, r));
+    const sah = r.mulai > hariIni ? await tx.select().from(A).where(and(eq(A.kode, r.kode), eq(A.status, "sah"), ne(A.id, r.id))) : [], kembali = sah.filter((l) => l.potongId === r.id);
+    for (const l of kembali) await tulis(tx, l, bukaVersi(l, sah));
     await jejak(tx, r.kode, `Versi ${r.ke} dihentikan${kembali.length ? ` sebelum mulai, jadi versi ${kembali.map((l) => l.ke).join(" dan ")} tetap berlaku` : ""}. ${alasan}`, a);
     return { id: r.id };
 });
