@@ -153,6 +153,15 @@ Keadaan satu periode (`statusPeriode`) dan keadaan insentif yang tampil (`status
 
 Lulus, perlu diulang, dan lewat batas waktu tidak disimpan: dihitung saat dibaca dari `lib/pelatihan/aturan.ts` (`keadaanBelajar`) memakai jawaban yang tersimpan di `hr.belajar`.
 
+### Pekerjaan otomatis dan usulan perbaikan
+
+| Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
+|---|---|---|---|---|
+| Usulan perbaikan | `perbaikan.status` | usul → jalan → terap → selesai; selesai → jalan; usul → tolak / gabung / batal | satu | `lib/perbaikan/aturan.ts` `langkahPerbaikan`, dijalankan `lib/perbaikan/db.ts` + CHECK (0090). Diterima wajib berisi penanggung jawab, batas, dan ukuran. Usulan yang digabung menunjuk tujuannya (`gabung_ke`), tidak bertingkat. |
+| Hasil perbaikan | `perbaikan.hasil` | terbukti, ulang, kurang (hanya saat `selesai`) | satu | `kurangNilai`: terbukti hanya bila angka sesudahnya membaik dan sebanding. Dikerjakan lagi mengosongkannya; penilaian lamanya tetap di riwayat. |
+
+Keadaan pekerjaan otomatis (gagal, terlambat, dijeda, dimatikan, belum tercatat, berjalan) tidak disimpan: dihitung saat dibaca (`lib/otomatis/aturan.ts` `keadaanKerja`) dari `otomatis_hari` dan `otomatis_atur`.
+
 ### Pusat Persetujuan dan rapat
 
 | Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |

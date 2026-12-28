@@ -7,7 +7,7 @@
  */
 import {
     FileSpreadsheet, Home, TrendingUp, Tags, PackageCheck, Wallet, Users, Settings2, ReceiptText, History, CalendarCheck2, Percent, ClipboardCheck, DollarSign, FileText, GitCompareArrows, Trophy, Send, Database, Shield, ShieldCheck, Smartphone, MapPinned, PackageSearch, HandCoins, Banknote, ChartColumn,
-    Inbox, LockKeyhole, FileCheck2, FileWarning, ChartPie, ListTodo, ShoppingBasket, Store, BadgePercent, ListChecks, MessageSquareText, MessageSquareWarning, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, Stamp, BookOpenText, Barcode, MessageCircleQuestionMark, Contact, Truck, Route, Undo2, Boxes, ShieldAlert, Megaphone, MessageCircleReply, ShoppingCart, Landmark, PiggyBank, Handshake, Scale, BookCheck, IdCard, CalendarClock, Coins, Award, UserPlus, GraduationCap, Wrench, Building, Factory, FolderOpen, FileCheck, Presentation, type LucideIcon } from "lucide-react";
+    Inbox, LockKeyhole, FileCheck2, FileWarning, ChartPie, ListTodo, ShoppingBasket, Store, BadgePercent, ListChecks, MessageSquareText, MessageSquareWarning, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, Stamp, BookOpenText, Barcode, MessageCircleQuestionMark, Contact, Truck, Route, Undo2, Boxes, ShieldAlert, Megaphone, MessageCircleReply, ShoppingCart, Landmark, PiggyBank, Handshake, Scale, BookCheck, IdCard, CalendarClock, Coins, Award, UserPlus, GraduationCap, Wrench, Building, Factory, FolderOpen, FileCheck, Presentation, Lightbulb, CalendarSync, type LucideIcon } from "lucide-react";
 
 /** `short` = label navigasi bawah ponsel (≤ 10 huruf, unik di katalog); bawaan kata pertama `name`. */
 export type WorkspaceItem = { name: string; href: string; icon: LucideIcon; short?: string };
@@ -101,10 +101,12 @@ export const WORKSPACE_GROUPS: WorkspaceGroup[] = [
         { name: "Rekrutmen", href: "/rekrutmen", icon: UserPlus, short: "Rekrutmen" },
         { name: "Pelatihan", href: "/pelatihan", icon: GraduationCap, short: "Pelatihan" },
     ] },
-    { id: "kantor", name: "Kantor", description: "Persetujuan, rapat, permintaan barang, aset, kendaraan, ruangan, pemasok, dan dokumen.", icon: Building, items: [
+    { id: "kantor", name: "Kantor", description: "Persetujuan, rapat, usulan perbaikan, permintaan barang, aset, kendaraan, ruangan, pemasok, dan dokumen.", icon: Building, items: [
         // Pusat Persetujuan (owner Q794-Q803) dan Rapat (Q764-Q773): terbuka untuk semua akun (HALAMAN_SEMUA_AKUN); isinya menurut izin dan undangan.
         { name: "Pusat Persetujuan", href: "/persetujuan", icon: FileCheck, short: "Setuju" },
         { name: "Rapat", href: "/rapat", icon: Presentation, short: "Rapat" },
+        // Usulan Perbaikan (owner Q854-Q863): terbuka untuk semua akun; penilaian dan laporannya menurut izin (lib/perbaikan/aturan).
+        { name: "Usulan Perbaikan", href: "/perbaikan", icon: Lightbulb, short: "Usulan" },
         // Urusan Umum (owner Q468-Q534): permintaan, pembelian, barang kantor, aset, dan perbaikan; dibuka IZIN_UMUM_SEMUA (lib/umum/aturan).
         { name: "Urusan Umum", href: "/umum", icon: Wrench, short: "Umum" },
         // Pemasok (owner Q478-Q491) dibuka IZIN_PEMASOK_SEMUA (lib/pemasok/aturan); Dokumen (Q521, Q541, Q542, Q734-Q742) dibuka IZIN_DOKUMEN_SEMUA (lib/dokumen/aturan).
@@ -144,6 +146,8 @@ export const WORKSPACE_GROUPS: WorkspaceGroup[] = [
         // Data Principal (S7b): daftar resmi principal + varian + alias; dibuka pemegang `principles.view`, tulis `principles.upload`.
         { name: "Data Principal", href: "/data-principal", icon: Building2, short: "Principal" },
         { name: "Mapping Principal", href: "/principal-mapping", icon: ArrowLeftRight },
+        // Pekerjaan Otomatis (owner Q834-Q843): pekerjaan terjadwal, hasil, dan penanggung jawabnya; dibuka IZIN_OTOMATIS_SEMUA (lib/otomatis/aturan).
+        { name: "Pekerjaan Otomatis", href: "/otomatis", icon: CalendarSync, short: "Otomatis" },
         { name: "User dan Izin", href: "/admin/users", icon: Shield, short: "User" },
         { name: "Kelola Akses Grup", href: "/admin/groups", icon: ShieldCheck, short: "Akses" },
     ] },

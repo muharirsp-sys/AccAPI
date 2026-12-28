@@ -9,20 +9,23 @@ import { resolveSyncCredentials } from "@/lib/accurate-session";
 import { tambahHari } from "@/lib/form-kontrol/saran-stok";
 import { baris } from "@/lib/gudang/db";
 import { sibuk } from "@/lib/kas/jadwal";
+import { pelangkah, terjadwal } from "@/lib/otomatis/catat";
 import { sebabGalat } from "@/lib/sebab-galat";
 import { SEJAK } from "./aturan";
 import { bacaAkun, bacaHari, cocokkanSaldo, hariBaca } from "./cermin";
 import { hitungAngka, hitungBarang, hitungRamal } from "./hitung";
 
 const JEDA_MS = 10 * 60_000, HITUNG_MS = 3 * 3_600_000, MAKS_HARI = 3;
-export async function putaranManajemen(kini = Date.now(), buka = resolveSyncCredentials): Promise<string[]> {
-    const gagal: string[] = [], hariIni = hariIniWita(), dasar = tambahHari(hariIni, -1), langkah = async <T>(nama: string, f: () => Promise<T>): Promise<T | undefined> => { try { return await f(); } catch (e) { gagal.push(nama); console.error(`[manajemen] ${nama} gagal`, sebabGalat(e)); } };
+const putar = pelangkah("manajemen");
+export async function putaranManajemen(kini = Date.now(), buka = resolveSyncCredentials): Promise<string[] | null> {
+    const { langkah, salah, baik, hasil } = putar(), hariIni = hariIniWita(), dasar = tambahHari(hariIni, -1);
     const [s] = await baris<{ akun: string | null; ramal: string | null; dasar: string | null; hari: number; semalam: boolean }>(sql`SELECT (SELECT max(dibaca_pada) FROM laba_akun) AS akun, (SELECT max(dihitung_pada) FROM ramal_jual) AS ramal, (SELECT max(dasar)::text FROM ramal_jual) AS dasar,
         (SELECT count(*) FROM laba_hari WHERE kurang = 0 AND tanggal < ${hariIni}::date AND (tanggal < ${dasar}::date OR (dibaca_pada AT TIME ZONE 'Asia/Makassar')::date = ${hariIni}::date))::int AS hari, EXISTS (SELECT 1 FROM laba_cocok WHERE tanggal = ${dasar}::date) AS semalam`), lama = (t: string | null) => !t || kini - new Date(t).getTime() >= HITUNG_MS;
     if (!sibuk(kini)) {
         const { creds, error } = await buka().catch((e) => ({ creds: null, error: sebabGalat(e) }));
-        if (!creds) console.error(`[manajemen] Accurate dilewati: ${error}`);
+        if (!creds) salah("masuk Accurate", error);
         else {
+            baik("masuk Accurate");
             // Saldo hanya berguna dibandingkan bila semua tanggal sampai kemarin sudah terbaca sesudah harinya selesai, dan sebelum faktur baru dibuat pagi hari.
             const lengkap = s.hari >= Math.round((Date.parse(hariIni) - Date.parse(SEJAK)) / 86_400_000), jam = new Date(kini + 8 * 3_600_000).getUTCHours();
             if (!s.akun || lama(s.akun) || (lengkap && !s.semalam && jam < 5)) await langkah("daftar akun", async () => { const saldo = await bacaAkun(creds); if (lengkap && !s.semalam && jam < 5) await cocokkanSaldo(saldo, dasar); });
@@ -34,7 +37,7 @@ export async function putaranManajemen(kini = Date.now(), buka = resolveSyncCred
         WHERE h.barang_pada IS NULL OR h.barang_pada < h.dibaca_pada OR h.barang_pada < r.pada ORDER BY 1 DESC LIMIT 20`)) ?? []) await langkah(`barang ${t}`, () => hitungBarang(t));
     await langkah("angka laba", () => hitungAngka(dasar));
     if (s.dasar !== dasar || lama(s.ramal)) await langkah("perkiraan penjualan", () => hitungRamal(hariIni));
-    return gagal;
+    return hasil();
 }
 const g = globalThis as { __jadwalManajemen?: ReturnType<typeof setInterval>; __manajemenJalan?: boolean };
 export function mulaiJadwalManajemen() {
@@ -42,7 +45,7 @@ export function mulaiJadwalManajemen() {
     g.__jadwalManajemen = setInterval(() => {
         if (g.__manajemenJalan) return;
         g.__manajemenJalan = true;
-        void putaranManajemen().catch((e) => console.error("[manajemen] jadwal gagal", sebabGalat(e))).finally(() => { g.__manajemenJalan = false; });
+        void terjadwal("laba", () => putaranManajemen()).catch((e) => console.error("[manajemen] jadwal gagal", sebabGalat(e))).finally(() => { g.__manajemenJalan = false; });
     }, JEDA_MS);
     g.__jadwalManajemen.unref?.();
 }

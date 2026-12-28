@@ -9,6 +9,7 @@ import { fotoDisimpan } from "@/lib/program-toko/db";
 import { DIR_FOTO_KIRIM, HARI_FOTO } from "@/lib/pengiriman/foto";
 import { fotoBukti } from "@/lib/periksa/lihat";
 import { requireCronSecret } from "@/lib/api-security";
+import { rute } from "@/lib/otomatis/catat";
 
 // ponytail: 90-day retention, turunkan jika disk mepet
 const RETENTION_DAYS = 90;
@@ -31,7 +32,7 @@ async function sapu(dir: string, hari: number, dipakai: ReadonlySet<string> = ne
     return { deleted, errors };
 }
 
-export async function GET(req: Request) {
+export const GET = rute("foto", async (req) => {
     const gate = requireCronSecret(req);
     if (gate.response) return gate.response;
     // Bukti temuan dan pemeriksaan tidak ikut dihapus (Q592). Daftarnya tidak bergantung pada daftar bukti di bawah.
@@ -41,4 +42,4 @@ export async function GET(req: Request) {
     const bukti = new Set([...terbuka.map((k) => k.url), ...program].flatMap((url) => (url ? [path.basename(url)] : [])));
     const kunjungan = await sapu(UPLOAD_DIR, RETENTION_DAYS, bukti);
     return NextResponse.json({ ...kunjungan, retentionDays: RETENTION_DAYS, pengiriman: { ...pengiriman, retentionDays: HARI_FOTO } });
-}
+});

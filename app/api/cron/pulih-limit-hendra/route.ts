@@ -13,10 +13,11 @@ import { NextResponse } from "next/server";
 import { requireCronSecret } from "@/lib/api-security";
 import { resolveSyncCredentials } from "@/lib/accurate-session";
 import { jalankanPulihLimitHendra, ringkasPulih } from "@/lib/pelanggan-hendra";
+import { rute } from "@/lib/otomatis/catat";
 
 export const maxDuration = 600;
 
-export async function GET(req: Request) {
+export const GET = rute("limit", async (req) => {
     const gate = requireCronSecret(req);
     if (gate.response) return gate.response;
 
@@ -35,4 +36,4 @@ export async function GET(req: Request) {
         console.error("[PULIH LIMIT HENDRA] galat", e instanceof Error ? e.message : e);
         return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, { status: 500 });
     }
-}
+});

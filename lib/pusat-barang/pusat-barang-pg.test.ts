@@ -249,14 +249,16 @@ test("otomatis: mati = diam; menyala = hanya yang siap; berhenti selama ada yang
     const id = await rencana(), t = tiruan(), siang = new Date("2026-12-24T03:00:00Z");
     await pb.putusGanti({ id, keputusan: "sah", catatan: "" }, A); await cek(id, "GD01"); await cek(id, "GKVS1");
     await q(`ALTER TABLE barang_sisa_lama DISABLE TRIGGER USER`); await q(`UPDATE barang_sisa_lama SET pada = '2026-12-23T03:00:00Z'`); await q(`ALTER TABLE barang_sisa_lama ENABLE TRIGGER USER`);
-    assert.equal(await pb.putaranGantiNama(t.buka, siang), 0, "bawaan mati");
+    assert.equal(await pb.putaranGantiNama(t.buka, siang), 0, "bawaan mati"); assert.equal(await pb.jadwalGantiNama(t.buka, siang), "mati");
     assert.equal(kode(await pb.aturOtomatis(true, "", A)), "ALASAN_KURANG");
     await pb.aturOtomatis(true, ALASAN, A);
     assert.equal(await pb.putaranGantiNama(t.buka, new Date("2026-12-24T18:00:00Z")), 0, "di luar jam kerja");
     await q(`INSERT INTO barang_ganti_nama (item_id, item_no, nama_lama, nama_baru, alasan, status, dibuat_oleh, dibuat_nama, disahkan_oleh, dijalankan_pada) VALUES (2, 'A02', 'SABUN MAWAR 80GR', 'SABUN MAWAR WANGI 80GR', 'alasan contoh', 'periksa', 'u1', 'X', 'u1', now())`);
-    assert.equal(await pb.putaranGantiNama(t.buka, siang), 0, "ada yang perlu diperiksa"); assert.equal(t.baca, 0);
+    assert.equal(await pb.putaranGantiNama(t.buka, siang), 0, "ada yang perlu diperiksa"); assert.equal(t.baca, 0); assert.deepEqual(await pb.jadwalGantiNama(t.buka, siang), ["hasil yang perlu diperiksa di Pusat Barang"]);
     await q(`UPDATE barang_ganti_nama SET status = 'batal' WHERE item_id = 2`);
-    assert.equal(await pb.putaranGantiNama(t.buka, siang), 1);
+    // Accurate yang tidak terbaca disebut gagal, dan malamnya tidak dianggap beres.
+    const malam = new Date("2026-12-24T18:00:00Z"); assert.deepEqual(await pb.jadwalGantiNama(async () => { throw new Error("putus"); }, siang), ["ganti nama barang"]); assert.equal(await pb.jadwalGantiNama(t.buka, malam), null);
+    assert.equal(await pb.putaranGantiNama(t.buka, siang), 1); assert.deepEqual(await pb.jadwalGantiNama(t.buka, siang), []);
     assert.equal(await status(id), "selesai");
     assert.equal((await pb.daftarGanti()).find((g) => g.id === id)?.hasil?.otomatis, true);
     // Dimatikan selagi satu putaran berjalan: barang berikutnya tidak ikut dikirim, termasuk bila dimatikan saat Accurate sedang dibaca.

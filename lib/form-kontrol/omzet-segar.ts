@@ -12,6 +12,7 @@ import { db } from "@/lib/db";
 import { resolveSyncCredentials } from "@/lib/accurate-session";
 import { todayWita } from "@/lib/insentif-payment-date";
 import { sebabGalat } from "@/lib/sebab-galat";
+import { rangkai, terjadwal } from "@/lib/otomatis/catat";
 import { returBelumTerbaca } from "@/lib/program-toko/db";
 import { returBaruBelumTerbaca, returRuteBelumTerbaca } from "@/lib/retur/sisa-db";
 import { AccurateInvoiceGoneError, upsertSalesInvoiceById, upsertSalesReturnById } from "@/lib/sync";
@@ -96,12 +97,11 @@ export function mulaiJadwalOmzet() {
         if (sibuk) return;
         sibuk = true;
         const hari = todayWita(new Date());
-        void isiRincianKosong(hari).then((h) => { if (h.terisi) console.log(`[omzet] ${h.terisi} dari ${h.kosong} faktur dengan rincian kosong atau tertinggal terisi`); })
-            .catch((e) => console.error("[omzet] rincian kosong tidak terambil", sebabGalat(e)))
-            .then(() => isiReturToko(hari)).then((h) => { if (h?.terisi) console.log(`[omzet] barang ${h.terisi} dari ${h.kosong} retur terisi`); })
-            .catch((e) => console.error("[omzet] barang retur tidak terambil", sebabGalat(e)))
-            .then(() => segarkanOmzet(hari))
-            .catch((e) => console.error("[omzet] hitungan gagal; angka sebelumnya tetap dipakai", sebabGalat(e)))
+        void terjadwal("omzet", () => rangkai("omzet", [
+            ["rincian faktur", () => isiRincianKosong(hari).then((h) => { if (h.terisi) console.log(`[omzet] ${h.terisi} dari ${h.kosong} faktur dengan rincian kosong atau tertinggal terisi`); })],
+            ["barang retur", () => isiReturToko(hari).then((h) => { if (h?.terisi) console.log(`[omzet] barang ${h.terisi} dari ${h.kosong} retur terisi`); })],
+            ["hitungan penjualan", () => segarkanOmzet(hari)], // gagal = angka sebelumnya tetap dipakai
+        ])).catch((e) => console.error("[omzet] jadwal gagal", sebabGalat(e)))
             .finally(() => { sibuk = false; });
     }, MENIT * 60_000);
     g.__jadwalOmzet.unref?.();

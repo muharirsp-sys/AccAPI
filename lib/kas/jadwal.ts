@@ -10,6 +10,7 @@ import { resolveSyncCredentials } from "@/lib/accurate-session";
 import { db } from "@/lib/db";
 import { tambahHari } from "@/lib/form-kontrol/saran-stok";
 import { tandai } from "@/lib/gudang/cermin";
+import { pelangkah, terjadwal } from "@/lib/otomatis/catat";
 import { sebabGalat } from "@/lib/sebab-galat";
 import { bacaAjuan, bacaBayar, bacaSaldo, bacaUtang, lengkapiPelunasan } from "./cermin";
 import { cocokkanOtomatis } from "./mutasi-db";
@@ -19,12 +20,13 @@ const JEDA_MS = 10 * 60_000, JAM = 3_600_000;
 const terakhir = async (q: ReturnType<typeof sql>) => { const { rows: [r] } = await db.execute(q); return r?.t ? new Date(r.t as string).getTime() : 0; };
 /** Jam sinkron besar (05.15, 11.15, 17.15, 23.15) memakai jatah permintaan Accurate yang sama. */
 export const sibuk = (kini: number) => { const d = new Date(kini + 8 * JAM), jam = d.getUTCHours(); return [5, 11, 17, 23].includes(jam) || [6, 12, 18, 0].includes(jam); };
-export async function putaranKas(kini = Date.now(), buka = resolveSyncCredentials): Promise<string[]> {
-    const gagal: string[] = [], langkah = async (nama: string, f: () => Promise<unknown>) => { try { await f(); } catch (e) { gagal.push(nama); console.error(`[kas] ${nama} gagal`, sebabGalat(e)); } };
+const putar = pelangkah("kas");
+export async function putaranKas(kini = Date.now(), buka = resolveSyncCredentials): Promise<string[] | null> {
+    const { langkah, salah, baik, hasil } = putar();
     const [jam, utang, bayar] = await Promise.all([terakhir(sql`SELECT last_sync_timestamp AS t FROM sync_state WHERE module = 'kas_jam'`), terakhir(sql`SELECT max(dibaca_pada) AS t FROM kas_utang`), terakhir(sql`SELECT max(dibaca_pada) AS t FROM kas_bayar`)]), hariIni = hariIniWita(), dasar = tambahHari(hariIni, -1), penuh = kini - jam >= JAM;
     // Sesi Accurate yang gagal dibuka hanya menghentikan bacaan Accurate; yang lain tetap jalan.
     const akses = await buka().catch((e) => ({ creds: null, error: sebabGalat(e) })), { creds } = akses, baca = !sibuk(kini);
-    if (!creds) console.error(`[kas] Accurate dilewati: ${akses.error}`);
+    if (creds) baik("masuk Accurate"); else salah("masuk Accurate", akses.error);
     if (creds && penuh) await langkah("saldo buku", () => bacaSaldo(creds));
     if (creds && baca && kini - utang >= 3 * JAM) await langkah("faktur pembelian", () => bacaUtang(creds));
     // Waktunya sendiri: yang tertunda jam sinkron dibaca begitu jamnya lewat, bukan menunggu jam berikutnya.
@@ -40,7 +42,7 @@ export async function putaranKas(kini = Date.now(), buka = resolveSyncCredential
         await tandai("kas_jam", new Date(kini).toISOString());
     }
     if (creds && baca) await langkah("pelunasan yang tertinggal", async () => { const h = await lengkapiPelunasan(); if (h) console.log(`[kas] pelunasan ${h.tanggal} ${h.lengkap ? "sudah lengkap" : "dilanjutkan pada putaran berikutnya"}`); });
-    return gagal;
+    return hasil();
 }
 const g = globalThis as { __jadwalKas?: ReturnType<typeof setInterval>; __kasJalan?: boolean };
 export function mulaiJadwalKas() {
@@ -48,7 +50,7 @@ export function mulaiJadwalKas() {
     g.__jadwalKas = setInterval(() => {
         if (g.__kasJalan) return;
         g.__kasJalan = true;
-        void putaranKas().catch((e) => console.error("[kas] jadwal gagal", sebabGalat(e))).finally(() => { g.__kasJalan = false; });
+        void terjadwal("kas", () => putaranKas()).catch((e) => console.error("[kas] jadwal gagal", sebabGalat(e))).finally(() => { g.__kasJalan = false; });
     }, JEDA_MS);
     g.__jadwalKas.unref?.();
 }

@@ -27,6 +27,7 @@ import { tanggalKasusTerbuka } from "@/lib/kasir/kasus-db";
 import { PESAN_SESI_SINKRON, tanggalCron, tanggalSah } from "@/lib/kasir/pembaca";
 import { catatSalesSelesai } from "@/lib/kasir/tutup-hari-db";
 import { sebabGalat } from "@/lib/sebab-galat";
+import { rute } from "@/lib/otomatis/catat";
 
 export const runtime = "nodejs";
 export const maxDuration = 900;
@@ -46,7 +47,7 @@ const TERTUNDA_HARI = MALAM_HARI + 2;
 /** Jeda antartanggal baca ulang malam (batas laju Accurate dipakai bersama sync lain). */
 const JEDA_MALAM_MS = 1_000;
 
-export async function GET(req: Request) {
+export const GET = rute("kasir", async (req) => {
     const gate = requireCronSecret(req);
     if (gate.response) return gate.response;
     const sp = new URL(req.url).searchParams;
@@ -125,4 +126,4 @@ export async function GET(req: Request) {
         console.error("[CRON KASIR PELUNASAN]", error);
         return NextResponse.json({ ok: false, error: "Gagal membaca pelunasan Accurate." }, { status: 500 });
     }
-}
+});

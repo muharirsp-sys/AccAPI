@@ -28,6 +28,7 @@ import { resolveSyncCredentials } from "@/lib/accurate-session";
 import { cocokkanAccurate } from "@/lib/cocok-accurate";
 import { bacaEntriLogWebhook, barisPenandaFaktur, folderLogWebhook, idFakturDariEntriLog, idFakturGagal, uraiLogWebhook } from "@/lib/accurate-webhook";
 import { AccurateInvoiceGoneError, SISA_MIN, calonHantuSisa, catatSapuanSisa, selisihSisa, sisaBelumLunasAccurate, upsertSalesInvoiceById } from "@/lib/sync";
+import { rute } from "@/lib/otomatis/catat";
 
 export const runtime = "nodejs";
 export const maxDuration = 3600;
@@ -48,7 +49,7 @@ const DEFAULT_HOURS = 48;
 /** Entri log yang disimpan di memori proses untuk pembacaan bertahap; jendela `hours` di atas ini membaca berkas utuh. */
 const SIMPAN_JAM = 72;
 
-export async function GET(req: Request) {
+export const GET = rute((q) => (q.has("hantu") ? "cocok" : "tambal"), async (req) => {
     const gate = requireCronSecret(req);
     if (gate.response) return gate.response;
 
@@ -215,7 +216,7 @@ export async function GET(req: Request) {
         if (penanda) fs.appendFileSync(files[0], penanda, "utf8");
     }
     return NextResponse.json({ hours, loggedIds: loggedIds.length, ...hasil }, { status: "error" in hasil ? 503 : 200 });
-}
+});
 
 const tidur = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

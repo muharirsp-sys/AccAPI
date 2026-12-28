@@ -7,10 +7,11 @@ import { NextResponse } from "next/server";
 import { requireCronSecret } from "@/lib/api-security";
 import { hariIniWita } from "@/lib/accurate-baca";
 import { jalankanEnigma } from "@/lib/enigma/jalankan";
+import { rute } from "@/lib/otomatis/catat";
 
 export const maxDuration = 3600;
 
-export async function GET(req: Request) {
+export const GET = rute("enigma", async (req) => {
     const gate = requireCronSecret(req);
     if (gate.response) return gate.response;
     const tanggal = new URL(req.url).searchParams.get("tanggal") || hariIniWita();
@@ -20,4 +21,4 @@ export async function GET(req: Request) {
     } catch (e) {
         return NextResponse.json({ status: "gagal", galat: [(e as Error).message] }, { status: 409 });
     }
-}
+});

@@ -30,6 +30,7 @@ import { IZIN_GAJI_SEMUA } from "./gaji/aturan";
 import { IZIN_KINERJA_SEMUA } from "./kinerja/aturan";
 import { IZIN_DOKUMEN_SEMUA } from "./dokumen/aturan";
 import { IZIN_PEMASOK_SEMUA } from "./pemasok/aturan";
+import { IZIN_OTOMATIS_SEMUA } from "./otomatis/aturan";
 import { IZIN_UMUM_SEMUA } from "./umum/aturan";
 import { IZIN_REKRUT_SEMUA } from "./rekrutmen/aturan";
 import { IZIN_LATIH_SEMUA } from "./pelatihan/aturan";
@@ -199,6 +200,8 @@ export const permissionActions = [
     "ajukan",
     // Urusan Umum (Q473): label saja (registry umum; bukan AppModule). `kelola`, `setuju`, `bayar`, dan `atur` dipakai bersama modul lain.
     "setuju_atas",
+    // Usulan Perbaikan (Q854-Q863): label saja (registry perbaikan; bukan AppModule). `semua` dipakai bersama Rapat.
+    "nilai",
 ] as const;
 export type PermissionAction = (typeof permissionActions)[number];
 
@@ -277,7 +280,7 @@ export const actionLabels: Record<PermissionAction, string> = {
     tutup_accounting: "Selesaikan Bagian Accounting di Penutupan Hari",
     tax_review: "Setujui atau Kembalikan Pajak Klaim (hanya tim Tax)",
     ...DIVISI,
-    atur: "Kepala Bagian: bagi tugas, petugas, dan pemeriksaan (Gudang: rak, barang bermasalah, dan jadwal hitung; Pembelian: aturan beli, stok pengaman, dan target; Urusan Umum: batas nilai persetujuan dan daftar pemeriksaan kendaraan)",
+    atur: "Kepala Bagian: bagi tugas, petugas, dan pemeriksaan (Gudang: rak, barang bermasalah, dan jadwal hitung; Pembelian: aturan beli, stok pengaman, dan target; Urusan Umum: batas nilai persetujuan dan daftar pemeriksaan kendaraan; Pekerjaan Otomatis: penanggung jawab dan jeda)",
     lihat: "Lihat (Gaji: nominal semua orang; Penilaian: nilai semua orang; Kamus KPI: angka seluruh perusahaan; Pelanggan 360 dan Toko NKA: divisi sesuai tugas; Gudang: jumlah stok dan tanggal kedaluwarsa; Pembelian: saran beli dan pesanan; Pemasok dan Dokumen: daftar dan isinya)",
     sahkan_finance: "Setujui Definisi Nilai Uang dan Terbitkan Laporan",
     sahkan_sales: "Setujui Definisi Distribusi dan Aktivitas",
@@ -301,7 +304,8 @@ export const actionLabels: Record<PermissionAction, string> = {
     hadir: "Petugas Kehadiran: Laporan Mesin, Pembetulan, dan Jam Kerja",
     aduan: "Terima Pengaduan Karyawan (hanya yang ditunjuk)",
     buat: "Buat Jadwal Rapat",
-    semua: "Lihat Semua Rapat, termasuk Direksi (hanya yang ditunjuk)",
+    semua: "Lihat Semua (Rapat: termasuk rapat direksi, hanya yang ditunjuk; Usulan Perbaikan: semua usulan dan laporannya)",
+    nilai: "Menilai Usulan Perbaikan dan Hasilnya",
     unduh: "Unduh Excel Gaji",
     bayar: "Catat Pembayaran (Gaji: gaji karyawan; Urusan Umum: penggantian uang karyawan)",
     ajukan: "Ajukan Permintaan Karyawan (Kepala Bagian)",
@@ -342,6 +346,8 @@ export const permissionModuleLabels: Record<PermissionModule, string> = {
     pemasok: "Pemasok",
     dokumen: "Dokumen",
     rapat: "Rapat",
+    otomatis: "Pekerjaan Otomatis",
+    perbaikan: "Usulan Perbaikan",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -622,6 +628,8 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     // Pemasok (Q478-Q491) dan Dokumen (Q521, Q541, Q542, Q734-Q742): tindakannya menurut izin akun (API); dokumen yang ia urus ada di Halaman Saya.
     { prefix: "/pemasok", module: "users", action: "manage", anyOf: IZIN_PEMASOK_SEMUA },
     { prefix: "/dokumen", module: "users", action: "manage", anyOf: IZIN_DOKUMEN_SEMUA },
+    // Pekerjaan Otomatis (Q834-Q843): keadaan tiap pekerjaan terjadwal; tindakannya dijaga API.
+    { prefix: "/otomatis", module: "users", action: "manage", anyOf: IZIN_OTOMATIS_SEMUA },
     { prefix: "/persetujuan-promo", module: "summary", action: "view", anyOf: IZIN_LIHAT_PROMO },
     { prefix: "/rekap-promo", module: "summary", action: "view" },
     { prefix: "/normalisasi-diskon", module: "summary", action: "view" },
@@ -719,8 +727,8 @@ export function canAccess(module: AppModule, action: PermissionAction, roleValue
     return Boolean(permissions[module]?.includes(action));
 }
 
-/** Terbuka untuk setiap akun yang masuk: cara kerja manual (Q1142), arti resmi indikator (Q287), SuPer AI (Q31), Halaman Saya (Q432), Pusat Persetujuan (Q794; pengaju menjawab pertanyaan di sana), dan Rapat (Q764). Tindakan dan datanya tetap dijaga API. */
-export const HALAMAN_SEMUA_AKUN = ["/pemulihan", "/kamus-kpi", "/super-ai", "/saya", "/persetujuan", "/rapat"] as const;
+/** Terbuka untuk setiap akun yang masuk: cara kerja manual (Q1142), arti resmi indikator (Q287), SuPer AI (Q31), Halaman Saya (Q432), Pusat Persetujuan (Q794; pengaju menjawab pertanyaan di sana), Rapat (Q764), dan Usulan Perbaikan (Q854). Tindakan dan datanya tetap dijaga API. */
+export const HALAMAN_SEMUA_AKUN = ["/pemulihan", "/kamus-kpi", "/super-ai", "/saya", "/persetujuan", "/rapat", "/perbaikan"] as const;
 
 export function getPagePermission(pathname: string) {
     const path = pathname || "/";

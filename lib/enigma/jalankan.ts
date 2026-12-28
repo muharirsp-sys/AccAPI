@@ -97,6 +97,8 @@ export async function jalankanEnigma({ tanggal, kirim, sumber }: { tanggal: stri
         const tahan = kirim && sumber === "cron" && akhirBulan(tanggal);
         if (kirim && sumber === "cron" && (tahan ? status.ditahan : status.unggah && status.unggah.waktu >= `${tanggal}T12:30:00.000Z`)) {
             hasil.status = "dilewati";
+            // Tidak diunggah ulang, tetapi tetap disebut supaya layar Pekerjaan Otomatis tidak menganggap laporannya sudah diterima.
+            if (status.unggah && status.unggah.status !== "success") hasil.galat.push(`Unggahan ${tanggal} belum diterima portal (${status.unggah.status}).`);
             return hasil;
         }
         const cfg = kirim ? await konfigurasi() : null;
