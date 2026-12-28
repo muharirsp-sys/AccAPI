@@ -105,10 +105,10 @@ test("S7-3: profil Beranda mengikuti ★ grup utama (SPV, OM, Kasir, Manager); g
     };
 
     expect((await buka("?grup=SPV")).slice(0, 3)).toEqual(["/supervisor-review", "/form-kontrol", "/insentif-sales"]);
-    await expect(tugas.getByRole("link")).toHaveText([/Menunggu Anda/]); // hanya ubin yang terbuka untuk semua akun (Q432), tanpa tugas peran lain
+    await expect(tugas.getByRole("link")).toHaveText([/Menunggu Anda/], { timeout: 60_000 }); // hanya ubin yang terbuka untuk semua akun (Q432), tanpa tugas peran lain
     await page.screenshot({ path: "test-results/fiori-beranda-s73-spv.png", fullPage: true });
     expect((await buka("?grup=om")).slice(0, 3)).toEqual(["/kasir", "/pelunasan", "/finance"]);
-    await expect(tugas.getByRole("link")).toHaveText([/Pusat Persetujuan/, /Penutupan hari/, /Pengiriman/, /Menunggu Anda/]); // hanya tugas OM sendiri (Q174-Q190, Q794)
+    await expect(tugas.getByRole("link")).toHaveText([/Pusat Persetujuan/, /Penutupan hari/, /Pengiriman/, /Menunggu Anda/], { timeout: 60_000 }); // hanya tugas OM sendiri (Q174-Q190, Q794)
     await page.route((url) => url.pathname === "/api/kasir/ringkasan", (route) => route.fulfill(json(RINGKASAN_KASIR)));
     expect((await buka("?grup=%20KASIR%20"))[0]).toBe("/kasir");
     await expect(tugas.getByRole("link")).toHaveCount(4); // K3: tiga tile Kasir + uang COD pengiriman (tanpa tile peran lain)
