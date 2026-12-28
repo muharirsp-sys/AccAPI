@@ -46,6 +46,9 @@ export async function register() {
       mulaiJadwalBuku();
       const { mulaiJadwalPeriksa } = await import("./lib/periksa/jadwal");
       mulaiJadwalPeriksa();
+      // Pusat Aturan (Q824-Q833): aturan yang sudah disahkan dijalankan tiap jam di luar jam sinkron, supaya yang kena sudah siap sebelum layarnya dibuka.
+      const { mulaiJadwalAturan } = await import("./lib/aturan/jalan");
+      mulaiJadwalAturan();
     }
   }
 

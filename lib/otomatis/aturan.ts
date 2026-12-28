@@ -45,6 +45,7 @@ export const KERJA = {
     laba: { nama: "Siapkan laporan laba", guna: "Membaca jurnal Accurate, lalu menghitung laba dan perkiraan penjualan.", jadwal: "Tiap 10 menit", risiko: "rendah", tautan: "/manajemen", waktu: seharian(90) },
     buku: { nama: "Siapkan tutup buku", guna: "Menyimpan saldo akun tiap malam dan mencari jurnal yang berubah.", jadwal: "Tiap 10 menit", risiko: "rendah", tautan: "/tutup-buku", waktu: seharian(90) },
     periksa: { nama: "Pemeriksaan otomatis", guna: "Memeriksa semua transaksi menurut daftar pemeriksaan.", jadwal: "Tiap 3 jam", risiko: "internal", tautan: "/pemeriksaan", waktu: seharian(90) },
+    aturan: { nama: "Jalankan aturan usaha", guna: "Mencari data yang kena aturan yang sudah disahkan, lalu memberi tahu atau memberi tugas.", jadwal: "Tiap jam", risiko: "internal", tautan: "/aturan", waktu: seharian(150) },
     foto: { nama: "Bersihkan foto lama", guna: "Menghapus foto kunjungan dan pengiriman yang sudah lewat masa simpannya. Foto bukti yang masih dipakai tidak ikut.", jadwal: "02.30", risiko: "rendah", waktu: pada(2.5) },
     berkas: { nama: "Bersihkan berkas sementara", guna: "Menghapus berkas hasil olahan yang bisa dibuat ulang.", jadwal: "03.00", risiko: "rendah", waktu: pada(3) },
 } as const satisfies Record<string, Kerja>;

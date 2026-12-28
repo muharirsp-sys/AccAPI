@@ -16,18 +16,20 @@ type Baca = Pick<Tx, "execute">;
 const kata = (k: SQL) => sql`upper(btrim(regexp_replace(coalesce(${k}, ''), '[[:space:]]+', ' ', 'g')))`;
 /** Tanggal di salinan faktur berupa teks DD/MM/YYYY; yang bentuknya lain dianggap tidak ada. */
 const tgl = (k: SQL) => sql`(CASE WHEN ${k} ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$' THEN to_date(${k}, 'DD/MM/YYYY') END)`;
+/** Tidak pernah di bawah nol; yang tanggalnya tidak ada tetap kosong (GREATEST mengabaikan NULL). */
+const sejak = (k: SQL) => sql`(CASE WHEN ${k} IS NOT NULL THEN greatest(${k}, 0)::numeric END)`;
 const NOTA = sql`s.number LIKE 'INV%' AND s.outstanding > 0.5`;
 /** Nama kolomnya sama dengan KOLOM di ./aturan. Kosong (NULL) = tidak ada datanya, jadi tidak pernah kena syarat angka. */
 const DATA: Record<Objek, (h: string) => SQL> = {
     toko: (h) => sql`WITH n AS (SELECT s.customer_no AS no, count(*) AS nota, sum(s.outstanding) AS piutang, max(${h}::date - ${tgl(sql`s.trans_date`)}) AS umur, max(${h}::date - ${tgl(sql`s.due_date`)}) AS lewat FROM sales_invoice s WHERE ${NOTA} GROUP BY 1),
         j AS (SELECT customer_no AS no, max(tanggal) FILTER (WHERE dpp > 0) AS akhir, sum(dpp) FILTER (WHERE tanggal > ${h}::date - 30) AS jual30, sum(dpp) FILTER (WHERE tanggal > ${h}::date - 90) AS jual90 FROM omzet_barang_hari WHERE tanggal > ${h}::date - 366 AND tanggal <= ${h}::date GROUP BY 1)
         SELECT DISTINCT ON (c."customerNo") c."customerNo" AS kunci, c.name AS nama, ${kata(sql`c."customerNo"`)} AS kode, ${kata(sql`c.branch_name`)} AS divisi, ${kata(sql`c.category_name`)} AS kategori, ${kata(sql`c.area`)} AS area,
-            round(coalesce(n.piutang, 0)::numeric, 2) AS piutang, coalesce(n.nota, 0)::numeric AS nota, greatest(n.umur, 0)::numeric AS umur, CASE WHEN n.lewat > 0 THEN n.lewat::numeric END AS lewat,
+            round(coalesce(n.piutang, 0)::numeric, 2) AS piutang, coalesce(n.nota, 0)::numeric AS nota, ${sejak(sql`n.umur`)} AS umur, CASE WHEN n.lewat > 0 THEN n.lewat::numeric END AS lewat,
             CASE WHEN c.credit_limit_enabled THEN round(c.credit_limit_amount::numeric, 2) END AS batas, CASE WHEN c.credit_limit_enabled AND c.credit_limit_amount > 0 THEN round((100 * coalesce(n.piutang, 0) / c.credit_limit_amount)::numeric, 2) END AS pakai,
             round(coalesce(j.jual30, 0), 2) AS jual30, round(coalesce(j.jual90, 0), 2) AS jual90, (${h}::date - j.akhir)::numeric AS diam
         FROM customer c LEFT JOIN n ON n.no = c."customerNo" LEFT JOIN j ON j.no = c."customerNo" WHERE NOT c.suspended ORDER BY c."customerNo", c.id DESC`,
     nota: (h) => sql`SELECT DISTINCT ON (s.number) s.number AS kunci, concat_ws(', ', s.number, nullif(s.customer_name, '')) AS nama, ${kata(sql`s.customer_no`)} AS toko, ${kata(sql`coalesce(nullif(s.cabang_faktur, ''), c.branch_name)`)} AS divisi, ${kata(sql`c.category_name`)} AS kategori, ${kata(sql`c.area`)} AS area,
-            round(s.outstanding::numeric, 2) AS sisa, greatest(${h}::date - ${tgl(sql`s.trans_date`)}, 0)::numeric AS umur, CASE WHEN ${h}::date > ${tgl(sql`s.due_date`)} THEN (${h}::date - ${tgl(sql`s.due_date`)})::numeric END AS lewat
+            round(s.outstanding::numeric, 2) AS sisa, ${sejak(sql`(${h}::date - ${tgl(sql`s.trans_date`)})`)} AS umur, CASE WHEN ${h}::date > ${tgl(sql`s.due_date`)} THEN (${h}::date - ${tgl(sql`s.due_date`)})::numeric END AS lewat
         FROM sales_invoice s LEFT JOIN LATERAL (SELECT branch_name, category_name, area FROM customer WHERE "customerNo" = s.customer_no ORDER BY suspended, id DESC LIMIT 1) c ON true WHERE ${NOTA} ORDER BY s.number, s.id DESC`,
     barang: (h) => sql`WITH j AS (SELECT item_no AS no, max(tanggal) FILTER (WHERE qty > 0) AS akhir, sum(qty) FILTER (WHERE tanggal > ${h}::date - 30) AS jual30, sum(qty) FILTER (WHERE tanggal > ${h}::date - 90) AS jual90 FROM omzet_barang_hari WHERE tanggal > ${h}::date - 366 AND tanggal <= ${h}::date GROUP BY 1),
         g AS (SELECT item_no AS no, sum(jumlah) AS lain FROM gudang_stok GROUP BY 1)

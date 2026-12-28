@@ -27,7 +27,7 @@ import Kinerja, { TimKinerja } from "./Kinerja";
 import Penghasilan from "./Penghasilan";
 import Ruang from "./Ruang";
 
-type Semua = Awaited<ReturnType<typeof isiSaya>> & { hariIni: string; terimaAduan: boolean; barang: number; ruang: number; rapat: number; tanya: number; perbaikan: number };
+type Semua = Awaited<ReturnType<typeof isiSaya>> & { hariIni: string; terimaAduan: boolean; barang: number; ruang: number; rapat: number; tanya: number; perbaikan: number; aturan: number };
 export type IsiSaya = Extract<Semua, { saldo: unknown }>;
 const BAGIAN = { hadir: "Kehadiran", ajuan: "Pengajuan", barang: "Barang", ruang: "Ruangan dan pemeriksaan", tim: "Tim saya", tugas: "Pekerjaan untuk saya", kinerja: "Penilaian", belajar: "Belajar", penghasilan: "Penghasilan", data: "Data dan dokumen", aduan: "Pengaduan" } as const;
 type Bagian = keyof typeof BAGIAN;
@@ -57,6 +57,7 @@ export default function Saya({ akun, terimaAduan, awal, kode = "" }: { akun: str
             {d && !d.karyawan && <MessageStrip tone="info" title="Akun ini belum dihubungkan ke data karyawan.">Hubungi HRD supaya absen, pengajuan, dan dokumen Anda bisa dibuka di sini.</MessageStrip>}
             {s && !s.karyawan!.bekerja && <MessageStrip tone="info" title={s.karyawan!.akanMulai ? `Masa kerja Anda mulai ${tanggalWita(s.karyawan!.akanMulai)}.` : "Masa kerja Anda tercatat sudah berakhir."}>{s.karyawan!.akanMulai ? "Absen dan pengajuan terbuka pada tanggal itu." : "Dokumen, surat, dan catatan lama tetap bisa dibuka."}</MessageStrip>}
             {d && d.rapat > 0 && <MessageStrip tone="warn" title={`${d.rapat} hal dari rapat menunggu Anda.`}><Link href="/rapat?bagian=tugas">Buka tugas rapat</Link></MessageStrip>}
+            {d && d.aturan > 0 && <MessageStrip tone="warn" title={`${d.aturan} tugas dari aturan usaha menunggu Anda.`}><Link href="/aturan">Buka tugasnya</Link></MessageStrip>}
             {d && d.perbaikan > 0 && <MessageStrip tone="info" title={`${d.perbaikan} usulan perbaikan Anda kerjakan.`}><Link href="/perbaikan?bagian=jalan">Buka usulannya</Link></MessageStrip>}
             {d && d.tanya > 0 && <MessageStrip tone="warn" title={`${d.tanya} pertanyaan tentang pengajuan Anda belum dijawab.`}><Link href="/persetujuan?bagian=tanya">Jawab pertanyaannya</Link></MessageStrip>}
             {daftar.length > 1 && <div>

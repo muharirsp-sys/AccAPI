@@ -1,6 +1,6 @@
 /*
  * Tujuan: Bahasa Pusat Aturan (owner Q824-Q833, Q845-Q852): kelompok, data yang bisa diperiksa, syarat JIKA dan DAN, tindakan, masa berlaku, dan pemeriksaan sebelum diajukan. Tindakannya paling jauh memberi tugas; tidak ada yang menahan transaksi.
- * Caller: ./{sumber,db,lihat,jalan,susun}, app/api/aturan, app/(dashboard)/aturan, lib/persetujuan. Uji: ./aturan.test.ts. Dependensi: lib/hr/aturan (geser), lib/tampil. Main Functions: KOLOM, bacaSyarat, kalimat, penuhi, mustahil, berlakuPada, kurangCoba, langkahAturan. Side Effects: tidak ada.
+ * Caller: ./{mesin,db,lihat,jalan,susun}, app/api/aturan, app/(dashboard)/aturan, lib/persetujuan. Uji: ./aturan.test.ts. Dependensi: lib/hr/aturan (geser), lib/tampil. Main Functions: KOLOM, bacaSyarat, kalimat, penuhi, mustahil, berlakuPada, kurangCoba, langkahAturan. Side Effects: tidak ada.
  */
 import { geser } from "@/lib/hr/aturan";
 import { tanggalWita } from "@/lib/tampil";
@@ -37,7 +37,7 @@ export type JenisKolom = "rp" | "hari" | "jumlah" | "persen" | "teks";
 export type Kolom = { nama: string; jenis: JenisKolom; ket?: string; pilih?: "divisi" | "kategori" | "area" | "pemasok" };
 const DIVISI = { divisi: { nama: "Divisi", jenis: "teks", pilih: "divisi" } } as const satisfies Record<string, Kolom>;
 const TOKO = { ...DIVISI, kategori: { nama: "Jenis pelanggan", jenis: "teks", pilih: "kategori" }, area: { nama: "Area", jenis: "teks", pilih: "area" } } as const satisfies Record<string, Kolom>;
-/** Kuncinya nama kolom di kueri ./sumber dan tersimpan di syarat: jangan diganti. */
+/** Kuncinya nama kolom di kueri ./mesin dan tersimpan di syarat: jangan diganti. */
 export const KOLOM: Record<Objek, Readonly<Record<string, Kolom>>> = {
     toko: {
         piutang: { nama: "Piutang belum lunas", jenis: "rp" }, nota: { nama: "Banyak nota belum lunas", jenis: "jumlah" }, umur: { nama: "Umur nota tertua", jenis: "hari", ket: "Kosong bila tidak punya nota belum lunas." }, lewat: { nama: "Paling lama lewat jatuh tempo", jenis: "hari", ket: "Kosong bila tidak ada nota yang lewat jatuh tempo." },
@@ -105,7 +105,7 @@ export function kalimat(o: Objek, s: Syarat): string {
     const k = KOLOM[o][s.kolom];
     return Array.isArray(s.nilai) ? `${k.nama} ${s.op === "bukan" ? `selain ${atau(s.nilai, "dan")}` : s.nilai.length > 1 ? `salah satu dari ${atau(s.nilai, "atau")}` : s.nilai[0]}` : `${k.nama} ${OP_ANGKA[s.op as keyof typeof OP_ANGKA]} ${teksNilai(k, s.nilai)}`;
 }
-/** Hitungan yang sama dengan SQL di ./sumber, dipakai untuk contoh yang ditulis orang. Yang datanya kosong tidak pernah kena syarat angka. */
+/** Hitungan yang sama dengan SQL di ./mesin, dipakai untuk contoh yang ditulis orang. Yang datanya kosong tidak pernah kena syarat angka. */
 export const penuhi = (s: readonly Syarat[], isi: IsiCatatan): boolean => s.every((x) => {
     const v = isi[x.kolom] ?? null;
     if (Array.isArray(x.nilai)) return x.nilai.includes(baku(String(v ?? ""))) === (x.op === "salah");
@@ -125,7 +125,7 @@ export const berlakuPada = (r: Masa & { status: string }, tanggal: string) => r.
 export const bertemu = (a: Masa, b: Masa) => a.mulai <= (b.sampai ?? "9999") && b.mulai <= (a.sampai ?? "9999");
 /** Sehari sebelum, hari pertama, hari terakhir, dan sehari sesudahnya (Q846). */
 export const ujiTanggal = (m: Masa): { tanggal: string; berlaku: boolean }[] => [geser(m.mulai, -1), m.mulai, ...(m.sampai ? [m.sampai, geser(m.sampai, 1)] : [])].filter((t, i, semua) => semua.indexOf(t) === i).map((tanggal) => ({ tanggal, berlaku: berlakuPada({ ...m, status: "sah" }, tanggal) }));
-export type KeadaanAturan = StatusAturan | "berlaku" | "nanti" | "habis";
+export type KeadaanAturan = Exclude<StatusAturan, "sah"> | "berlaku" | "nanti" | "habis";
 export const keadaanAturan = (r: Masa & { status: StatusAturan }, hariIni: string): KeadaanAturan => (r.status !== "sah" ? r.status : r.mulai > hariIni ? "nanti" : r.sampai !== null && r.sampai < hariIni ? "habis" : "berlaku");
 export const teksMasa = (m: Masa) => (m.sampai ? `${tanggalWita(m.mulai)} sampai ${tanggalWita(m.sampai)}` : `Mulai ${tanggalWita(m.mulai)}, tanpa tanggal akhir`);
 

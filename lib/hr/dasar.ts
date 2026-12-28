@@ -15,6 +15,8 @@ import { IZIN_HR, IZIN_HR_SEMUA } from "./aturan";
 export { SUDAH_ADA, baris, isiSama, jalankan, tolak, type Tolak } from "@/lib/gudang/db";
 export type Isian = Record<string, unknown>;
 /** `kelola` = petugas HRD. `lihat` ikut terbuka bagi yang mengelola, mencatat kehadiran, atau mengatur; data pribadi dan pengaduan tidak pernah ikut terbuka. */
+/** Akun yang masih bisa masuk; dipakai dengan `"user" u`. */
+export const AKTIF = sql`NOT (coalesce(u.banned, false) AND (u."banExpires" IS NULL OR u."banExpires" > now()))`;
 export type Aktor = { id: string; nama: string; lihat: boolean; kelola: boolean; pribadi: boolean; hadir: boolean; aduan: boolean; atur: boolean };
 type Sesi = { user: { id: string; name?: string | null } };
 export function akunHr(session: Sesi, izin: ReadonlySet<string>): Aktor {

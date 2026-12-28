@@ -63,7 +63,7 @@ export type PeringatanRetur = {
     tidakTerbaca?: boolean
 };
 
-const TOLERANSI_SELISIH = 100;
+export const TOLERANSI_SELISIH = 100;
 
 /**
  * No. Cek pelunasan Accurate paling panjang 50 huruf. Bukti 5 Des 2026: Ket.BG INV/2611/MS00468 berisi dua BG (87 huruf) → Accurate menolak
