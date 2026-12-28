@@ -2,7 +2,7 @@
  * Tujuan: Isi layar Pusat Aturan: aturan yang disusun, satu aturan beserta versi, percobaan, yang sedang kena, dan pengecualiannya, tugas dari aturan, dan keterangan untuk layar lain (owner Q824-Q833, Q852).
  * Caller: app/api/{aturan,saya}, lib/pelanggan/db. Uji: ./aturan-pg.test.ts. Dependensi: ./{aturan,db,mesin}. Main Functions: daftarBuatan, rincianAturan, tugasAturan, jumlahTugasAturan, bentukAturan, catatanAturan. Side Effects: baca saja.
  */
-import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, notLike, or, sql } from "drizzle-orm";
 import { aturan, aturanKecuali, aturanKena, kontrolAuditLog } from "@/db/schema";
 import { db } from "@/lib/db";
 import { AKTIF, baris } from "@/lib/hr/dasar";
@@ -42,7 +42,7 @@ export async function rincianAturan(a: AktorAturan, id: string, hariIni: string)
         berlaku ? db.select().from(K).where(and(eq(K.kode, r.kode), isNull(K.hilangPada))).orderBy(sql`${K.ditanganiPada} IS NOT NULL`, asc(K.sejak), asc(K.nama)).limit(MAKS) : [],
         berlaku ? db.$count(K, and(eq(K.kode, r.kode), isNull(K.hilangPada))) : 0,
         a.lihat ? db.select().from(X).where(eq(X.kode, r.kode)).orderBy(sql`${X.status} <> 'usul'`, desc(X.pada)).limit(MAKS) : [],
-        db.select({ id: L.id, ket: L.action, oleh: L.actorName, pada: L.createdAt }).from(L).where(and(eq(L.entity, ENTITAS), eq(L.entityId, r.kode))).orderBy(desc(L.createdAt)).limit(100),
+        db.select({ id: L.id, ket: L.action, oleh: L.actorName, pada: L.createdAt }).from(L).where(and(eq(L.entity, ENTITAS), eq(L.entityId, r.kode), a.lihat ? undefined : notLike(L.action, "Pengecualian%"))).orderBy(desc(L.createdAt)).limit(100),
         r.ganti ? db.select({ id: A.id, nomor: A.nomor, nama: A.nama }).from(A).where(eq(A.kode, r.ganti)).orderBy(desc(A.ke)).limit(1) : [],
         db.select({ id: A.id, nomor: A.nomor, nama: A.nama, mulai: A.mulai, sampai: A.sampai, status: A.status }).from(A).where(and(eq(A.ganti, r.kode), eq(A.status, "sah"))),
     ]);

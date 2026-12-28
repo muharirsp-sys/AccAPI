@@ -10,7 +10,7 @@ import { ajukan, batal, cabutKecuali, cobaRancangan, henti, kembalikan, putusKec
 import { bentukAturan, daftarBuatan, rincianAturan, tugasAturan } from "@/lib/aturan/lihat";
 import { cariCatatan } from "@/lib/aturan/mesin";
 import { susunAi } from "@/lib/aturan/susun";
-import { teks } from "@/lib/gudang/aturan";
+import { id as idSah, teks } from "@/lib/gudang/aturan";
 import { bacaKiriman, galat, jawab } from "@/lib/hr/rute";
 import { paragraf } from "@/lib/hr/setelan";
 import { resolveRequestPermissions } from "@/lib/rbac/resolve";
@@ -27,7 +27,7 @@ export async function GET(req: Request) {
         const gate = await resolveRequestPermissions(req);
         if (gate.response) return gate.response;
         const q = new URL(req.url).searchParams, a = aktorAturan(gate.session.user, gate.perms), hariIni = hariIniWita(), akun = { hariIni, hak: hak(a) };
-        if (q.has("id")) { const r = /^[0-9a-f-]{36}$/i.test(q.get("id") ?? "") ? await rincianAturan(a, q.get("id")!, hariIni) : null; return r ? jawab({ ...akun, ...r }) : galat(404, "Aturan itu tidak ditemukan, atau bukan untuk Anda."); }
+        if (q.has("id")) { const i = idSah(q.get("id")), r = i ? await rincianAturan(a, i, hariIni) : null; return r ? jawab({ ...akun, ...r }) : galat(404, "Aturan itu tidak ditemukan, atau bukan untuk Anda."); }
         if (q.has("cari")) { const o = q.get("cari"), kata = teks(q.get("kata"), 100); return !a.susun ? SUSUN() : !objekSah(o) || kata.length < 3 ? galat(400, "Tulis paling sedikit tiga huruf.") : jawab({ rows: await cariCatatan(o, kata, hariIni) }); }
         switch (q.get("bagian") ?? "tugas") {
             case "tugas": return jawab({ ...akun, ...await tugasAturan(a) });

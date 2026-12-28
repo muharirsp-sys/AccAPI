@@ -6342,6 +6342,8 @@ DO $pt$ BEGIN
           penerima_nama text,
           mulai         date NOT NULL,
           sampai        date,
+          potong_id     uuid,
+          sampai_semula date,
           contoh        jsonb NOT NULL DEFAULT '[]',
           boleh_kecuali boolean NOT NULL DEFAULT false,
           boleh_ganti   boolean NOT NULL DEFAULT false,

@@ -155,8 +155,8 @@ export function langkahAturan(r: Dasar, a: AktorAturan, hariIni: string): Langka
     const k = keadaanAturan(r, hariIni), milik = r.olehId === a.id, hidup = k === "berlaku" || k === "nanti";
     return [
         ...(k === "draf" && milik && a.susun ? ["ubah", "ajukan", "batal"] as const : []), ...(k === "ajukan" && milik ? ["tarik"] as const : []),
-        // Penyusun tidak bisa mengesahkan rancangannya sendiri.
-        ...(k === "ajukan" && a.sahkan && !milik ? ["putus"] as const : []), ...(hidup && r.bolehKecuali && a.susun ? ["kecuali"] as const : []), ...(hidup && (a.sahkan || r.pemilikId === a.id) ? ["henti"] as const : []), ...(a.susun && k !== "draf" && k !== "ajukan" ? ["salin"] as const : []),
+        // Penyusun tidak bisa mengesahkan rancangannya sendiri. Sebagai penanggung jawab ia juga tidak bisa menghentikan sendiri yang sudah disahkan orang lain.
+        ...(k === "ajukan" && a.sahkan && !milik ? ["putus"] as const : []), ...(hidup && r.bolehKecuali && a.susun ? ["kecuali"] as const : []), ...(hidup && (a.sahkan || (r.pemilikId === a.id && !milik)) ? ["henti"] as const : []), ...(a.susun && k !== "draf" && k !== "ajukan" ? ["salin"] as const : []),
     ];
 }
 export const lihatAturan = (r: Pick<Dasar, "pemilikId">, a: AktorAturan) => a.lihat || r.pemilikId === a.id;

@@ -1,6 +1,6 @@
 /*
  * Tujuan: Menjalankan aturan yang sudah disahkan tiap jam di luar jam sinkron, supaya yang kena sudah siap sebelum layarnya dibuka (owner Q824, Q831). Satu aturan yang gagal tidak menghentikan yang lain, dan hasil sebelumnya tetap tampil dengan sebabnya.
- * Caller: instrumentation.ts. Uji: ./aturan-pg.test.ts. Dependensi: ./{aturan,db,mesin}, lib/kas/jadwal (sibuk), lib/otomatis/catat. Main Functions: jalankanAturan, putaranAturan, mulaiJadwalAturan. Side Effects: tulis aturan_kena, aturan.jalan, sync_state modul `aturan`.
+ * Caller: instrumentation.ts, ./db (sesudah disahkan). Uji: ./aturan-pg.test.ts. Dependensi: ./{aturan,db,mesin}, lib/kas/jadwal (sibuk), lib/otomatis/catat. Main Functions: jalankanAturan, jalankanSegera, putaranAturan, mulaiJadwalAturan. Side Effects: tulis aturan_kena, aturan.jalan, sync_state modul `aturan`.
  */
 import { and, eq, isNull, notInArray, sql } from "drizzle-orm";
 import { aturan, aturanKena, syncState } from "@/db/schema";
@@ -32,6 +32,10 @@ async function jalankanSatu(r: Aturan, hariIni: string): Promise<HasilJalan> {
         await tx.update(A).set({ jalan: hasil }).where(eq(A.id, r.id));
         return hasil;
     });
+}
+/** Satu versi yang baru disahkan. Bila gagal atau belum mulai, menunggu putaran berikutnya. */
+export async function jalankanSegera(id: string, hariIni: string) {
+    try { const r = (await sedangBerlaku(hariIni)).find((x) => x.id === id); if (r) await jalankanSatu(r, hariIni); } catch (e) { console.error("[aturan] segera", sebabGalat(e)); }
 }
 /** Nomor aturan yang belum bisa dihitung atau terlalu luas. */
 // ponytail: tiap aturan membaca datanya sendiri. Bila aturannya puluhan, satukan yang objeknya sama dalam satu kueri.

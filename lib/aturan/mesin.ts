@@ -12,8 +12,8 @@ import { BATAS_ATURAN, KOLOM, bertemu, penuhi, samaSyarat, type IsiCatatan, type
 
 export type Aturan = typeof aturan.$inferSelect;
 type Baca = Pick<Tx, "execute">;
-/** Sama dengan `baku` di ./aturan. */
-const kata = (k: SQL) => sql`upper(btrim(regexp_replace(coalesce(${k}, ''), '[[:space:]]+', ' ', 'g')))`;
+/** Sama dengan `baku` di ./aturan, termasuk jenis spasi yang tidak dikenal [[:space:]] di Postgres. */
+const kata = (k: SQL) => sql`upper(btrim(regexp_replace(coalesce(${k}, ''), '[[:space:]\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+', ' ', 'g')))`;
 /** Tanggal di salinan faktur berupa teks DD/MM/YYYY; yang bentuknya lain dianggap tidak ada. */
 const tgl = (k: SQL) => sql`(CASE WHEN ${k} ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$' THEN to_date(${k}, 'DD/MM/YYYY') END)`;
 /** Tidak pernah di bawah nol; yang tanggalnya tidak ada tetap kosong (GREATEST mengabaikan NULL). */

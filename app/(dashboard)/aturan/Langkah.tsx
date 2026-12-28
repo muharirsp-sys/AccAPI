@@ -13,6 +13,7 @@ import { Button } from "@/components/fiori/core";
 import { BATAS_ATURAN as B, OBJEK, teksMasa } from "@/lib/aturan/aturan";
 import type { BarisKecuali, BarisKena } from "@/lib/aturan/lihat";
 import { geser } from "@/lib/hr/aturan";
+import { tanggalWita } from "@/lib/tampil";
 import { CariCatatan, tindak, titik, type Temuan } from "./bersama";
 import type { DataRinci } from "./Rinci";
 
@@ -42,8 +43,8 @@ const TULISAN = {
     henti: { judul: "Hentikan", label: "Alasan menghentikan", wajib: true, isi: "alasan", jadi: "Aturan dihentikan." }, cabut: { judul: "Cabut pengecualian", label: "Alasan mencabut", wajib: true, isi: "alasan", jadi: "Pengecualian dicabut." },
 } as const;
 function Tulisan({ nama, d, x, jaga, onTutup, onJadi }: Prop & { nama: keyof typeof TULISAN }) {
-    const t = TULISAN[nama], [isi, setIsi] = useState(""), berjalan = d.versi.find((v) => v.id !== d.r.id && (v.keadaan === "berlaku" || v.keadaan === "nanti")), telat = d.r.mulai < d.hariIni;
-    const ket = nama === "sahkan" ? `${teksMasa(telat ? { ...d.r, mulai: d.hariIni } : d.r)}.${telat ? " Tanggal mulai yang ditulis sudah lewat, jadi berlaku sejak hari ini." : ""}${berjalan ? ` Versi ${berjalan.ke} berhenti sehari sebelumnya.` : ""}` : nama === "henti" ? `Pemeriksaannya berhenti dan ${d.r.tindakan === "tugas" ? "tugas yang belum ditangani ditutup" : "tandanya hilang dari layar"}. Riwayatnya tetap tersimpan.` : nama === "cabut" ? `${x!.nama} diperiksa lagi seperti yang lain mulai pemeriksaan berikutnya.` : undefined;
+    const t = TULISAN[nama], [isi, setIsi] = useState(""), berjalan = d.versi.find((v) => v.id !== d.r.id && (v.keadaan === "berlaku" || v.keadaan === "nanti")), kini = d.versi.find((v) => v.id !== d.r.id && v.keadaan === "berlaku"), nanti = d.versi.find((v) => v.id !== d.r.id && v.keadaan === "nanti"), telat = d.r.mulai < d.hariIni;
+    const ket = nama === "sahkan" ? `${teksMasa(telat ? { ...d.r, mulai: d.hariIni } : d.r)}.${telat ? " Tanggal mulai yang ditulis sudah lewat, jadi berlaku sejak hari ini." : ""}${berjalan ? ` Versi ${berjalan.ke} berhenti sehari sebelumnya.` : ""}${d.r.sampai ? ` Sesudah ${tanggalWita(d.r.sampai)} tidak ada versi yang berlaku sampai dibuat versi baru.` : ""}` : nama === "henti" ? (d.keadaan === "nanti" ? `Versi ini belum mulai.${kini ? ` Versi ${kini.ke} yang sekarang berlaku tetap berjalan.` : ""}` : `Pemeriksaannya berhenti dan ${d.r.tindakan === "tugas" ? "tugas yang belum ditangani ditutup" : "tandanya hilang dari layar"}. Riwayatnya tetap tersimpan.${nanti ? ` Versi ${nanti.ke} tetap mulai ${tanggalWita(nanti.mulai)}. Hentikan juga versi itu bila tidak ingin berlaku.` : ""}`) : nama === "cabut" ? `${x!.nama} diperiksa lagi seperti yang lain mulai pemeriksaan berikutnya.` : undefined;
     return (
         <DialogIsian jaga={jaga} terisi={isi !== ""} open onClose={onTutup} title={`${t.judul} ${nama === "cabut" ? `untuk ${x!.nama}` : `${d.r.nomor} versi ${d.r.ke}`}`} description={ket} tone={nama === "henti" || nama === "cabut" ? "negative" : "primary"} confirmLabel={nama === "cabut" ? "Cabut pengecualian" : TOMBOL[nama]} cancelLabel="Kembali" confirmDisabled={t.wajib && isi.trim().length < ALASAN ? "Tulis penjelasannya" : undefined}
             onConfirm={async () => { if (nama === "cabut") await tindak("cabutKecuali", { id: x!.id, versi: x!.versi, alasan: isi }); else await tindak(nama, { ...inti(d), [t.isi]: isi }); onJadi(t.jadi); }}>

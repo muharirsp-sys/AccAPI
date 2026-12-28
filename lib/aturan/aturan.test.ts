@@ -38,6 +38,6 @@ test("pengajuan ditahan selama contohnya salah, bertabrakan, atau terlalu banyak
 });
 test("penyusun tidak bisa mengesahkan rancangannya sendiri, dan pemilik bisa menghentikan aturannya", () => {
     const r = { status: "ajukan" as const, mulai: "2028-02-01", sampai: null, olehId: "ani", pemilikId: "budi", bolehKecuali: true }, a = (id: string, x: Partial<AktorAturan> = {}): AktorAturan => ({ id, nama: id, lihat: true, susun: true, sahkan: true, ...x });
-    assert.deepEqual(langkahAturan(r, a("ani"), "2028-02-10"), ["tarik"]); assert.deepEqual(langkahAturan(r, a("citra"), "2028-02-10"), ["putus"]); assert.deepEqual(langkahAturan({ ...r, status: "sah" }, a("budi", { susun: false, sahkan: false }), "2028-02-10"), ["henti"]);
+    assert.deepEqual(langkahAturan(r, a("ani"), "2028-02-10"), ["tarik"]); assert.deepEqual(langkahAturan(r, a("citra"), "2028-02-10"), ["putus"]); assert.deepEqual(langkahAturan({ ...r, status: "sah" }, a("budi", { susun: false, sahkan: false }), "2028-02-10"), ["henti"]); assert.deepEqual(langkahAturan({ ...r, status: "sah", pemilikId: "ani", bolehKecuali: false }, a("ani", { sahkan: false }), "2028-02-10"), ["salin"], "penyusun yang juga penanggung jawab tidak bisa menghentikannya sendiri");
     assert.deepEqual(langkahAturan({ ...r, status: "sah" }, a("ani", { sahkan: false }), "2028-02-10"), ["kecuali", "salin"]); assert.deepEqual(langkahAturan({ ...r, status: "sah", sampai: "2028-02-05" }, a("ani"), "2028-02-10"), ["salin"]); assert.deepEqual(langkahAturan({ ...r, status: "draf" }, a("citra"), "2028-02-10"), []);
 });

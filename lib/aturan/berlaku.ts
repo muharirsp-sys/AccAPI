@@ -21,7 +21,7 @@ import { baris, daftarAturan } from "@/lib/gudang/db";
 import { muatSetelan as setelanHr } from "@/lib/hr/setelan";
 import { getBranchNilaiJual, getGtAoTargetMode, getKonstantaBerlabel } from "@/lib/insentif-settings";
 import { KONSTANTA_FIELDS } from "@/lib/insentif-konstanta";
-import { BATAS as BATAS_KAS } from "@/lib/kas/aturan";
+import { BATAS as BATAS_KAS, IZIN_KAS_SEMUA } from "@/lib/kas/aturan";
 import { muatSetelan as setelanKas } from "@/lib/kas/db";
 import { GIRO_TENGGANG } from "@/lib/kasir/giro";
 import { ALASAN_BUKA_MIN, batasKunci } from "@/lib/kasir/rekonsiliasi";
@@ -40,7 +40,7 @@ import { NAIK_PERSEN } from "@/lib/pemasok/aturan";
 import { BAWAAN } from "@/lib/pembelian/aturan";
 import { muatAturan } from "@/lib/pembelian/db";
 import { HARI_KIRIM } from "@/lib/pengiriman/aturan";
-import { UJI, UJI_SAH, batasUji } from "@/lib/periksa/aturan";
+import { IZIN_PERIKSA, UJI, UJI_SAH, batasUji } from "@/lib/periksa/aturan";
 import { muatSetelan as setelanPeriksa } from "@/lib/periksa/setelan";
 import { HARI_WAKIL, MAKS_MASSAL } from "@/lib/persetujuan/aturan";
 import { OWNER, PPN, TOLERANCE, TOLERANSI_NOTA } from "@/lib/principal-validation";
@@ -51,6 +51,7 @@ import { sebabGalat } from "@/lib/sebab-galat";
 import { MASA_HARI } from "@/lib/stok/aturan";
 import { JARAK_JAUH_M } from "@/lib/supervisor-review/kontrak";
 import { MENIT_SINGKAT } from "@/lib/supervisor-review/kontrol";
+import { IZIN_UMUM_SEMUA } from "@/lib/umum/aturan";
 import { muatSetelan as setelanUmum } from "@/lib/umum/dasar";
 import type { Kelompok } from "./aturan";
 
@@ -64,7 +65,9 @@ type Per = Partial<Record<Kelompok, BarisBerlaku[]>>;
 /** Tiap bagian dibaca sendiri: satu yang gagal tidak menghilangkan yang lain. `izin` menyembunyikan angka yang memang tertutup di layar asalnya. */
 export async function daftarBerlaku(izin: ReadonlySet<string>, hariIni: string): Promise<{ isi: Record<Kelompok, BarisBerlaku[]>; gagal: string[] }> {
     const gagal: string[] = [], isi = { harga: [], kredit: [], persediaan: [], pembelian: [], pembayaran: [], klaim: [], retur: [], setuju: [], kpi: [], kunjungan: [], kasir: [], kasus: [], karyawan: [], dokumen: [], buku: [] } as Record<Kelompok, BarisBerlaku[]>;
-    const manajemen = IZIN_MANAJEMEN_SEMUA.some((k) => izin.has(k));
+    const boleh = (k: readonly string[]) => k.some((x) => izin.has(x)), manajemen = boleh(IZIN_MANAJEMEN_SEMUA);
+    /** Angka yang layar asalnya tertutup bagi akun ini disebut ada, tanpa nilainya. */
+    const nilai = (k: readonly string[], layar: string, n: string | null) => (n === null || boleh(k) ? n : `Nilainya hanya terbuka di ${layar}`);
     const bagian: [string, () => Promise<Per> | Per][] = [
         ["Promo", async () => {
             const [p] = await baris<{ aturan: number; surat: number }>(sql`SELECT count(*)::int AS aturan, count(DISTINCT surat_program)::int AS surat FROM promo_rule WHERE active AND (period_start IS NULL OR period_start <= ${hariIni}::date) AND (period_end IS NULL OR period_end >= ${hariIni}::date)`);
@@ -94,7 +97,7 @@ export async function daftarBerlaku(izin: ReadonlySet<string>, hariIni: string):
         ] }; }],
         ["Pembayaran", async () => { const k = await setelanKas(), ke = di("Kas dan Bank", "/kas-bank"); return { pembayaran: [
             b("Lebih bayar yang dicatat otomatis", `Sampai ${rp(BATAS_LEBIH_BAYAR)} tiap faktur`, "Kelebihannya dijurnal. Di atas itu pelunasannya ditolak supaya diperiksa."), b("Kurang bayar yang dianggap pembulatan", `Sampai ${rp(BATAS_PEMBULATAN)} tiap faktur`, "Di atas itu sisanya harus dijelaskan dengan potongan."), b("Beda nilai invoice dan LPB yang diberi tanda", `Mulai ${rp(SELISIH_MIN)}`, "Di bawah itu dianggap pembulatan."),
-            b("Saldo paling sedikit di rekening", k.minimum === null ? null : rp(k.minimum), "Dipakai Kas dan Bank untuk mengingatkan sebelum uangnya kurang.", ke), b("Konfirmasi saldo rekening", `Tiap ${hari(BATAS_KAS.konfirmasi)}`, "Saldo yang lebih lama diminta diperbarui."), b("Utang yang diduga sudah dibayar", `Lewat jatuh tempo ${hari(BATAS_KAS.utangLama)}`, "Dipisahkan dari perkiraan kas sampai diperiksa."),
+            b("Saldo paling sedikit di rekening", nilai(IZIN_KAS_SEMUA, "Kas dan Bank", k.minimum === null ? null : rp(k.minimum)), "Dipakai Kas dan Bank untuk mengingatkan sebelum uangnya kurang.", ke), b("Konfirmasi saldo rekening", `Tiap ${hari(BATAS_KAS.konfirmasi)}`, "Saldo yang lebih lama diminta diperbarui."), b("Utang yang diduga sudah dibayar", `Lewat jatuh tempo ${hari(BATAS_KAS.utangLama)}`, "Dipisahkan dari perkiraan kas sampai diperiksa."),
         ] }; }],
         ["Klaim", () => ({ klaim: [
             b("Batas waktu persetujuan OFF Program", `${hari(SLA_DAYS.smApproval)} kerja tiap langkah`, `Perbaikan pengajuan ${hari(SLA_DAYS.revisionAfterReturn)} kerja, pembayaran sesudah batas klaim ${hari(SLA_DAYS.paymentAfterDeadline)} kerja.`), b("Dana yang hampir habis masa pakainya", `${hari(BATAS_DANA.hampir)} sebelumnya`, "Muncul sebagai pengingat di Dana Marketing."), b("Beda tanggal dengan laporan principal", `Sampai ${hari(BATAS_DANA.bedaHari)}`, "Masih dianggap transaksi yang sama."),
@@ -102,7 +105,7 @@ export async function daftarBerlaku(izin: ReadonlySet<string>, hariIni: string):
         ] })],
         ["Retur", () => ({ retur: [b("Masa berlaku persetujuan retur", hari(HARI_BERLAKU), `Bisa diperpanjang petugas, paling lama ${hari(HARI_BERLAKU_MAKS)}.`, undefined, true), b("Retur dikunci tiap divisi", `${Object.keys(SERI_DIVISI).length} seri nomor`, "Divisi retur dibaca dari seri nomornya, jadi retur satu divisi tidak bisa memotong nota divisi lain.")] })],
         ["Persetujuan", async () => { const s = await setelanUmum(), ke = di("Urusan Umum", "/umum?bagian=atur"); return { setuju: [
-            b("Pembelian kantor yang cukup disetujui petugas", s.batas === null ? null : `Sampai ${rp(s.batas)}`, "Di atas itu butuh persetujuan pimpinan.", ke), b("Pembelian kantor mendesak", s.batasMendesak === null ? null : `Sampai ${rp(s.batasMendesak)}`, "Batas untuk pembelian yang ditandai mendesak.", ke), b("Pembelian yang butuh beberapa penawaran", s.tawar ? `Mulai ${rp(s.tawar.dari)}, minimal ${s.tawar.jumlah} penawaran` : null, "Penawarannya dibandingkan sebelum dipilih.", ke),
+            b("Pembelian kantor yang cukup disetujui petugas", nilai(IZIN_UMUM_SEMUA, "Urusan Umum", s.batas === null ? null : `Sampai ${rp(s.batas)}`), "Di atas itu butuh persetujuan pimpinan.", ke), b("Pembelian kantor mendesak", nilai(IZIN_UMUM_SEMUA, "Urusan Umum", s.batasMendesak === null ? null : `Sampai ${rp(s.batasMendesak)}`), "Batas untuk pembelian yang ditandai mendesak.", ke), b("Pembelian yang butuh beberapa penawaran", nilai(IZIN_UMUM_SEMUA, "Urusan Umum", s.tawar ? `Mulai ${rp(s.tawar.dari)}, minimal ${s.tawar.jumlah} penawaran` : null), "Penawarannya dibandingkan sebelum dipilih.", ke),
             b("Penunjukan pengganti", `Paling lama ${hari(HARI_WAKIL)}`, "Berakhir sendiri, atau saat izin orang yang diwakili dicabut."), b("Menyetujui banyak sekaligus", `Paling banyak ${MAKS_MASSAL}`, "Hanya untuk pengajuan yang tidak menyangkut uang."),
         ] }; }],
         ["KPI", async () => { const [mode, k, jual] = await Promise.all([getGtAoTargetMode(), getKonstantaBerlabel(), getBranchNilaiJual()]), ke = di("Pengaturan Insentif", "/insentif-sales/pengaturan"); return { kpi: [
@@ -123,7 +126,7 @@ export async function daftarBerlaku(izin: ReadonlySet<string>, hariIni: string):
             b("Perubahan penghasilan yang harus dijelaskan", `${UBAH_PERSEN}% atau lebih`, "Dibandingkan dengan gajian sebelumnya."),
         ] }; }],
         ["Dokumen", () => ({ dokumen: [b("Pengingat dokumen hampir habis", `${TAHAP_INGAT.join(", ")} hari sebelumnya`, "Untuk kontrak, izin, dan langganan."), b("Harga pemasok naik", `${NAIK_PERSEN}% atau lebih`, "Dibandingkan dengan harga biasanya dari pembelian sebelumnya, dan harus dijelaskan.")] })],
-        ["Pemeriksaan", async () => { const s = await setelanPeriksa(), ke = di("Pemeriksaan", "/pemeriksaan"); return { buku: UJI_SAH.map((k) => { const x = batasUji(k), n = s.batas[k]; return b(UJI[k].nama, s.mati.includes(k) ? "Dimatikan" : x && n !== undefined ? ("uang" in x && x.uang ? rp(n) : n.toLocaleString("id-ID")) : "Diperiksa", x ? `${x.nama}.` : UJI[k].kenapa, ke); }) }; }],
+        ["Pemeriksaan", async () => { const ke = di("Pemeriksaan", "/pemeriksaan"); if (!izin.has(IZIN_PERIKSA.lihat)) return { buku: [b("Pemeriksaan otomatis", `${UJI_SAH.length} pemeriksaan`, "Yang diperiksa dan batasnya hanya terbuka di layar Pemeriksaan.", ke)] }; const s = await setelanPeriksa(); return { buku: UJI_SAH.map((k) => { const x = batasUji(k), n = s.batas[k]; return b(UJI[k].nama, s.mati.includes(k) ? "Dimatikan" : x && n !== undefined ? ("uang" in x && x.uang ? rp(n) : n.toLocaleString("id-ID")) : "Diperiksa", x ? `${x.nama}.` : UJI[k].kenapa, ke); }) }; }],
         ["Tutup Buku", async () => { const s = await setelanBuku(), ke = di("Tutup Buku", "/tutup-buku"); return { buku: [b("Syarat mengesahkan bulan", `${Object.keys(s.syarat).length + s.orang.length} syarat`, "Yang dihitung sendiri dan yang dinyatakan orang.", ke), b("Sisa di akun perantara", `Paling lama ${hari(UMUR_PERANTARA)}`, `${Object.keys(s.perantara).length} akun dipantau. Tiap akun bisa punya batas sendiri.`, ke)] }; }],
         ["Manajemen", async () => { if (!manajemen) return {}; const s = await setelanManajemen(); return { harga: [b("Batas untung kotor tiap divisi", Object.keys(s.batas).length ? `${Object.keys(s.batas).length} divisi sudah diisi` : null, "Divisi yang untungnya di bawah batas ini diberi tanda.", di("Manajemen", "/manajemen"))] }; }],
     ];
