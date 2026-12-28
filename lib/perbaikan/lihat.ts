@@ -37,7 +37,7 @@ export async function rincianUsulan(a: AktorPerbaikan, id: string, hariIni: stri
         db.select({ id: L.id, ket: L.action, oleh: L.actorName, pada: L.createdAt }).from(L).where(and(eq(L.entity, "perbaikan"), eq(L.entityId, id))).orderBy(desc(L.createdAt)).limit(100),
         langkah.some((l) => l === "putus" || l === "atur" || l === "buka") ? orang() : [], langkah.includes("putus") ? db.select().from(P).where(and(ne(P.id, id), inArray(P.status, ["usul", "jalan", "terap"]))).orderBy(desc(P.diajukanPada)).limit(500) : []]);
     const ringkas = (x: Usulan) => ({ id: x.id, nomor: x.nomor, judul: x.judul, status: x.status });
-    return { r: baru, langkah, anak, calon, mirip: mirip(r, lain).map(ringkas), lain: lain.map(ringkas), sesudah: langkah.includes("nilai") ? await ukurSesudah(r, hariIni) : null, riwayat: jejak.map((j) => ({ id: j.id, ket: j.ket, oleh: j.oleh ?? "", pada: j.pada.toISOString() })) };
+    return { r: baru, langkah: baru.gabungan ? langkah.filter((l) => l !== "tarik") : langkah, anak, calon, mirip: mirip(r, lain).map(ringkas), lain: lain.map(ringkas), sesudah: langkah.includes("nilai") ? await ukurSesudah(r, hariIni) : null, riwayat: jejak.map((j) => ({ id: j.id, ket: j.ket, oleh: j.oleh ?? "", pada: j.pada.toISOString() })) };
 }
 export type RincianUsulan = NonNullable<Awaited<ReturnType<typeof rincianUsulan>>>;
 /** Untuk Beranda dan Halaman Saya. */

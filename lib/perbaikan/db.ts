@@ -55,6 +55,8 @@ export async function ajukan(v: Isian, a: AktorPerbaikan): Promise<object | Tola
     });
 }
 export const tarik = (v: Isian, a: AktorPerbaikan) => ubah(v, a, "tarik", async (tx, r) => {
+    // Usulan orang lain yang sudah digabung ke sini ikut hilang dari penilaian bila yang ini ditarik.
+    if ((await tx.select({ id: P.id }).from(P).where(eq(P.gabungKe, r.id)).limit(1)).length) return tolak(409, "Usulan orang lain sudah digabung ke sini, jadi tidak bisa ditarik. Sampaikan ke penilainya bila sudah tidak perlu.");
     await simpan(tx, r, { status: "batal" });
     await jejak(tx, r.id, "Ditarik pengusulnya", a);
     return { id: r.id };

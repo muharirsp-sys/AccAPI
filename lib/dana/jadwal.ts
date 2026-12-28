@@ -11,30 +11,32 @@ import { tambahHari } from "@/lib/form-kontrol/saran-stok";
 import { baris } from "@/lib/gudang/db";
 import { sibuk } from "@/lib/kas/jadwal";
 import { hitungPrincipal } from "@/lib/profil-principal/hitung";
-import { terjadwal } from "@/lib/otomatis/catat";
+import { pelangkah, terjadwal } from "@/lib/otomatis/catat";
 import { sebabGalat } from "@/lib/sebab-galat";
 import { bacaBeli, bacaToko, hariToko } from "./cermin";
 import { salinPemasok } from "@/lib/pemasok/cermin";
 import { kaitkanOtomatis } from "./db";
 
 const JEDA_MS = 10 * 60_000, HITUNG_MS = 3 * 3_600_000, /** Tanggal pelunasan dan pembayaran pemasok yang dibaca tiap putaran. */ MAKS = { hari: 3, bayar: 40 };
-export async function putaranDana(kini = Date.now(), buka = resolveSyncCredentials): Promise<string[]> {
-    const gagal: string[] = [], hariIni = hariIniWita(), dasar = tambahHari(hariIni, -1), langkah = async (nama: string, f: () => Promise<unknown>) => { try { await f(); } catch (e) { gagal.push(nama); console.error(`[dana] ${nama} gagal`, sebabGalat(e)); } };
+const putar = pelangkah("dana");
+export async function putaranDana(kini = Date.now(), buka = resolveSyncCredentials): Promise<string[] | null> {
+    const { langkah, salah, baik, hasil } = putar(), hariIni = hariIniWita(), dasar = tambahHari(hariIni, -1);
     await langkah("angka principal", async () => {
         const [r] = await baris<{ pada: string | null; sampai: string | null }>(sql`SELECT max(dihitung_pada) AS pada, max(sampai)::text AS sampai FROM principal_angka`);
         if (!r?.pada || r.sampai !== dasar || kini - new Date(r.pada).getTime() >= HITUNG_MS) await hitungPrincipal(dasar);
     });
     await langkah("sumber dana otomatis", () => kaitkanOtomatis(hariIni));
-    if (sibuk(kini)) return gagal;
+    if (sibuk(kini)) return hasil();
     const { creds, error } = await buka().catch((e) => ({ creds: null, error: sebabGalat(e) }));
-    if (!creds) { console.error(`[dana] Accurate dilewati: ${error}`); return gagal; }
+    if (!creds) { salah("masuk Accurate", error); return hasil(); }
+    baik("masuk Accurate");
     await langkah("daftar pemasok", async () => {
         const [r] = await baris<{ pada: string | null }>(sql`SELECT max(dibaca_pada) AS pada FROM pemasok_accurate`);
         if (!r?.pada || kini - new Date(r.pada).getTime() >= HITUNG_MS) await salinPemasok(creds, new Date(kini));
     });
     await langkah("potongan pembayaran pemasok", () => bacaBeli(creds, hariIni, MAKS.bayar));
-    for (const t of await hariToko(hariIni, MAKS.hari).catch((e) => { gagal.push("tanggal kwitansi"); console.error("[dana] tanggal kwitansi gagal", sebabGalat(e)); return []; })) await langkah(`kwitansi toko ${t}`, () => bacaToko(creds, t));
-    return gagal;
+    for (const t of await langkah("tanggal kwitansi", () => hariToko(hariIni, MAKS.hari)) ?? []) await langkah(`kwitansi toko ${t}`, () => bacaToko(creds, t));
+    return hasil();
 }
 const g = globalThis as { __jadwalDana?: ReturnType<typeof setInterval>; __danaJalan?: boolean };
 export function mulaiJadwalDana() {

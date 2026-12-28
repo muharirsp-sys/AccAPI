@@ -380,11 +380,11 @@ test("penerimaan, modal kerja, dan telusur", { skip }, async () => {
 });
 test("jadwal: tanpa sesi Accurate yang lain tetap jalan, sekali sejam, dan perkiraan lama dilengkapi untuk dibandingkan", { skip }, async () => {
     await q(`INSERT INTO kasir_pelunasan_baca (database_id, tanggal, status, sebab, ditolak, mulai_pada, pemicu) VALUES ('db', $1, 'gagal', 'batas_laju', '[]', now() - interval '1 day', 'cron')`, [hari(-9)]);
-    assert.deepEqual(await jadwal.putaranKas(Date.now(), async () => { throw new Error("sambungan Accurate putus"); }), [], "yang tidak butuh Accurate tetap jalan");
+    assert.deepEqual(await jadwal.putaranKas(Date.now(), async () => { throw new Error("sambungan Accurate putus"); }), ["masuk Accurate"], "yang tidak butuh Accurate tetap jalan, tetapi sesinya disebut gagal");
     // Empat minggu lalu toko uji belum pernah membayar, jadi belum ada yang bisa diperkirakan.
     assert.deepEqual((await q(`SELECT DISTINCT dasar::text AS d FROM kas_ramal ORDER BY 1`)).map((r) => r.d), [hari(-8), hari(-1)]);
     const { rows: [r] } = await pool.query(`SELECT value FROM app_setting WHERE key = 'kas_ramal'`); assert.equal(JSON.parse(r.value).dasar, hari(-1));
-    await q(`DELETE FROM kas_ajuan`); assert.deepEqual(await jadwal.putaranKas(), []);
+    await q(`DELETE FROM kas_ajuan`); assert.deepEqual(await jadwal.putaranKas(), ["masuk Accurate"]);
     assert.equal((await q(`SELECT count(*)::int AS n FROM kas_ajuan`))[0].n, 0, "belum sejam, belum dibaca lagi");
     const a = await arus(7); assert.ok(a.ketepatan.length >= 1 && a.ketepatan.every((k: { nyata: number }) => k.nyata > 0));
     const j = await ok(get("lihat", "jumlah=1")); assert.ok(j.jumlah > 0);
