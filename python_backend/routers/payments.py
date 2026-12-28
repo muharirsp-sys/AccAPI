@@ -1561,8 +1561,9 @@ async def payments_cart_submit(request: Request):
         if belum_setor:
             return JSONResponse(status_code=409, content={"ok": False, "error": f"Ajukan ditolak: LPB belum dikonfirmasi disetor: {', '.join(belum_setor[:10])}."})
         sel_keys = {s(r.get("record_id", "")) for r in selected}
-        for rid in sel_keys:
-            lain = nomor_va_bentrok(db, va_of.get(rid, ""), sel_keys)
+        for rec in selected:
+            rid = s(rec.get("record_id", ""))
+            lain = nomor_va_bentrok(db, va_of.get(rid, ""), sel_keys, s(rec.get("principle", "")))
             if lain:
                 return JSONResponse(status_code=409, content={"ok": False, "error": f"No. VA {va_of[rid]} sudah dipakai rekaman {lain} di luar keranjang ini; satu VA dibayar satu kali. Ajukan bersama, atau periksa nomornya."})
         if method == "BANK_PANIN":

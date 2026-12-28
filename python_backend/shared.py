@@ -54,6 +54,7 @@ from payments import (
     lpb_upload_template_rows,
 )
 from principle_matcher import (
+    get_principle_match_key,
     normalize_principle_name,
     find_best_match,
     build_normalized_key_map,
@@ -2611,14 +2612,23 @@ def nomor_va_bersih(value: Any) -> str:
     return va
 
 
-def nomor_va_bentrok(db: Dict[str, Any], va: str, kecuali: Set[str]) -> Optional[str]:
+# Principal yang No. VA-nya tetap: satu nomor untuk semua tagihannya (owner 28 Des 2026: URC). Kunci = get_principle_match_key.
+_PRINCIPAL_VA_TETAP = frozenset({"pt urc indonesia"})
+
+
+def nomor_va_bentrok(db: Dict[str, Any], va: str, kecuali: Set[str], principle: str) -> Optional[str]:
     """Rekaman di luar pengajuan ini (bukan `kecuali`) yang sudah memakai nomor VA ini. Satu VA = satu pembayaran (boleh beberapa
-    invoice sekaligus); VA yang muncul lagi di pengajuan lain = salah salin atau dibayar dua kali."""
+    invoice sekaligus); VA yang muncul lagi di pengajuan lain = salah salin atau dibayar dua kali. Kecuali `principle` ber-VA tetap
+    (_PRINCIPAL_VA_TETAP): VA-nya sendiri boleh berulang; milik principal lain tetap bentrok."""
     if not va:
         return None
+    kunci = get_principle_match_key(s(principle))
     for key, rec in (db.get("lpb") or {}).items():
-        if s(key) not in kecuali and isinstance(rec, dict) and s(rec.get("nomor_va", "")) == va:
-            return s(rec.get("no_lpb", "")) or s(key)
+        if s(key) in kecuali or not isinstance(rec, dict) or s(rec.get("nomor_va", "")) != va:
+            continue
+        if kunci in _PRINCIPAL_VA_TETAP and get_principle_match_key(s(rec.get("principle", ""))) == kunci:
+            continue
+        return s(rec.get("no_lpb", "")) or s(key)
     return None
 
 
