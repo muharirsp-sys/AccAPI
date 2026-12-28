@@ -69,6 +69,27 @@ def e(s):
     return t.replace("→", '<font name="Symbol">→</font>').replace("≥", '<font name="Symbol">≥</font>')
 
 
+RANTAI = re.compile(r"(?<![\d.,])\d+(?:[.,]\d+)?%?(?:\s*\+\s*\d+(?:[.,]\d+)?%?)+(?<=%)")  # "8+2.5%", "5%+3%"
+
+
+def teks_benefit(b):
+    """Teks manfaat dengan persen di tiap angka diskon bertingkat: '8+2.5%' -> '8% + 2.5%' (pemilik 28 Des 2026, sama dengan Form
+    manual). Hanya bila angkanya = komponen persen yang dihitung, urutannya juga; paket '12+1' dan teks yang berbeda dari
+    komponennya (penjaga G11 menandainya) dibiarkan apa adanya."""
+    persen = [float(x["nilai"]) for x in b.get("komponen") or [] if str(x.get("satuan", "%")) == "%"]
+
+    def tulis(m):
+        angka = re.findall(r"\d+(?:[.,]\d+)?", m[0])
+        return " + ".join(f"{a}%" for a in angka) if [float(a.replace(",", ".")) for a in angka] == persen else m[0]
+    return RANTAI.sub(tulis, b["teks_tampilan"])
+
+
+def saluran(p):
+    """Channel program; surat yang tidak menyebut channel berlaku di GT & MT (pemilik 28 Des 2026, sama dengan Form manual)."""
+    c = (p["channel"] or "").strip()
+    return "GT & MT" if c.upper().replace("_", " ") in ("", "TIDAK TERCANTUM") else c
+
+
 def tgl(s, tahun=True):
     if not s:
         return None
@@ -198,7 +219,7 @@ def baris_seksi(ds, urut_master):
     kol = [k for k, _ in ds["kolom"]]
     lines = []
     for r, k, lapis in sorted(ds["rules"], key=lambda x: not x[0]["barang"]["kode_barang"]):  # rule tanpa kode terakhir
-        key, t = kunci_barang(r), r["benefit"]["teks_tampilan"]
+        key, t = kunci_barang(r), teks_benefit(r["benefit"])
         if not r["barang"]["kode_barang"]:  # rule tanpa kode ikut baris barang bernama sama, bila ada
             key = next((ln["key"] for ln in lines if (ln["barang"]["kelompok_barang"], ln["barang"]["nama_di_surat"])
                         == (r["barang"]["kelompok_barang"], r["barang"]["nama_di_surat"]) and k not in ln["sel"]), key)
@@ -280,7 +301,7 @@ def susun(doc):
             kel_prev = {r["barang"]["kelompok_barang"] for r, _, _ in prev["rules"]}
             if len(u["kolom"]) != 1 or prev["p"] is not u["p"] or not {r["barang"]["kelompok_barang"] for r, _, _ in u["rules"]} <= kel_prev:
                 continue
-            teks = {r["benefit"]["teks_tampilan"] for r, _, _ in u["rules"]}
+            teks = {teks_benefit(r["benefit"]) for r, _, _ in u["rules"]}
             if len(prev["kolom"]) < 6:
                 prev["kolom"].append((u["kolom"][0][0], u["kolom"][0][1]))
                 prev["rules"] += u["rules"]
@@ -299,7 +320,7 @@ def meta_blok(progs):
     p0 = progs[0]
     nama = os.path.commonprefix([p["nama_program"] for p in progs]).rstrip(" -(") if len(progs) > 1 else p0["nama_program"]
     nama = re.sub(r"\s*-\s*Channel$", "", nama) or p0["nama_program"]
-    chan = " & ".join(dict.fromkeys(c for p in progs for c in re.split(r"\s*&\s*", p["channel"] or "") if c))
+    chan = " & ".join(dict.fromkeys(c for p in progs for c in re.split(r"\s*&\s*", saluran(p)) if c))
 
     def outlet_teks(p):
         o = p["outlet"]
@@ -349,13 +370,13 @@ def _nilai(x, b):
 
 
 def per_beban(r, sell_in):
-    """Teks benefit satu rule -> {penanggung: teks}. Satu penanggung: teks tampilan apa adanya ('Rp1.000/PCS', '30+1 PCS').
+    """Teks benefit satu rule -> {penanggung: teks}. Satu penanggung: teks_benefit ('Rp1.000/PCS', '30+1 PCS', '8% + 2.5%').
     Campuran: nilai komponen per penanggung, urutan potongan dipertahankan di dalam kolomnya; bonus barang ikut principal."""
     b = r["benefit"]
     ks = b.get("komponen") or []
     kat = list(dict.fromkeys(kategori(x, sell_in) for x in ks)) or [kategori(None, sell_in)]
     if len(kat) == 1:
-        return {kat[0]: b["teks_tampilan"]}
+        return {kat[0]: teks_benefit(b)}
     out = {}
     for x in ks:
         out.setdefault(kategori(x, sell_in), []).append(_nilai(x, b))

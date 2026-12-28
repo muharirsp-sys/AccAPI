@@ -264,6 +264,9 @@ lama["programs"][0]["syarat_claim"]["dokumen"] = ["softcopy rekap ke support01/s
 s = sp.samakan_tulisan(d, M, lama)["programs"][0]
 assert d["item_rules"][0]["barang"]["kelompok_barang"] == "ANLENE" and s["sections"][0]["outlet_khusus"] is None, s
 assert s["sections"][0]["kolom"][0]["label"] == "Min. 2 CTN", s
+x = doc(rule(tipe="diskon_persen", bonus=None))
+x["item_rules"][0]["benefit"].update(teks_tampilan="8+2.5%", komponen=[{"nama": "Diskon", "nilai": n, "satuan": "%", "beban": "principal"} for n in (8, 2.5)])
+assert sp.samakan_tulisan(x, M)["item_rules"][0]["benefit"]["teks_tampilan"] == "8% + 2.5%", "Teks di Form di layar = yang tercetak (pemilik 28 Des 2026)"
 assert s["syarat_claim"]["dokumen"] == ["softcopy rekap ke support01/support02@g.com", "softcopy rekap ke support03/support02@g.com", "cover klaim"], s
 assert [f["tingkat"] for f in d["flags"] if "a@" in f["pesan"]] == ["info"], "salah baca '@' -> 'a@' dibetulkan dan dilaporkan"
 assert [f for f in d["flags"] if f["tingkat"] == "perlu_cek" and "support03@g.com" in f["pesan"] and "support01a" not in f["pesan"]], "email lain dari Summary lalu: ditanya, tidak diganti"

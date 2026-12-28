@@ -55,6 +55,7 @@ import httpx
 
 import summary_ai
 import summary_mistral
+from summary_program_form import teks_benefit
 from summary_store import JsonStore
 
 PROMPTS = Path(__file__).resolve().parent / "prompts"
@@ -642,7 +643,8 @@ def samakan_tulisan(d, m, contoh=None):
     """Beda tulis yang tidak mengubah isi, disamakan dengan Form yang disetujui (diukur di 35 Form Okt-Des 2026): kelompok barang dari
     master dipisah koma; "kelipatan" tidak ditulis dua kali (label seksi dan kolom); outlet khusus yang hanya nama area seluruh distributor
     dikosongkan (L24; "Area Makassar khusus Hypermart" tetap); dokumen klaim memakai kalimat Summary terakhir hanya bila bedanya huruf
-    besar, tanda baca, atau kata sambung; catatan seksi tidak dicetak hanya bila kalimatnya sudah tertulis di bagian lain Form."""
+    besar, tanda baca, atau kata sambung; catatan seksi tidak dicetak hanya bila kalimatnya sudah tertulis di bagian lain Form;
+    Teks di Form memakai persen di tiap angka, sama dengan yang tercetak (teks_benefit)."""
     for r in d["item_rules"]:
         kel = list(dict.fromkeys(x["kelompok_barang"] for k in r["barang"]["kode_barang"] for x in m.get(k, [])[:1] if x["kelompok_barang"]))
         if kel and len(kel) <= 6 and not (r["barang"]["kelompok_barang"] or "").upper().startswith("ALL"):
@@ -676,6 +678,8 @@ def samakan_tulisan(d, m, contoh=None):
         if lama and (baru := _email(dok) - lama):  # alamat klaim ganti, atau salah baca OCR ("support01a@"): pemilik yang memutuskan
             d["flags"].append({"jenis": "tidak_konsisten", "tingkat": "perlu_cek", "program_id": pr["program_id"], "rule_id": None,
                                "pesan": f"Penjaga: alamat email klaim {', '.join(sorted(baru))} berbeda dari Summary terakhir ({', '.join(sorted(lama))}). Cocokkan dengan surat"})
+    for r in d["item_rules"]:  # terakhir: pemeriksaan catatan di atas membandingkan tulisan asli bacaan
+        r["benefit"]["teks_tampilan"] = teks_benefit(r["benefit"])
     return d
 
 
