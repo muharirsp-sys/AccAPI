@@ -13,13 +13,14 @@ import { requireCronSecret } from "@/lib/api-security";
 import { pantauDome } from "@/lib/dome651";
 import { bacaProses, putaranProsesDome } from "@/lib/dome651-proses";
 import { putaranFakturHeinz } from "@/lib/heinz-robot";
+import { rute } from "@/lib/otomatis/catat";
 
 export const runtime = "nodejs";
 export const maxDuration = 600;
 
 const pesan = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-export async function GET(request: Request) {
+export const GET = rute("dome", async (request) => {
     const gate = requireCronSecret(request);
     if (gate.response) return gate.response;
     if (String(process.env.DOME_ROBOT || "").trim().toLowerCase() === "mati") {
@@ -44,4 +45,4 @@ export async function GET(request: Request) {
     if (macet) console.log(`[DOME PROSES] MACET sejak ${macet.waktu}: ${macet.pesan} (menunggu Lanjutkan di layar Robot Heinz)`);
     const ok = !galatPantau && !faktur.galat.length && !proses?.berhenti && !macet;
     return NextResponse.json({ ok, proses, macet, faktur, pantau }, { status: ok ? 200 : 502 });
-}
+});

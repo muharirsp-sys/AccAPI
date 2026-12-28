@@ -10,6 +10,7 @@ import { resolveSyncCredentials } from "@/lib/accurate-session";
 import { db } from "@/lib/db";
 import { tambahHari } from "@/lib/form-kontrol/saran-stok";
 import { tandai } from "@/lib/gudang/cermin";
+import { terjadwal } from "@/lib/otomatis/catat";
 import { sebabGalat } from "@/lib/sebab-galat";
 import { bacaAjuan, bacaBayar, bacaSaldo, bacaUtang, lengkapiPelunasan } from "./cermin";
 import { cocokkanOtomatis } from "./mutasi-db";
@@ -48,7 +49,7 @@ export function mulaiJadwalKas() {
     g.__jadwalKas = setInterval(() => {
         if (g.__kasJalan) return;
         g.__kasJalan = true;
-        void putaranKas().catch((e) => console.error("[kas] jadwal gagal", sebabGalat(e))).finally(() => { g.__kasJalan = false; });
+        void terjadwal("kas", () => putaranKas()).catch((e) => console.error("[kas] jadwal gagal", sebabGalat(e))).finally(() => { g.__kasJalan = false; });
     }, JEDA_MS);
     g.__jadwalKas.unref?.();
 }

@@ -6,6 +6,7 @@ import { sql } from "drizzle-orm";
 import { hariIniWita } from "@/lib/accurate-baca";
 import { baris } from "@/lib/gudang/db";
 import { sibuk } from "@/lib/kas/jadwal";
+import { terjadwal } from "@/lib/otomatis/catat";
 import { sebabGalat } from "@/lib/sebab-galat";
 import { UJI_SAH } from "./aturan";
 import { jalankanUji, modulUji } from "./uji";
@@ -22,7 +23,7 @@ export function mulaiJadwalPeriksa() {
     g.__jadwalPeriksa = setInterval(() => {
         if (g.__periksaJalan) return;
         g.__periksaJalan = true;
-        void putaranPeriksa().catch((e) => console.error("[periksa] jadwal gagal", sebabGalat(e))).finally(() => { g.__periksaJalan = false; });
+        void terjadwal("periksa", () => putaranPeriksa()).catch((e) => console.error("[periksa] jadwal gagal", sebabGalat(e))).finally(() => { g.__periksaJalan = false; });
     }, JEDA_MS);
     g.__jadwalPeriksa.unref?.();
 }

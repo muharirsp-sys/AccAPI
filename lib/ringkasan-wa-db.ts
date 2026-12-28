@@ -18,6 +18,7 @@ import { aoControlDaily, appSetting, kunjunganLuarRute, salesmanDailyReport, sal
 import { ruteSemuaSalesman } from "@/lib/form-kontrol/db";
 import { muatFormTagihan } from "@/lib/form-kontrol/nota-db";
 import { kunciNama } from "@/lib/form-kontrol/constants";
+import { terjadwal } from "@/lib/otomatis/catat";
 import { bacaGrupWa, pukulWita, susunPesanSm, susunPesanSpv, tanggalWita, waktunyaKirim, type BarisSales } from "@/lib/ringkasan-wa";
 
 const K_GRUP = "wa_ringkasan_grup", K_TGL = "wa_ringkasan_tanggal", K_HASIL = "wa_ringkasan_hasil";
@@ -161,8 +162,11 @@ export function mulaiJadwalRingkasanWa() {
             if (menang === null) return;
             sudah = t;
             if (!menang) return;
-            const h = await jalankanRingkasan(t, { pemicu: "jadwal 16.30" });
-            console.log(`[ringkasan-wa] ${t}: terkirim ${h.terkirim.length}, gagal ${h.gagal.length}, lewati ${h.lewati.length}`);
+            await terjadwal("ringkasan", async () => {
+                const h = await jalankanRingkasan(t, { pemicu: "jadwal 16.30" });
+                console.log(`[ringkasan-wa] ${t}: terkirim ${h.terkirim.length}, gagal ${h.gagal.length}, lewati ${h.lewati.length}`);
+                return h.gagal.length ? [`${h.gagal.length} pesan`] : [];
+            });
         }).catch((e) => console.error("[ringkasan-wa] gagal", e));
     }, 60_000);
     g.__jadwalRingkasanWa.unref?.();

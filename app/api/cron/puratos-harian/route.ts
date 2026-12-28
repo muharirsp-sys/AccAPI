@@ -9,13 +9,14 @@ import { NextResponse } from "next/server";
 import { requireCronSecret } from "@/lib/api-security";
 import { hariIniWita } from "@/lib/accurate-baca";
 import { jalankanPuratos } from "@/lib/puratos/jalankan";
+import { rute } from "@/lib/otomatis/catat";
 
 export const maxDuration = 3600;
 
 /** H-1 (WITA): laporan dikirim pagi untuk siklus yang berakhir kemarin. */
 const kemarinWita = () => new Date(Date.parse(`${hariIniWita()}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 
-export async function GET(req: Request) {
+export const GET = rute("puratos", async (req) => {
     const gate = requireCronSecret(req);
     if (gate.response) return gate.response;
     const q = new URL(req.url).searchParams;
@@ -26,4 +27,4 @@ export async function GET(req: Request) {
     } catch (e) {
         return NextResponse.json({ status: "gagal", galat: [(e as Error).message] }, { status: 409 });
     }
-}
+});

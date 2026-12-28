@@ -10,10 +10,11 @@ import { requireCronSecret } from "@/lib/api-security";
 import { resolveSyncCredentials } from "@/lib/accurate-session";
 import { SYNC_MODULE_NAMES, syncModule, type SyncModuleName } from "@/lib/sync";
 import { jalankanPulihLimitHendra, ringkasPulih } from "@/lib/pelanggan-hendra";
+import { rute } from "@/lib/otomatis/catat";
 
 export const maxDuration = 3600; // sync penuh bisa lama; jalan out-of-band, bukan request user
 
-export async function GET(req: Request) {
+export const GET = rute("sinkron", async (req) => {
     const gate = requireCronSecret(req);
     if (gate.response) return gate.response;
 
@@ -55,4 +56,4 @@ export async function GET(req: Request) {
         }
     }
     return NextResponse.json({ ok, results, ...(pulihLimitHendra ? { pulihLimitHendra } : {}) }, { status: ok ? 200 : 502 });
-}
+});

@@ -19,6 +19,7 @@ import { segarkanPeluang } from "./peluang-db";
 import { BULAN_ITEM_SUPER, awalSimpan, buangLama, hitungHari, jendelaBulan, kelengkapan, tanggalBasi } from "./omzet-barang";
 import { todayWita } from "@/lib/insentif-payment-date";
 import { catatRencana } from "@/lib/kpi/rencana-db";
+import { rangkai, terjadwal } from "@/lib/otomatis/catat";
 import { catatFrekuensiDiterapkan } from "@/lib/analisis-sales-db";
 import { sebabGalat } from "@/lib/sebab-galat";
 
@@ -118,16 +119,14 @@ export function mulaiJadwalItemSuper() {
         const jam = (kini.getUTCHours() + 8) % 24, hari = todayWita(kini);
         if (jam < 1 || jam > 4 || hari === sudah) return;
         sudah = hari;
-        void statusHitung(hari).then((s) => hitungUlangItemSuper("jadwal", hari, s.periodeDaftar !== s.periode || Number(hari.slice(8)) <= 5))
+        void terjadwal("super", () => rangkai("item-super", [
             // Peluang memakai omzet dan daftar item super yang baru saja dihitung.
-            .then(() => segarkanPeluang(hari))
-            .catch((e) => console.error("[item-super] jadwal gagal", e))
+            ["Item Super", async () => { const s = await statusHitung(hari); await hitungUlangItemSuper("jadwal", hari, s.periodeDaftar !== s.periode || Number(hari.slice(8)) <= 5); await segarkanPeluang(hari); }],
             // Rute dan target kemarin dicatat walau hitungan omzet gagal (P0.6): tanpa catatan ini mutasi JKS mengubah rencana tanggal yang lewat.
-            .then(() => catatRencana(hari))
-            .catch((e) => console.error("[rencana-kunjungan] gagal dicatat", e))
+            ["rencana kunjungan", () => catatRencana(hari)],
             // Hari JKS mulai memakai frekuensi yang disetujui = awal putaran yang ditinjau (P1.4).
-            .then(() => catatFrekuensiDiterapkan(hari))
-            .catch((e) => console.error("[frekuensi] gagal dicatat", sebabGalat(e)));
+            ["frekuensi kunjungan", () => catatFrekuensiDiterapkan(hari)],
+        ])).catch((e) => console.error("[item-super] jadwal gagal", sebabGalat(e)));
     }, 10 * 60_000);
     g.__jadwalItemSuper.unref?.();
 }

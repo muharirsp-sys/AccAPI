@@ -17,6 +17,7 @@ import { db } from "@/lib/db";
 import { requireCronSecret } from "@/lib/api-security";
 import { ensureSalesHistorySchema, salesClient } from "@/lib/sales-history/db";
 import { ALIAS_PRINCIPAL, fakturKeHistory, SUMBER_ACCURATE } from "@/lib/sales-history/accurate";
+import { rute } from "@/lib/otomatis/catat";
 
 export const runtime = "nodejs";
 export const maxDuration = 3600;
@@ -29,7 +30,7 @@ const GILIRAN_MAKS_MS = 250;
 const beriGiliran = (ms: number) => new Promise<void>((r) => (ms >= 1 ? setTimeout(r, Math.min(GILIRAN_MAKS_MS, ms)) : setImmediate(r)));
 type Baris = Record<string, unknown>;
 
-export async function GET(req: Request) {
+export const GET = rute("riwayat", async (req) => {
     const gate = requireCronSecret(req);
     if (gate.response) return gate.response;
     const limit = Math.min(Math.max(Number(new URL(req.url).searchParams.get("limit")) || 150_000, POTONG), 300_000);
@@ -144,4 +145,4 @@ export async function GET(req: Request) {
         WHERE number LIKE 'INV/%' AND (synced_at, id) > (${at}::timestamptz, ${lastId})`)).rows[0]?.n ?? 0);
     console.log(`[SALES HISTORY ACCURATE] ${diperiksa} diperiksa, ${disalin} faktur (${barisItem} baris) disalin, ${takBerubah} tak berubah, ${dilewatiBerkas} milik berkas, ${tanpaRincian} tanpa rincian, ${sisa} sisa`);
     return NextResponse.json({ ok: true, diperiksa, disalin, barisItem, takBerubah, dilewatiBerkas, tanpaRincian, sisa, kursor: { at, lastId } });
-}
+});

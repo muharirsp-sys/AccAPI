@@ -13,6 +13,7 @@ import { appSetting, barangGantiNama, barangKemasan, barangSementara, barangSisa
 import { tanggalSah } from "@/lib/kasir/pembaca";
 import { muatDataResmi, wajibPrincipal } from "@/lib/principal/pemakai";
 import { polaLike } from "@/lib/order-cabang";
+import { terjadwal } from "@/lib/otomatis/catat";
 import { sebabGalat } from "@/lib/sebab-galat";
 import { namaLain } from "./nama-lain";
 import { isiSimpan, pintuAccurate, stokGudang, type Pintu } from "./accurate";
@@ -421,7 +422,7 @@ export function mulaiJadwalGantiNama() {
     w.__jadwalGantiNama = setInterval(() => {
         if (w.__gantiNamaJalan) return;
         w.__gantiNamaJalan = true;
-        void putaranGantiNama().catch((e) => console.error("[pusat-barang] ganti nama otomatis gagal", sebabGalat(e))).finally(() => { w.__gantiNamaJalan = false; });
+        void terjadwal("barang", async () => { await putaranGantiNama(); }).catch((e) => console.error("[pusat-barang] ganti nama otomatis gagal", sebabGalat(e))).finally(() => { w.__gantiNamaJalan = false; });
     }, 30 * 60_000);
     w.__jadwalGantiNama.unref?.();
 }

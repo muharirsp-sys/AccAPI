@@ -13,6 +13,7 @@ import { groupPermission, kasus, kasusBantuan, kasusDokumen, kasusEvent, kasusPe
 import { tulisJejak } from "@/lib/pemulihan/jejak";
 import { todayWita } from "@/lib/insentif-payment-date";
 import { bacaKalender } from "@/lib/kpi-sales-db";
+import { terjadwal } from "@/lib/otomatis/catat";
 import { sebabGalat } from "@/lib/sebab-galat";
 import { simpanPanduan } from "@/lib/super-ai/db";
 import { AKSI_SAH, BARU_MAKS, DICATAT_ORANG, DIVISI, DIVISI_SAH, ESKALASI, HARI_HAMBATAN, IZIN_ATUR, JENIS, JENIS_SAH, PRIORITAS, PRIORITAS_SAH, TEKS_MAKS, TEKS_MIN, bolehLihat, durasi, eskalasi, izinDivisi, masihBuka, menggantikan, menitKerja, perluDilihat, periksaAksi, petugasUntuk, susunHambatan,
@@ -452,7 +453,7 @@ export function mulaiJadwalKasus() {
     g.__jadwalKasus = setInterval(() => {
         if (g.__kasusJalan) return;
         g.__kasusJalan = true;
-        void putaranKasus().catch((e) => console.error("[kasus] jadwal gagal", sebabGalat(e))).finally(() => { g.__kasusJalan = false; });
+        void terjadwal("kasus", async () => { await putaranKasus(); return (await db.select({ jenis: S.jenis }).from(S).where(and(eq(S.aktif, true), isNotNull(S.galat)))).map((s) => JENIS[s.jenis].label); }).catch((e) => console.error("[kasus] jadwal gagal", sebabGalat(e))).finally(() => { g.__kasusJalan = false; });
     }, 5 * 60_000);
     g.__jadwalKasus.unref?.();
 }

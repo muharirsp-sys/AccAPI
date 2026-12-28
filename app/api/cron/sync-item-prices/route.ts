@@ -13,13 +13,14 @@
 import { NextResponse } from "next/server";
 import { syncItemPrices } from "@/lib/item-price-sync";
 import { requireCronSecret } from "@/lib/api-security";
+import { rute } from "@/lib/otomatis/catat";
 
 export const runtime = "nodejs";
 export const maxDuration = 3000;
 
 const DEFAULT_BATCH = 600;
 
-export async function GET(request: Request) {
+export const GET = rute("harga", async (request) => {
     const gate = requireCronSecret(request);
     if (gate.response) return gate.response;
 
@@ -30,4 +31,4 @@ export async function GET(request: Request) {
 
     const result = await syncItemPrices({ limit, restart });
     return NextResponse.json(result, { status: result.ok ? 200 : 502 });
-}
+});

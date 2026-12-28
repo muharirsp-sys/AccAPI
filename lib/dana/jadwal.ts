@@ -11,6 +11,7 @@ import { tambahHari } from "@/lib/form-kontrol/saran-stok";
 import { baris } from "@/lib/gudang/db";
 import { sibuk } from "@/lib/kas/jadwal";
 import { hitungPrincipal } from "@/lib/profil-principal/hitung";
+import { terjadwal } from "@/lib/otomatis/catat";
 import { sebabGalat } from "@/lib/sebab-galat";
 import { bacaBeli, bacaToko, hariToko } from "./cermin";
 import { salinPemasok } from "@/lib/pemasok/cermin";
@@ -41,7 +42,7 @@ export function mulaiJadwalDana() {
     g.__jadwalDana = setInterval(() => {
         if (g.__danaJalan) return;
         g.__danaJalan = true;
-        void putaranDana().catch((e) => console.error("[dana] jadwal gagal", sebabGalat(e))).finally(() => { g.__danaJalan = false; });
+        void terjadwal("dana", () => putaranDana()).catch((e) => console.error("[dana] jadwal gagal", sebabGalat(e))).finally(() => { g.__danaJalan = false; });
     }, JEDA_MS);
     g.__jadwalDana.unref?.();
 }

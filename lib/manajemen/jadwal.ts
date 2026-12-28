@@ -9,6 +9,7 @@ import { resolveSyncCredentials } from "@/lib/accurate-session";
 import { tambahHari } from "@/lib/form-kontrol/saran-stok";
 import { baris } from "@/lib/gudang/db";
 import { sibuk } from "@/lib/kas/jadwal";
+import { terjadwal } from "@/lib/otomatis/catat";
 import { sebabGalat } from "@/lib/sebab-galat";
 import { SEJAK } from "./aturan";
 import { bacaAkun, bacaHari, cocokkanSaldo, hariBaca } from "./cermin";
@@ -42,7 +43,7 @@ export function mulaiJadwalManajemen() {
     g.__jadwalManajemen = setInterval(() => {
         if (g.__manajemenJalan) return;
         g.__manajemenJalan = true;
-        void putaranManajemen().catch((e) => console.error("[manajemen] jadwal gagal", sebabGalat(e))).finally(() => { g.__manajemenJalan = false; });
+        void terjadwal("laba", () => putaranManajemen()).catch((e) => console.error("[manajemen] jadwal gagal", sebabGalat(e))).finally(() => { g.__manajemenJalan = false; });
     }, JEDA_MS);
     g.__jadwalManajemen.unref?.();
 }
