@@ -36,7 +36,7 @@ export function DaftarLangkah({ langkah }: { langkah: readonly Langkah[] }) {
     return <ol style={POLOS}>{langkah.map((l, i) => { const asal = asalLangkah(langkah, l.kode); return (
         <Baris key={l.kode} judul={`${i + 1}. ${l.nama}`} ket={`${namaPetugas(l.petugas)}, paling lama ${l.jam} jam kerja`}>
             <p style={{ margin: 0, ...panjang }}>{l.tugas}</p>
-            <Butir label={`Hasil langkah ${l.nama}`} isi={l.hasil.map((h) => `${h.nama}: ${lanjutnya(h, langkah)}`)} />
+            <Butir label={`Hasil langkah ${l.nama}`} isi={l.hasil.map((h) => `${h.nama}: ${lanjutnya(h, langkah, l.kode)}`)} />
             {asal.length > 1 && <Catatan>Dituju {asal.map((x) => x.nama).join(", ")}. {syaratnya(l.tunggu)}.</Catatan>}
         </Baris>
     ); })}</ol>;
