@@ -14,7 +14,7 @@ import { Button, EmptyState, KeyValues, MessageStrip, Section, StatusBadge, type
 import { KELOMPOK, OBJEK, STATUS_KECUALI, SUMBER, TINDAKAN, penuhi, teksMasa, type LangkahAturan, type StatusKecuali } from "@/lib/aturan/aturan";
 import type { BarisKecuali, BarisKena, RincianAturan } from "@/lib/aturan/lihat";
 import { tanggalWita, waktuWita } from "@/lib/tampil";
-import { Lencana, NamaCatatan, isiTeks, tindak, useAturan, type Akun, type Dasar } from "./bersama";
+import { Lencana, NamaCatatan, isiTeks, tindak, titik, useAturan, type Akun, type Dasar } from "./bersama";
 import { Langkahnya, Menangani, TOMBOL, type NamaLangkah } from "./Langkah";
 import { SusunAturan } from "./Susun";
 
@@ -50,7 +50,9 @@ export default function Rinci(p: Dasar) {
                 </div>
             </Section>
             {d.lama && <Section title={`Yang berubah dari versi ${d.lama.ke}`}><div className="fi-sect-in grid gap-3">
-                <KeyValues items={[["Alasan perubahan", r.ubahKet || "Belum ditulis"], [`Syarat versi ${d.lama.ke}`, <Butir key="lama" isi={d.lama.kalimat} label={`Syarat versi ${d.lama.ke}`} />], ["Syarat sekarang", <Butir key="kini" isi={d.kalimat} label="Syarat sekarang" />], ...(d.lama.pesan !== r.pesan || d.lama.tindakan !== r.tindakan ? [["Tindakan sebelumnya", `${TINDAKAN[d.lama.tindakan][0]}: ${d.lama.pesan}`] as [string, ReactNode]] : [])]} />
+                <p style={{ margin: 0, ...panjang }}>{r.ubahKet || "Alasannya belum ditulis."}</p>
+                <div className="grid gap-3 sm:grid-cols-2">{([[`Syarat versi ${d.lama.ke}`, d.lama.kalimat], [`Syarat versi ${r.ke}`, d.kalimat]] as const).map(([judul, isi]) => <div key={judul}><p style={{ margin: "0 0 4px" }}><b>{judul}</b></p><Butir isi={isi} label={judul} /></div>)}</div>
+                {(d.lama.pesan !== r.pesan || d.lama.tindakan !== r.tindakan) && <Catatan>Tindakan sebelumnya: {TINDAKAN[d.lama.tindakan][0].toLowerCase()}. {d.lama.pesan}</Catatan>}
                 {d.lama.contohHilang.length > 0 && <MessageStrip tone="warn" title="Ada contoh lama yang dibuang.">{d.lama.contohHilang.join(", ")}. Pastikan contoh itu memang tidak diperlukan lagi.</MessageStrip>}
             </div></Section>}
             {rancangan && <Mencoba d={d} boleh={bolehCoba} onJadi={ulang} />}
@@ -66,7 +68,7 @@ export default function Rinci(p: Dasar) {
             {(d.kecuali.length > 0 || d.langkah.includes("kecuali")) && <Section title="Pengecualian" subtitle={r.bolehKecuali ? undefined : "Aturan ini tidak menerima pengecualian baru."} actions={d.langkah.includes("kecuali") ? <Button onClick={() => setLangkah({ nama: "kecuali" })}>{TOMBOL.kecuali}</Button> : undefined}>
                 {d.kecuali.length ? <ul style={POLOS}>{d.kecuali.map((x) => (
                     <Baris key={x.id} judul={x.nama} ket={`${x.kunci}. ${rentang(x.mulai, x.sampai)}`} lencana={<StatusBadge tone={x.habis && x.status === "sah" ? "neu" : NADA_KECUALI[x.status]}>{x.habis && x.status === "sah" ? "Masa berlakunya selesai" : STATUS_KECUALI[x.status]}</StatusBadge>}>
-                        <Catatan>{x.alasan} Bukti: {x.bukti} Diusulkan {x.olehNama}, {waktuWita(x.pada)} WITA.{x.diputusPada ? ` Diputuskan ${x.diputusNama}, ${waktuWita(x.diputusPada)} WITA.` : ""}{x.catatan ? ` ${x.catatan}` : ""}</Catatan>
+                        <Catatan>{titik(x.alasan)} Bukti: {titik(x.bukti)} Diusulkan {x.olehNama}, {waktuWita(x.pada)} WITA.{x.diputusPada ? ` Diputuskan ${x.diputusNama}, ${waktuWita(x.diputusPada)} WITA.` : ""}{x.catatan ? ` ${x.catatan}` : ""}</Catatan>
                         {x.langkah.length > 0 && <span className="fi-btnrow">{x.langkah.map((l) => <Button key={l} aria-label={`${TOMBOL[l]} pengecualian ${x.nama}`} onClick={() => setLangkah({ nama: l, x })}>{TOMBOL[l]}</Button>)}</span>}
                     </Baris>
                 ))}</ul> : <EmptyState title="Belum ada pengecualian" message={`Satu ${kata} bisa dikecualikan untuk sementara dengan alasan, bukti, dan persetujuan orang lain.`} />}

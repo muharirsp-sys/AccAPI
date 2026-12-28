@@ -31,6 +31,8 @@ before(async () => {
     // LIKE menamai ulang kendalanya; ON CONFLICT memakai nama aslinya.
     const [u1] = await q(`SELECT conname FROM pg_constraint WHERE conrelid = 'peluang_jual'::regclass AND contype = 'u'`); await q(`ALTER TABLE peluang_jual RENAME CONSTRAINT "${u1.conname}" TO peluang_jual_unik`);
     for (let i = 0; i < 2; i++) await pool.query(await readFile(new URL("../../db/migrations/0064_pelanggan_360.sql", import.meta.url), "utf8"));
+    // Keterangan dari aturan usaha ikut dibaca di halaman toko.
+    await pool.query(await readFile(new URL("../../db/migrations/0091_pusat_aturan.sql", import.meta.url), "utf8"));
     await q(`INSERT INTO branch (id, name, suspended) VALUES (1, 'ALFA', false), (2, 'Beta', false), (3, 'GAMMA', false), (9, 'Kantor Pusat', false)`);
     // C-1 = satu toko di tiga divisi; C-2 = kode sama, nama beda; C-3 = nama sama dengan C-1 tetapi kode lain; C-4 = jenis toko beda antar divisi.
     let id = 0;

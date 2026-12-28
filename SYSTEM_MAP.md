@@ -356,6 +356,19 @@ Petugas: `/penilaian` -> `/api/penilaian` -> `lib/kinerja/db.ts`; `/rekrutmen` -
 - Izin: `kinerja.lihat`, `.kelola`, `.sahkan`; `rekrutmen.ajukan`, `.kelola`, `.sahkan`; `pelatihan.kelola`, `.sahkan`. Atasan menilai timnya tanpa izin tambahan. SuPer AI tidak membaca datanya.
 - Uji: `lib/{kinerja,rekrutmen,pelatihan}/aturan.test.ts`, `lib/hr/{ringkasan,kinerja-pg}.test.ts`, `tests/fiori-{penilaian,rekrutmen,pelatihan,saya-kinerja}.spec.ts` (API dipalsukan, alat bantu `tests/helpers/hr.ts`).
 
+### Pusat Aturan (28 Des 2026, owner Q824-Q833, Q845-Q852)
+`/aturan` -> `/api/aturan` -> `lib/aturan/{db,lihat,mesin,berlaku,susun}.ts`. Aturan murni di `lib/aturan/aturan.ts`. Jadwal `lib/aturan/jalan.ts`. Tabel 0091.
+- Yang berlaku (`daftarBerlaku`) membaca nilai yang sedang dipakai aplikasi langsung dari sumbernya, bukan salinan. Yang diatur di layar lain ditautkan ke layarnya; yang tertulis di kode diubah lewat usulan perbaikan. Batas untung hanya untuk izin `manajemen.*`.
+- Aturan yang disusun orang memeriksa empat data tersalin dari Accurate (`KOLOM`: toko, nota, barang, utang) dan hanya memberi keterangan, saran, peringatan, atau tugas. Tidak ada transaksi yang ditahan dan tidak ada tulisan ke Accurate.
+- Syarat dihitung di Postgres (`hitungKena`), dan hasilnya harus sama dengan `penuhi` yang dipakai untuk contoh penyusun. Menambah kolom berarti menambah `KOLOM` dan ekspresinya di `lib/aturan/mesin.ts`. Data kosong tidak pernah kena syarat angka.
+- Sebelum diajukan dan sebelum disahkan aturannya dicoba terhadap data (`coba`). `kurangCoba` menolak bila contohnya tidak sesuai, sama persis atau bertabrakan dengan aturan lain, atau kena terlalu banyak. Tabrakan hanya boleh lewat pernyataan menggantikan aturan umum yang mengizinkannya.
+- Versi baru (`salin`) memakai `kode` yang sama; versi lama berhenti sehari sebelum yang baru mulai. Penyusun tidak bisa mengesahkan rancangan atau pengecualian buatannya sendiri.
+- Tiap jam di luar jam sinkron `putaranAturan` menulis `aturan_kena`. Yang beres diberi `hilang_pada`; kena lagi berarti dibuka lagi dan penanganan lamanya dikosongkan. Pemeriksaan yang gagal atau kena terlalu banyak tidak menimpa hasil sebelumnya.
+- SuPer AI (`susunAi`) hanya mengisikan rancangan dari kebijakan tertulis. Nama dan angka disamarkan sebelum dikirim, dan angka yang tidak ada di kebijakannya ditolak (`bacaJawaban`).
+- Pelanggan 360 menampilkan aturan yang sedang kena pada tokonya (`catatanAturan`). Tugasnya dihitung di Halaman Saya. Pengesahan aturan dan pengecualiannya ikut di Pusat Persetujuan.
+- Izin: `aturan.view`, `.susun`, `.sahkan`. Halamannya terbuka untuk semua akun, tetapi tanpa izin hanya berisi tugasnya sendiri dan aturan yang menjadi tanggung jawabnya.
+- Uji: `lib/aturan/{aturan,susun,aturan-pg}.test.ts`, `tests/fiori-aturan.spec.ts` (API dipalsukan).
+
 ### Pekerjaan otomatis dan usulan perbaikan (28 Des 2026, owner Q834-Q843, Q854-Q863)
 `/otomatis` -> `/api/otomatis` -> `lib/otomatis/db.ts`. `/perbaikan` -> `/api/perbaikan` -> `lib/perbaikan/{db,lihat,tahap}.ts`. Aturan murni di `lib/otomatis/aturan.ts` dan `lib/perbaikan/aturan.ts`. Tabel 0090.
 - Daftar pekerjaan (`KERJA`) berisi guna, jadwal, tingkat risiko, dan boleh dijeda atau tidak. Menambah jadwal baru di `instrumentation.ts` atau `app/api/cron/*` wajib menambah barisnya dan membungkusnya dengan `terjadwal` atau `rute` (`lib/otomatis/catat.ts`). Pekerjaan yang tidak mengulang semua langkahnya tiap putaran memakai `pelangkah`: langkah yang gagal tetap menandai pekerjaannya gagal sampai langkah itu sendiri berhasil lagi. Jawaban 200 yang isinya gagal (`ok: false`, berkas ditolak portal) dicatat gagal (`jawabanGagal`).
@@ -370,7 +383,7 @@ Petugas: `/penilaian` -> `/api/penilaian` -> `lib/kinerja/db.ts`; `/rekrutmen` -
 
 ### Pusat Persetujuan dan rapat (28 Des 2026, owner Q745, Q752, Q763-Q773, Q794-Q803, Q1136)
 `/persetujuan` -> `/api/persetujuan` -> `lib/persetujuan/{sumber,db,lihat}.ts`. `/rapat` -> `/api/rapat` -> `lib/rapat/{db,lihat}.ts`. Aturan murni di `lib/persetujuan/aturan.ts` dan `lib/rapat/aturan.ts`. Tabel 0089.
-- Pusat Persetujuan tidak menyimpan salinan pengajuan: `muatTunggu` membacanya dari tabel tiap bagian saat layar dibuka. Sebelas jenis (`JENIS_SETUJU`) diputuskan di tempat lewat fungsi putusan milik bagiannya, dengan aktor yang hanya memegang izin yang dibutuhkan baris itu. Jenis lain hanya dihitung dan dibuka di layarnya (`muatBuka`), karena perlu membandingkan rincian.
+- Pusat Persetujuan tidak menyimpan salinan pengajuan: `muatTunggu` membacanya dari tabel tiap bagian saat layar dibuka. Tiga belas jenis (`JENIS_SETUJU`) diputuskan di tempat lewat fungsi putusan milik bagiannya, dengan aktor yang hanya memegang izin yang dibutuhkan baris itu. Jenis lain hanya dihitung dan dibuka di layarnya (`muatBuka`), karena perlu membandingkan rincian.
 - Isi yang dilihat harus sama dengan isi yang diputuskan: sidik SHA-256 isinya ikut dikirim dan dibandingkan lagi. Bukti ditulis ke `persetujuan_putus` sebelum putusannya dijalankan (`mulai`), hasilnya sesudahnya; yang tetap `mulai` berarti hasilnya belum pasti dan harus diperiksa.
 - Menyetujui banyak sekaligus hanya untuk `MASSAL` (kemasan dan barcode), paling banyak 50. Yang gagal disebutkan satu per satu.
 - Pengganti (`persetujuan_wakil`): jenis, batas nilai, dan paling lama 30 hari. Izin yang diwakili dibaca ulang tiap kali, jadi gugur sendiri saat izin aslinya dicabut atau akunnya dinonaktifkan. Hanya berlaku di Pusat Persetujuan; pengganti tidak memutuskan pengajuannya sendiri atau milik yang diwakilinya.

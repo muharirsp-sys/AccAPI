@@ -13,7 +13,7 @@ import { Button } from "@/components/fiori/core";
 import { BATAS_ATURAN as B, OBJEK, teksMasa } from "@/lib/aturan/aturan";
 import type { BarisKecuali, BarisKena } from "@/lib/aturan/lihat";
 import { geser } from "@/lib/hr/aturan";
-import { CariCatatan, tindak, type Temuan } from "./bersama";
+import { CariCatatan, tindak, titik, type Temuan } from "./bersama";
 import type { DataRinci } from "./Rinci";
 
 export const TOMBOL = { ajukan: "Ajukan untuk disahkan", tarik: "Tarik kembali", sahkan: "Sahkan", kembalikan: "Kembalikan ke penyusun", salin: "Buat versi baru", henti: "Hentikan aturan", batal: "Batalkan rancangan", kecuali: "Usulkan pengecualian", putus: "Putuskan", cabut: "Cabut" } as const;
@@ -71,7 +71,7 @@ function Memutuskan({ x, jaga, onTutup, onJadi }: Prop) {
         <DialogIsian jaga={jaga} terisi={pilih !== "" || catatan !== ""} open onClose={onTutup} title={`Pengecualian untuk ${kecuali.nama}`} description={`Diusulkan ${kecuali.olehNama}, ${rentang(kecuali.mulai, kecuali.sampai)}.`} confirmLabel="Simpan keputusan" cancelLabel="Kembali" confirmDisabled={!pilih ? "Pilih keputusannya" : pilih === "tidak" && catatan.trim().length < ALASAN ? "Tulis alasan menolak" : undefined}
             onConfirm={async () => { await tindak("putusKecuali", { id: kecuali.id, versi: kecuali.versi, setuju: pilih === "ya", catatan }); onJadi(pilih === "ya" ? "Pengecualian disetujui." : "Pengecualian ditolak."); }}>
             <div className="grid gap-3">
-                <Catatan>Alasan: {kecuali.alasan} Bukti: {kecuali.bukti}</Catatan>
+                <Catatan>Alasan: {titik(kecuali.alasan)} Bukti: {titik(kecuali.bukti)}</Catatan>
                 <div role="radiogroup" aria-label="Keputusan" className="grid">{([["ya", "Setujui"], ["tidak", "Tolak"]] as const).map(([k, n]) => <label key={k} className="fi-check"><input type="radio" name="putus-kecuali" checked={pilih === k} onChange={() => setPilih(k)} />{n}</label>)}</div>
                 <IsianPanjang label="Catatan" required={pilih === "tidak"} nilai={catatan} onUbah={setCatatan} maks={B.ket} />
             </div>

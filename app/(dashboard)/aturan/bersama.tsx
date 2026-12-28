@@ -33,6 +33,8 @@ export const NAMA_KEADAAN: Record<KeadaanAturan, string> = { ...STATUS_ATURAN, b
 const NADA: Record<KeadaanAturan, Tone> = { berlaku: "pos", nanti: "info", ajukan: "warn", draf: "neu", habis: "neu", henti: "neu", batal: "neu" };
 export const Lencana = ({ k }: { k: KeadaanAturan }) => <StatusBadge tone={NADA[k]}>{NAMA_KEADAAN[k]}</StatusBadge>;
 
+/** Tulisan orang yang disambung kalimat lain. */
+export const titik = (s: string) => (/[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
 /** Isi satu catatan, hanya data yang diperiksa aturannya. */
 export const isiTeks = (o: Objek, isi: IsiCatatan, kolom: readonly string[]) => [...new Set(kolom)].map((k) => `${KOLOM[o][k].nama} ${teksNilai(KOLOM[o][k], isi[k] ?? null)}`).join(", ");
 export function NamaCatatan({ objek, kunci, nama }: { objek: Objek; kunci: string; nama: string }) {
