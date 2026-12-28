@@ -210,10 +210,11 @@ export function namaOrang(nama: string): string {
 }
 /** Kode milik kantor atau kanvas, bukan nama orang. */
 export const bukanOrang = (nama: string) => /^(OFFICE|MTR|SPV|KANTOR|MOTORIS)$/.test(namaOrang(nama)) || !namaOrang(nama);
-/** Nama untuk ditampilkan: tanpa kode rute, "NAMA BELAKANG, DEPAN" dibalik. */
+const GELAR = /^((s|m)\.? ?(e|h|t|m|si|ak|ip|p|pd|pdi|kom|i\.?kom|sos|ked|kep|kes|farm|psi|hut|ag|sn|kn|ba|tr\.? ?\w*)|a\.? ?md\b.*|s\.? ?st|apt|amd)\.?$/i;
+/** Nama untuk ditampilkan: tanpa kode rute, "NAMA BELAKANG, DEPAN" dibalik. Gelar sesudah koma tetap di belakang seperti tertulis. */
 export function namaTampil(nama: string): string {
-    const dasar = (nama.includes("_ ") ? nama.slice(0, nama.lastIndexOf("_ ")) : nama).trim(), [b, d] = dasar.split(",").map((s) => s.trim());
-    return (d ? `${d} ${b}` : dasar).replace(/\s+/g, " ").toLowerCase().replace(/(^|[\s.'(-])([a-z])/g, (_, a: string, c: string) => a + c.toUpperCase());
+    const dasar = (nama.includes("_ ") ? nama.slice(0, nama.lastIndexOf("_ ")) : nama).trim(), [b, ...sisa] = dasar.split(",").map((s) => s.trim()).filter(Boolean), gelar = sisa.filter((s) => GELAR.test(s)), depan = sisa.filter((s) => !GELAR.test(s));
+    return [[...depan, b ?? ""].join(" ").replace(/\s+/g, " ").toLowerCase().replace(/(^|[\s.'(-])([a-z])/g, (_, a: string, c: string) => a + c.toUpperCase()), ...gelar].join(", ");
 }
 
 // ---------------------------------------------------------------- contoh surat (Q355)

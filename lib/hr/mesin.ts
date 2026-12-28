@@ -1,5 +1,5 @@
 /*
- * Tujuan: Membaca laporan mesin absensi (Excel atau CSV) menjadi daftar waktu absen (owner Q361). Yang diambil nomor orang di mesin, nama, bagian, jam scan, dan keterangannya; nomor KTP di kolom NIK, sidik jari, dan wajah tidak dibaca. Dua bentuk dikenal: satu baris per ketukan, atau satu baris per hari dengan jam masuk dan pulang.
+ * Tujuan: Membaca laporan mesin absensi (Excel atau CSV) menjadi daftar waktu absen (owner Q361). Yang diambil nomor orang di mesin, nama, bagian, jam scan, dan keterangannya; nomor KTP (16 angka, di kolom mana pun), sidik jari, dan wajah tidak dibaca. Dua bentuk dikenal: satu baris per ketukan, atau satu baris per hari dengan jam masuk dan pulang.
  * Caller: ./absen (imporMesin). Uji: ./mesin.test.ts. Dependensi: ./aturan, xlsx. Main Functions: bacaBukuMesin, bacaMesin, urutkanKetukan. Bentuk laporan aslinya (27 kolom, satu baris per orang per hari) memuat jadwal dan scan berdampingan; yang dibaca hanya scan. Side Effects: tidak ada.
  */
 import * as XLSX from "xlsx";
@@ -50,9 +50,10 @@ export function bacaMesin(rows: readonly (readonly unknown[])[]): IsiMesin | str
     const isiRows = rows.slice(kepala + 1).filter((r) => r.some((c) => isi(c))), kolom = k.waktu ?? k.tanggal!;
     // Urutan hari dan bulan dibaca dari seluruh berkas: satu tanggal di atas 12 sudah memastikannya.
     const bagian = isiRows.flatMap((r) => { const m = TGL.exec(isi(r[kolom])); return m && m[1].length < 4 ? [[Number(m[1]), Number(m[2])]] : []; }), bulanDulu = !bagian.some(([a]) => a > 12) && bagian.some(([, b]) => b > 12);
-    const ketukan: Ketukan[] = [], orang = new Map<string, IsiMesin["orang"][number]>(), alasan = new Map<string, number>(), kata = (r: readonly unknown[], n: keyof Kolom) => (k[n] === undefined ? "" : isi(r[k[n]!])); let lewat = 0;
+    const KTP = /^\d{16}$/, ketukan: Ketukan[] = [], orang = new Map<string, IsiMesin["orang"][number]>(), alasan = new Map<string, number>(), kata = (r: readonly unknown[], n: keyof Kolom) => (k[n] === undefined ? "" : isi(r[k[n]!])); let lewat = 0, ktp = 0;
     for (const r of isiRows) {
-        const pin = isi(r[k.pin!]).replace(/^0+(?=.)/, ""), nama = kata(r, "nama"), sebelum = ketukan.length, sebab = kata(r, "alasan");
+        const asli = isi(r[k.pin!]), pin = KTP.test(asli) ? "" : asli.replace(/^0+(?=.)/, ""), nama = kata(r, "nama"), sebelum = ketukan.length, sebab = kata(r, "alasan");
+        if (asli && !pin) ktp++;
         if (pin) { const o = orang.get(pin); orang.set(pin, { pin, nama: nama || o?.nama || "", bagian: kata(r, "bagian") || o?.bagian || "" }); if (sebab) alasan.set(sebab, (alasan.get(sebab) ?? 0) + 1); }
         if (k.waktu !== undefined) {
             const gabung = r[k.waktu], tanggal = bacaTanggal(gabung, bulanDulu) || (k.tanggal === undefined ? "" : bacaTanggal(r[k.tanggal], bulanDulu)), jam = bacaJam(gabung);
@@ -67,7 +68,7 @@ export function bacaMesin(rows: readonly (readonly unknown[])[]): IsiMesin | str
     // Kolom jadwal yang terbaca sebagai scan membuat semua orang tampak hadir tepat waktu, juga yang tidak masuk.
     const datang = ketukan.filter((x) => x.harian && x.arah === "masuk");
     if (new Set(datang.map((x) => x.pin)).size >= 10 && new Set(datang.map((x) => x.jam)).size === 1) return `Jam masuk semua orang sama persis, ${datang[0].jam.replace(":", ".")}. Kolom itu tampaknya jadwal, bukan jam absen. Pilih laporan yang memuat jam scan masuk dan scan pulang.`;
-    return ketukan.length ? { ketukan, lewat, orang: [...orang.values()], alasan: [...alasan].sort((a, b) => b[1] - a[1]) } : "Tidak ada jam absen yang terbaca di laporan ini.";
+    return ketukan.length ? { ketukan, lewat, orang: [...orang.values()], alasan: [...alasan].sort((a, b) => b[1] - a[1]) } : ktp ? "Nomor orangnya berisi nomor KTP, jadi tidak dibaca. Pakai laporan yang memuat nomor orang di mesin (PIN, No. ID, atau AC-No)." : "Tidak ada jam absen yang terbaca di laporan ini.";
 }
 export function bacaBukuMesin(isiBerkas: Buffer): ReturnType<typeof bacaMesin> {
     let wb: XLSX.WorkBook;

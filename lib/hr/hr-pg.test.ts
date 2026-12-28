@@ -255,6 +255,8 @@ test("Q353, Q361: orang di laporan mesin didaftarkan sekaligus; nama yang sama h
     assert.equal((await q(`SELECT count(*)::int n FROM hr.karyawan WHERE nomor_mesin LIKE '80%'`))[0].n, 0, "satu yang ditolak membatalkan semuanya");
     const s = await ok(post("hrd", "orangMesin", { orang: [gilang, nani, wati] })); assert.deepEqual([s.baru, s.terhubung], [2, 1]); const u = await ok(post("hrd", "orangMesin", { orang: [gilang, nani, wati] })); assert.deepEqual([u.baru, u.terhubung], [0, 0], "kiriman ulang tidak mendaftarkan dua kali"); await tolak(post("hrd", "orangMesin", { orang: [{ ...gilang, id: id() }] }), 409, /sudah dipakai Gilang/);
     const p = await ok(post("absensi2", "mesin", { simpan: true }, f)); assert.deepEqual([p.orang, p.baru, p.asing.map((x: Obj) => x.pin)], [2, 3, ["803", "804"]]);
+    // Orang yang sama di mesin kedua: disebut sama dengan siapa, bukan dianggap karyawan baru.
+    const g = await ok(post("absensi2", "mesin", {}, { nama: "mesin2.csv", isi: Buffer.from(`No. ID,Nama,Tanggal,Scan Masuk,Scan Pulang\n0911,GILANG CONTOH,${Y},07:48,17:11`) })), [{ nomor }] = await q(`SELECT nomor FROM hr.karyawan WHERE id = $1`, [gilang.id]); assert.deepEqual(g.asing.map((x: Obj) => [x.pin, x.mirip, x.terpasang]), [["911", [], nomor]]); assert.equal(a.get("801")!.terpasang, null);
     assert.deepEqual((await q(`SELECT to_char(pada AT TIME ZONE 'Asia/Makassar', 'HH24:MI') j, arah FROM hr.hadir WHERE karyawan_id = $1 ORDER BY pada`, [gilang.id])).map((x) => [x.j, x.arah]), [["07:48", "masuk"], ["17:11", "pulang"]]);
 });
 

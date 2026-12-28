@@ -35,6 +35,11 @@ test("laporan yang memuat jadwal dan scan berdampingan: yang dibaca jam scan, bu
     assert.deepEqual(h.orang, [{ pin: "12", nama: "RINA CONTOH", bagian: "GUDANG" }, { pin: "13", nama: "BUDI CONTOH", bagian: "GUDANG" }, { pin: "14", nama: "SITI CONTOH", bagian: "KASIR" }], "yang tidak pernah absen tetap terlihat"); assert.deepEqual(h.alasan, [["Sakit", 2]]);
     assert.doesNotMatch(JSON.stringify(h), /7300000000000000/, "nomor KTP tidak ikut terbaca");
 });
+test("nomor KTP tidak pernah menjadi nomor mesin, di kolom mana pun", () => {
+    const ktp = "7300000000000001", baris = (pin: string) => [pin, "RINA CONTOH", "26-11-2026", "07:51", "17:09"];
+    for (const judul of ["NIK", "No. ID"]) assert.match(bacaMesin([[judul, "Nama", "Tanggal", "Scan Masuk", "Scan Pulang"], baris(ktp)]) as string, /nomor KTP/);
+    const h = baca([["NIK", "Nama", "Tanggal", "Scan Masuk", "Scan Pulang"], baris("0012"), baris(ktp)]); assert.deepEqual([h.orang.map((o) => o.pin), h.lewat], [["12"], 1]); assert.doesNotMatch(JSON.stringify(h), /7300000000000001/);
+});
 test("jadwal yang terbaca sebagai jam absen ditolak, bukan disimpan sebagai hadir tepat waktu", () => {
     const orang = (n: number, jam: (i: number) => string) => bacaMesin([["No. ID", "Tanggal", "Jam Masuk", "Jam Pulang"], ...Array.from({ length: n }, (_, i) => [String(i + 1), "26-11-2026", jam(i), "17:00"])]);
     assert.match(orang(12, () => "08:00") as string, /08\.00\. Kolom itu tampaknya jadwal/); assert.equal((orang(12, (i) => (i ? "08:00" : "08:01")) as { ketukan: Ketukan[] }).ketukan.length, 24); assert.equal((orang(3, () => "08:00") as { ketukan: Ketukan[] }).ketukan.length, 6, "tiga orang bisa saja benar-benar bersamaan");

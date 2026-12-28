@@ -77,6 +77,7 @@ test("alur pengajuan: atasan, lalu HRD; menyetujui sendiri harus beralasan; yang
 test("nama yang sama dikenali walau urutan, gelar, dan kode rutenya berbeda", () => {
     assert.equal(namaOrang("CONTOH UJI, MUH_ AB2"), namaOrang("MUHAMMAD CONTOH UJI")); assert.equal(namaOrang("AB3_MT_RINA CONTOH"), namaOrang("RINA CONTOH, SE_ CD1 MT")); assert.notEqual(namaOrang("RINA CONTOH"), namaOrang("RINA CONTO"));
     assert.equal(bukanOrang("OFFICE_ AB"), true); assert.equal(bukanOrang("RINA CONTOH_ AB1"), false); assert.equal(namaTampil("CONTOH UJI, MUH_ AB2"), "Muh Contoh Uji");
+    assert.deepEqual(["BUDI CONTOH, SE", "Siti Contoh, S.Pd", "CONTOH, RINA, S.Kom., M.M.", "UJI, MUH", "CONTOH, SITI"].map(namaTampil), ["Budi Contoh, SE", "Siti Contoh, S.Pd", "Rina Contoh, S.Kom., M.M.", "Muh Uji", "Siti Contoh"]);
 });
 test("contoh surat menyebut data yang masih kosong; pengingat memakai batas terdekat", () => {
     assert.deepEqual(isiContoh("{nama} sebagai {jabatan}. {isi}", { nama: "Rina Contoh", isi: "" }), { teks: "Rina Contoh sebagai {jabatan}. {isi}", kurang: ["jabatan", "isi"] });
