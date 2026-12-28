@@ -14,6 +14,7 @@ import type { BerkasMasuk } from "@/lib/hr/orang";
 import { isiButir } from "@/lib/hr/rangkaian";
 import { bacaKiriman, galat, jawab } from "@/lib/hr/rute";
 import { jumlahTanya } from "@/lib/persetujuan/lihat";
+import { jumlahTugasAlur } from "@/lib/alur/lihat";
 import { jumlahTugasAturan } from "@/lib/aturan/lihat";
 import { jumlahUsulan } from "@/lib/perbaikan/lihat";
 import { IZIN_RAPAT } from "@/lib/rapat/aturan";
@@ -34,8 +35,8 @@ import { cekJatuh, isiCek, pesan, tempatSaya, tutupPesan } from "@/lib/umum/temp
 export const runtime = "nodejs";
 /** Pemeriksaan tempat yang jatuh waktunya dan dokumen yang perlu diurus olehnya. */
 const jumlahRuang = async (k: Karyawan | null, hariIni: string) => { if (!k) return 0; const [cek, dokumen] = await Promise.all([cekJatuh(k.id, hariIni), dokumenHabis(k.id, hariIni)]); return cek + dokumen; };
-/** Tugas dari rapat (Q770), pertanyaan tentang pengajuannya (Q796), perbaikan yang dikerjakannya (Q858), dan tugas dari aturan usaha (Q825); dikerjakan di layarnya masing-masing. */
-const jumlahLuar = async (id: string, hariIni: string, semuaRapat: boolean) => { const [rapat, tanya, usulan, aturan] = await Promise.all([jumlahRapat(id, hariIni, semuaRapat), jumlahTanya(id, hariIni), jumlahUsulan({ id, nama: "", nilai: false, semua: false }), jumlahTugasAturan(id)]); return { rapat, tanya, perbaikan: usulan.kerja, aturan }; };
+/** Tugas dari rapat (Q770), pertanyaan tentang pengajuannya (Q796), perbaikan yang dikerjakannya (Q858), tugas dari aturan usaha (Q825), dan langkah pada alur kerja (Q817); dikerjakan di layarnya masing-masing. */
+const jumlahLuar = async (id: string, hariIni: string, semuaRapat: boolean) => { const [rapat, tanya, usulan, aturan, alur] = await Promise.all([jumlahRapat(id, hariIni, semuaRapat), jumlahTanya(id, hariIni), jumlahUsulan({ id, nama: "", nilai: false, semua: false }), jumlahTugasAturan(id), jumlahTugasAlur(id, hariIni)]); return { rapat, tanya, perbaikan: usulan.kerja, aturan, alur: alur.jumlah, alurLewat: alur.lewat }; };
 const BELUM = tolak(409, "Akun Anda belum dihubungkan ke data karyawan. Hubungi HRD.");
 export async function GET(req: Request) {
     try {
@@ -65,7 +66,7 @@ export async function GET(req: Request) {
             return r ? jawab({ hariIni, petugas: Object.values(u.hak).some(Boolean), ...r }) : galat(404, `${kode} bukan barang yang tercatat Anda pegang atau pakai.`);
         }
         if (q.get("bagian") === "ruang") { if (!k) return galat(409, BELUM.galat.error); const [tempat, dokumen] = await Promise.all([akunUmum(gate.session, gate.perms).then((u) => tempatSaya(u, hariIni)), dokumenSaya(k.id)]); return jawab({ hariIni, ...tempat, dokumen }); }
-        if (q.get("jumlah") === "1") { const [n, barang, ruang, luar] = await Promise.all([jumlahSaya(a, k, hariIni), akunUmum(gate.session, gate.perms).then(jumlahBarangSaya), jumlahRuang(k, hariIni), jumlahLuar(a.id, hariIni, gate.perms.has(IZIN_RAPAT.semua))]); return jawab({ terdaftar: Boolean(k), jumlah: n.ajuan + n.pekerjaan + n.aduan + n.nilai + n.materi + barang + ruang + luar.rapat + luar.tanya + luar.perbaikan + luar.aturan, ...n, barang, ruang, ...luar }); }
+        if (q.get("jumlah") === "1") { const [n, barang, ruang, luar] = await Promise.all([jumlahSaya(a, k, hariIni), akunUmum(gate.session, gate.perms).then(jumlahBarangSaya), jumlahRuang(k, hariIni), jumlahLuar(a.id, hariIni, gate.perms.has(IZIN_RAPAT.semua))]); return jawab({ terdaftar: Boolean(k), jumlah: n.ajuan + n.pekerjaan + n.aduan + n.nilai + n.materi + barang + ruang + luar.rapat + luar.tanya + luar.perbaikan + luar.aturan + luar.alur, ...n, barang, ruang, ...luar }); }
         const [saya, barang, ruang, luar] = await Promise.all([isiSaya(a, k, hariIni), akunUmum(gate.session, gate.perms).then(jumlahBarangSaya), jumlahRuang(k, hariIni), jumlahLuar(a.id, hariIni, gate.perms.has(IZIN_RAPAT.semua))]);
         return jawab({ hariIni, kini: new Date().toISOString(), terimaAduan: a.aduan, barang, ruang, ...luar, ...saya });
     } catch (e) { console.error("[saya] baca", sebabGalat(e)); return galat(500, "Data Anda gagal dibaca."); }

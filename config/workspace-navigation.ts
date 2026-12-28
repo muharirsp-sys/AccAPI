@@ -7,7 +7,7 @@
  */
 import {
     FileSpreadsheet, Home, TrendingUp, Tags, PackageCheck, Wallet, Users, Settings2, ReceiptText, History, CalendarCheck2, Percent, ClipboardCheck, DollarSign, FileText, GitCompareArrows, Trophy, Send, Database, Shield, ShieldCheck, Smartphone, MapPinned, PackageSearch, HandCoins, Banknote, ChartColumn,
-    Inbox, LockKeyhole, FileCheck2, FileWarning, ChartPie, ListTodo, ShoppingBasket, Store, BadgePercent, ListChecks, MessageSquareText, MessageSquareWarning, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, Stamp, BookOpenText, Barcode, MessageCircleQuestionMark, Contact, Truck, Route, Undo2, Boxes, ShieldAlert, Megaphone, MessageCircleReply, ShoppingCart, Landmark, PiggyBank, Handshake, Scale, BookCheck, IdCard, CalendarClock, Coins, Award, UserPlus, GraduationCap, Wrench, Building, Factory, FolderOpen, FileCheck, Presentation, Lightbulb, CalendarSync, ScrollText, type LucideIcon } from "lucide-react";
+    Inbox, LockKeyhole, FileCheck2, FileWarning, ChartPie, ListTodo, ShoppingBasket, Store, BadgePercent, ListChecks, MessageSquareText, MessageSquareWarning, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, Stamp, BookOpenText, Barcode, MessageCircleQuestionMark, Contact, Truck, Route, Undo2, Boxes, ShieldAlert, Megaphone, MessageCircleReply, ShoppingCart, Landmark, PiggyBank, Handshake, Scale, BookCheck, IdCard, CalendarClock, Coins, Award, UserPlus, GraduationCap, Wrench, Building, Factory, FolderOpen, FileCheck, Presentation, Lightbulb, CalendarSync, ScrollText, Workflow, type LucideIcon } from "lucide-react";
 
 /** `short` = label navigasi bawah ponsel (≤ 10 huruf, unik di katalog); bawaan kata pertama `name`. */
 export type WorkspaceItem = { name: string; href: string; icon: LucideIcon; short?: string };
@@ -101,12 +101,14 @@ export const WORKSPACE_GROUPS: WorkspaceGroup[] = [
         { name: "Rekrutmen", href: "/rekrutmen", icon: UserPlus, short: "Rekrutmen" },
         { name: "Pelatihan", href: "/pelatihan", icon: GraduationCap, short: "Pelatihan" },
     ] },
-    { id: "kantor", name: "Kantor", description: "Persetujuan, rapat, aturan usaha, usulan perbaikan, permintaan barang, aset, kendaraan, ruangan, pemasok, dan dokumen.", icon: Building, items: [
+    { id: "kantor", name: "Kantor", description: "Persetujuan, rapat, aturan usaha, alur kerja, usulan perbaikan, permintaan barang, aset, kendaraan, ruangan, pemasok, dan dokumen.", icon: Building, items: [
         // Pusat Persetujuan (owner Q794-Q803) dan Rapat (Q764-Q773): terbuka untuk semua akun (HALAMAN_SEMUA_AKUN); isinya menurut izin dan undangan.
         { name: "Pusat Persetujuan", href: "/persetujuan", icon: FileCheck, short: "Setuju" },
         { name: "Rapat", href: "/rapat", icon: Presentation, short: "Rapat" },
         // Pusat Aturan (owner Q824-Q833): tugas dari aturan terbuka untuk semua akun; membaca, menyusun, dan mengesahkan menurut izin (lib/aturan/aturan).
         { name: "Pusat Aturan", href: "/aturan", icon: ScrollText, short: "Aturan" },
+        // Alur Kerja (owner Q814-Q823): tugas dan pekerjaan yang diikuti terbuka untuk semua akun; membaca semuanya, menyusun, dan mengesahkan menurut izin (lib/alur/aturan).
+        { name: "Alur Kerja", href: "/alur", icon: Workflow, short: "Alur" },
         // Usulan Perbaikan (owner Q854-Q863): terbuka untuk semua akun; penilaian dan laporannya menurut izin (lib/perbaikan/aturan).
         { name: "Usulan Perbaikan", href: "/perbaikan", icon: Lightbulb, short: "Usulan" },
         // Urusan Umum (owner Q468-Q534): permintaan, pembelian, barang kantor, aset, dan perbaikan; dibuka IZIN_UMUM_SEMUA (lib/umum/aturan).

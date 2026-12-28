@@ -2,7 +2,7 @@
  * Tujuan: Aturan Pusat Persetujuan (owner Q794-Q803, Q1136): jenis pengajuan, siapa yang boleh memutuskannya, kapan pengganti berlaku, dan isi yang dijadikan bukti.
  * Caller: ./sumber, ./db, ./lihat, app/(dashboard)/persetujuan, app/api/persetujuan. Uji: ./persetujuan.test.ts. Dependensi: tidak ada (aman untuk peramban). Main Functions: izinBaris, bolehPutus, wakilBerlaku, isiBukti, urutkan. Side Effects: tidak ada.
  */
-export type JenisSetuju = "beli" | "lepas" | "anggaran" | "ajuan" | "pindah" | "jurnal" | "aturan" | "pemasok" | "butuh" | "kemasan" | "barcode" | "aturan_usaha" | "kecuali";
+export type JenisSetuju = "beli" | "lepas" | "anggaran" | "ajuan" | "pindah" | "jurnal" | "aturan" | "pemasok" | "butuh" | "kemasan" | "barcode" | "aturan_usaha" | "kecuali" | "alur";
 /** `uang` = menyangkut uang keluar, jadi tidak bisa disetujui banyak sekaligus dan pengganti yang berbatas nilai hanya boleh memutuskan yang nilainya diketahui. */
 export const JENIS_SETUJU: Record<JenisSetuju, { nama: string; izin: readonly string[]; uang: boolean; layar: string; laksana: string }> = {
     beli: { nama: "Pembelian kantor", izin: ["umum.setuju", "umum.setuju_atas"], uang: true, layar: "/umum?bagian=permintaan", laksana: "Barangnya datang" },
@@ -18,6 +18,7 @@ export const JENIS_SETUJU: Record<JenisSetuju, { nama: string; izin: readonly st
     barcode: { nama: "Barcode barang", izin: ["gudang.atur"], uang: false, layar: "/gudang?bagian=barcode", laksana: "" },
     aturan_usaha: { nama: "Aturan usaha", izin: ["aturan.sahkan"], uang: false, layar: "/aturan?bagian=buatan", laksana: "" },
     kecuali: { nama: "Pengecualian aturan", izin: ["aturan.sahkan"], uang: false, layar: "/aturan?bagian=buatan", laksana: "" },
+    alur: { nama: "Alur kerja", izin: ["alur.sahkan"], uang: false, layar: "/alur?bagian=alur", laksana: "" },
 };
 export const SEMUA_JENIS = Object.keys(JENIS_SETUJU) as JenisSetuju[];
 export const jenisSah = (v: unknown): v is JenisSetuju => typeof v === "string" && Object.hasOwn(JENIS_SETUJU, v);
