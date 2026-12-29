@@ -24,7 +24,7 @@ export const KERJA = {
     tambal: { nama: "Lengkapi faktur yang baru masuk", guna: "Mengambil faktur yang kabarnya sudah tiba dari Accurate tetapi isinya belum tersimpan.", jadwal: "Tiap menit", risiko: "rendah", waktu: seharian(30) },
     cocok: { nama: "Cocokkan dengan Accurate", guna: "Membuang faktur yang sudah dihapus di Accurate, menyamakan sisa tagihan, dan membandingkan jumlah dokumen.", jadwal: "05.00 dan 14.00", risiko: "rendah", waktu: { dari: 5, sampai: 14, longgar: 600 } },
     webhook: { nama: "Perpanjang kabar langsung dari Accurate", guna: "Menjaga supaya Accurate tetap mengabari aplikasi tiap ada perubahan.", jadwal: "04.00", risiko: "rendah", waktu: pada(4) },
-    riwayat: { nama: "Salin riwayat penjualan", guna: "Menyiapkan riwayat penjualan yang dipakai pencarian faktur dan pajak.", jadwal: "05.45, 11.45, 17.45, dan 23.45", risiko: "rendah", waktu: seharian(540) },
+    riwayat: { nama: "Salin riwayat penjualan", guna: "Menyiapkan riwayat penjualan yang dipakai pencarian faktur dan pajak.", jadwal: "05.45 dan 18.45", risiko: "rendah", waktu: seharian(840) },
     harga: { nama: "Baca harga jual barang", guna: "Menyalin harga jual dan satuan barang dari Accurate.", jadwal: "05.30", risiko: "rendah", waktu: pada(5.5, 240) },
     kasir: { nama: "Baca pelunasan untuk Kasir", guna: "Membaca pelunasan di Accurate supaya setoran Kasir bisa dicocokkan.", jadwal: "Tiap 15 menit, 07.00 sampai 21.00, Senin sampai Sabtu", risiko: "rendah", tautan: "/kasir", waktu: siang(60, false) },
     limit: { nama: "Pulihkan limit pelanggan", guna: "Mengembalikan limit piutang pelanggan yang tertimpa impor, menurut aturan yang sudah ditetapkan.", jadwal: "Tiap 15 menit, 07.00 sampai 21.00", risiko: "tinggi", waktu: siang(60) },
