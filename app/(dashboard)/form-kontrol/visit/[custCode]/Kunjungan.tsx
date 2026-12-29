@@ -72,7 +72,7 @@ import { JawabKeberatan } from "./JawabKeberatan";
 import { PengirimanToko } from "./PengirimanToko";
 import { ItemSuperBlok, ambilSaran, isianTawaran, jawabanAntre, jawabanAwal, jumlahBelum, ringkasItemSuper, ubahJawabanDi, type ItemSuperInfo, type Jawaban } from "./ItemSuper";
 import { IsianTelepon, bacaTelepon, isiTeleponAwal, kirimanTelepon, kurangTelepon } from "./TeleponToko";
-import { L, LANGKAH, TeksLimit, bacaKredit, bacaLimit, urlOrderKunjungan } from "./langkah";
+import { L, LANGKAH, TeksLimit, bacaKredit, bacaLimit, labelAlur, urlOrderKunjungan } from "./langkah";
 import { ISI_TAGIH_KOSONG, IsianTagihan, PanelNota, komponenBaru, komponenDariSimpanan, kunciTagihan, kurangTagih, tagihanDariIsian, useNota, type IsiTagih } from "./Nota";
 
 interface StoreInfo {
@@ -643,7 +643,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const geser = (dari: number, arah: 1 | -1) => { let k = dari + arah; while (dilewati(k)) k += arah; return k; };
     const langkahTampil = LANGKAH.map((label, i) => ({ label, i })).filter((x) => (MERCHANDISING_AKTIF || x.i !== L.merch) && (halamanOrder || x.i !== L.order) && (adaTelepon || x.i !== L.telepon) && !(noo && (x.i === L.stok || x.i === L.super)));
     const flow: FlowStep[] = langkahTampil.map(({ label, i }) => ({
-        label: tutup && i === L.checkout ? "Foto bukti & check-out" : dilewati(i) && (i !== L.order || statusDone) ? `${label} dilewati` : label,
+        label: tutup && i === L.checkout ? "Foto bukti & check-out" : dilewati(i) && (i !== L.order || statusDone) ? `${labelAlur(label)} dilewati` : labelAlur(label),
         state: i < maks && i !== step ? "done" : i === step ? "current" : "todo",
     }));
     const posisiLangkah = langkahTampil.findIndex((x) => x.i === step);
@@ -1041,7 +1041,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                     // Owner 14 Nov 2026: limit kredit toko di cabang principal (sisa = limit − piutang sinkron terakhir).
                     ...(data.limit ? [{ label: "Limit kredit", value: <TeksLimit l={data.limit} /> }] : []),
                 ]}
-                flow={step < L.selesai ? <><Flow steps={flow} label="Langkah kunjungan" /><span className="fi-small fi-subtle">Langkah {posisiLangkah + 1} dari {langkahTampil.length} · {LANGKAH[step]}</span></> : undefined}
+                flow={step < L.selesai ? <><Flow muat steps={flow} label="Langkah kunjungan" /><span className="fi-small fi-subtle">Langkah {posisiLangkah + 1} dari {langkahTampil.length} · {LANGKAH[step]}</span></> : undefined}
             />
             <div className="fi-page" style={{ maxWidth: "46rem" }}>
                 <DataTersimpan />

@@ -45,6 +45,8 @@ async function rapi(page: Page, main: Locator, nama: string) {
             expect(k.x >= 0 && k.x + k.width <= lebar, `${nama} ${lebar}: isian melewati layar`).toBe(true);
             expect(k.height, `${nama} ${lebar}: ${await b.innerText().catch(() => "")}`).toBeGreaterThanOrEqual(43.5);
         }
+        // Baris langkah: keenamnya terlihat utuh, tidak ada yang terpotong di ujung.
+        for (const alur of await main.getByRole("list", { name: "Langkah kunjungan" }).all()) expect(await alur.evaluate((e) => e.scrollWidth - e.clientWidth), `${nama} ${lebar}: baris langkah terpotong`).toBeLessThanOrEqual(0);
         await page.screenshot({ path: `test-results/telepon/${nama}-${lebar}.png`, fullPage: true });
     }
 }

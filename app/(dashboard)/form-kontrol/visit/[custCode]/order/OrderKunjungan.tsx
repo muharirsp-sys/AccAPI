@@ -27,7 +27,7 @@ import OrderSales, { type ApiOrderKunjungan } from "../../../../sales/OrderSales
 import { GagalKirim, PESAN_SINYAL, ambilJson, ditolakBukanRute, kirimFk, sebabGagal } from "../../../lapangan";
 import { DataTersimpan, alasanIzinFk } from "../../../shared";
 import { ItemSuperBlok, ambilSaran, isianTawaran, jawabanAwal, jumlahBelum, ubahJawabanDi, type ItemSuperInfo, type Jawaban, type SaranItem } from "../ItemSuper";
-import { LANGKAH_TAMPIL, SESUDAH_ORDER, TeksLimit, bacaKredit, bacaLimit, urlKunjungan } from "../langkah";
+import { LANGKAH_TAMPIL, SESUDAH_ORDER, TeksLimit, bacaKredit, bacaLimit, labelAlur, urlKunjungan } from "../langkah";
 import { PanelSaran, ambilDataStok, angkaStok, isianAwal, type DataStok } from "../StokSaran";
 import { StokToko, barisStokWajib, bacaStok, isianStok } from "./StokToko";
 import type { KreditToko } from "@/lib/kredit/aturan";
@@ -213,7 +213,7 @@ function Isi({ custCode, salesCode, principle, date, akunId, izinFk, d, kembaliK
 
     const flow = (
         <>
-            <Flow label="Langkah kunjungan" steps={LANGKAH_TAMPIL.map((label, i) => ({ label, state: i < KE ? "done" : i === KE ? "current" : "todo" }))} />
+            <Flow muat label="Langkah kunjungan" steps={LANGKAH_TAMPIL.map((label, i) => ({ label: labelAlur(label), state: i < KE ? "done" : i === KE ? "current" : "todo" }))} />
             <span className="fi-small fi-subtle">Langkah {KE + 1} dari {LANGKAH_TAMPIL.length} · Order · input di AccAPI</span>
         </>
     );

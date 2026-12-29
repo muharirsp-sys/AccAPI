@@ -264,6 +264,7 @@ select.fi-input { appearance:none; background-image:var(--chev); background-posi
 @container (max-width:559px) {
   .fi-flow { align-items:flex-start; padding:10px 4px; border-radius:var(--r-lg); }
   .fi-flow li, .fi-flow li:first-child { flex:1 1 0; min-width:52px; flex-direction:column; gap:5px; position:relative; padding:0 2px; font-size:.75rem; line-height:1rem; text-align:center; white-space:normal; }
+  .fi-flow[data-muat] li, .fi-flow[data-muat] li:first-child { min-width:0; } /* enam atau tujuh langkah kunjungan: "Check-out" di ujung tidak terpotong */
   .fi-flow li::before { position:absolute; top:11px; left:calc(-50% + 16px); right:calc(50% + 16px); margin:0; }
 }
 /* Trek segmen: anchor bar, navigasi modul, dan pengalih memakai rupa yang sama (trek abu, pil putih = yang aktif). */
