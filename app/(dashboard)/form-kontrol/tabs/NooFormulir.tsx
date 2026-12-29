@@ -1,12 +1,12 @@
 /*
- * Tujuan: Formulir NOO salesman (toko baru yang BELUM ada di Accurate, owner 13 Okt 2026) di Rute hari ini, 390 px dulu: nama toko, pemilik,
- *   alamat, No. HP pemilik, foto toko, lokasi GPS (wajib; izin ditolak = cara menyalakan), KTP (foto + NIK 16 angka + nama sesuai KTP) →
- *   kunjungan hari ini bertanda NOO, menunggu persetujuan SPV. NIK/HP sama dengan NOO lain → 409 dengan pembanding; salesman hanya bisa
- *   mengajukan ulang sebagai "minta konfirmasi SPV: pemilik sama" + alasan.
+ * Tujuan: Formulir NOO salesman (toko baru yang BELUM ada di Accurate, owner 13 Okt 2026) di Rute hari ini, 390 px dulu. Owner 29 Des 2026, dua bagian:
+ *   (1) toko (nama, alamat, kota, No. HP pemilik, lokasi GPS wajib, foto) → "Periksa toko": toko yang tampak sama ditunjukkan dan bisa langsung dikunjungi,
+ *   atau dinyatakan berbeda beserta alasannya; (2) pemilik dan KTP → kunjungan hari ini bertanda NOO, menunggu SPV. KTP/HP yang sudah dipakai toko lain → 409;
+ *   salesman menyatakan pemiliknya memang sama + alasan.
  * Caller: ./TabAo.tsx (TambahNoo, di bawah Kunjungan luar rute).
- * Dependensi: POST /api/form-kontrol/noo (multipart), components/form-kontrol/camera-capture, lib/form-kontrol/location (ambilLokasi),
- *   lib/form-kontrol/noo-aturan (periksaIsianNoo), ../lapangan (ambilJson, PESAN_SINYAL, sebabGagal), components/fiori/*.
- * Main Functions: TambahNoo, useJagaPindah.
+ * Dependensi: POST /api/form-kontrol/noo (multipart), /noo/periksa, /luar-rute, components/form-kontrol/camera-capture, lib/form-kontrol/location (ambilLokasi),
+ *   lib/form-kontrol/noo-aturan (galatIsianNoo), lib/toko-baru/aturan (KOTA), ../lapangan (ambilJson, PESAN_SINYAL, sebabGagal), components/fiori/*.
+ * Main Functions: TambahNoo, DaftarSama, useJagaPindah.
  * Side Effects: kamera + izin lokasi peramban; HTTP POST multipart. id pengajuan (UUID) dibuat sekali per isian → kirim ulang sesudah jawaban
  *   tidak pasti = baris yang sama di server (isian diubah sesudahnya = 409 ID_BEDA_ISI). Foto diperkecil di ponsel (≤ 1600 px JPEG) sebelum
  *   dikirim. Isian hanya di memori layar ini — TIDAK disimpan ke storage; selama formulir terisi, klik tautan ke halaman/tab lain DAN tombol
@@ -14,21 +14,28 @@
  */
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Camera, LocateFixed, Store } from "lucide-react";
 import { Button, MessageStrip, Section } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useUnsavedGuard } from "@/components/fiori/interactive";
 import CameraCapture from "@/components/form-kontrol/camera-capture";
 import { ambilLokasi, type GalatLokasi, type GeoCoords } from "@/lib/form-kontrol/location";
-import { galatIsianNoo } from "@/lib/form-kontrol/noo-aturan";
-import { PESAN_SINYAL, ambilJson, sebabGagal } from "../lapangan";
+import { LABEL_STATUS_NOO, galatIsianNoo } from "@/lib/form-kontrol/noo-aturan";
+import { tanggalPendek } from "@/lib/rekapan-nota/ui";
+import { KOTA } from "@/lib/toko-baru/aturan";
+import type { AjuanSama, TokoSama } from "@/lib/toko-baru/cek";
+import { PESAN_SINYAL, ambilJson, kirimFk, sebabGagal } from "../lapangan";
 
-type Teks = { namaToko: string; namaPemilik: string; alamat: string; noHp: string; nik: string; namaKtp: string };
-const KOSONG: Teks = { namaToko: "", namaPemilik: "", alamat: "", noHp: "", nik: "", namaKtp: "" };
-type Pembanding = { kode: string; namaToko: string; status: string; cocok: string[] };
-// Urutan isian DI LAYAR (atas → bawah): galat pertama yang disebut di bawah tombol = isian salah paling atas.
-const URUTAN_LAYAR = ["namaToko", "namaPemilik", "alamat", "noHp", "fotoToko", "gps", "nik", "namaKtp", "fotoKtp"] as const;
-type KunciLayar = (typeof URUTAN_LAYAR)[number];
+type Teks = { namaToko: string; alamat: string; kota: string; noHp: string; namaPemilik: string; nik: string; namaKtp: string; alamatKtp: string };
+const KOSONG: Teks = { namaToko: "", alamat: "", kota: "", noHp: "", namaPemilik: "", nik: "", namaKtp: "", alamatKtp: "" };
+type Pembanding = { milik: { kode: string; namaToko: string; cocok: string[] }[]; pelanggan: { kode: string; nama: string }[]; lain: { cocok: string[] }[] };
+type Sama = { toko: TokoSama[]; ajuan: AjuanSama[] };
+// Urutan isian DI LAYAR (atas → bawah): galat pertama yang disebut di bawah tombol = isian salah paling atas. Bagian toko dulu, lalu pemilik dan KTP.
+const LAYAR_TOKO = ["namaToko", "alamat", "kota", "noHp", "gps", "fotoToko"] as const;
+const LAYAR_PEMILIK = ["namaPemilik", "nik", "namaKtp", "alamatKtp", "fotoKtp"] as const;
+type KunciLayar = (typeof LAYAR_TOKO)[number] | (typeof LAYAR_PEMILIK)[number];
+const larik = <T,>(v: unknown) => (Array.isArray(v) ? v : []) as T[];
+const bacaSama = (d: Record<string, unknown>): Sama => ({ toko: larik(d.toko), ajuan: larik(d.ajuan) });
 
 /**
  * Selama `kotor`, (1) klik tautan ke halaman/tab lain (tab Form Kontrol, menu samping) dicegat SEBELUM Next berpindah
@@ -141,9 +148,33 @@ function FotoSlot({ label, blob, onAmbil, kunci, isian, galat }: { label: string
     );
 }
 
-type Props = { salesCode: string; principle: string; onDiajukan: () => void; kunci?: string };
+/** Toko yang tampak sama, juga dipakai rincian SPV dan Admin. `aksi` = tombol di tiap toko. */
+export function DaftarSama({ sama, aksi }: { sama: Sama; aksi?: (t: TokoSama) => ReactNode }) {
+    const baris = { display: "grid", gap: 4, padding: "10px 0", borderTop: "1px solid var(--line)", overflowWrap: "anywhere" } as const;
+    return (
+        <ul aria-label="Toko yang tampak sama" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+            {sama.toko.map((t) => (
+                <li key={t.kode} style={baris}>
+                    <b>{t.nama}</b>
+                    <span className="fi-small"><span className="fi-mono">{t.kode}</span>{t.alamat ? ` · ${t.alamat}` : ""}</span>
+                    <span className="fi-small fi-muted">{[t.sebab.join(", "), t.divisi.length ? `terdaftar di ${t.divisi.join(", ")}` : null].filter(Boolean).join(" · ")}</span>
+                    {aksi?.(t)}
+                </li>
+            ))}
+            {sama.ajuan.map((a) => (
+                <li key={a.kode} style={baris}>
+                    <b>{a.namaToko}</b>
+                    <span className="fi-small"><span className="fi-mono">{a.kode}</span> · {a.milikSendiri ? "sudah Anda ajukan" : `sudah diajukan Sales ${a.divisi ?? "divisi lain"}`} pada {tanggalPendek(a.tanggal)}</span>
+                    <span className="fi-small fi-muted">{LABEL_STATUS_NOO[a.status]}. Tunggu sampai selesai didaftarkan, lalu kunjungi dengan kode tokonya.</span>
+                </li>
+            ))}
+        </ul>
+    );
+}
 
-export function TambahNoo({ salesCode, principle, onDiajukan, kunci }: Props) {
+type Props = { salesCode: string; principle: string; tanggal: string; onDiajukan: () => void; kunci?: string };
+
+export function TambahNoo({ salesCode, principle, tanggal, onDiajukan, kunci }: Props) {
     const [buka, setBuka] = useState(false);
     const [isi, setIsi] = useState<Teks>(KOSONG);
     const [fotoToko, setFotoToko] = useState<Blob | null>(null);
@@ -154,7 +185,11 @@ export function TambahNoo({ salesCode, principle, onDiajukan, kunci }: Props) {
     const [id, setId] = useState(() => crypto.randomUUID());
     const [sibuk, setSibuk] = useState(false);
     const [galat, setGalat] = useState("");
-    const [pembanding, setPembanding] = useState<Pembanding[] | null>(null);
+    // Hasil "Periksa toko" untuk isian toko yang persis sama; isian toko berubah = harus diperiksa lagi.
+    const [diperiksa, setDiperiksa] = useState<{ isian: string; sama: Sama } | null>(null);
+    const [beda, setBeda] = useState(false);
+    const [alasanBeda, setAlasanBeda] = useState("");
+    const [pembanding, setPembanding] = useState<Pembanding | null>(null);
     const [pemilikSama, setPemilikSama] = useState(false);
     const [alasanDuplikat, setAlasanDuplikat] = useState("");
     const [sukses, setSukses] = useState("");
@@ -181,15 +216,20 @@ export function TambahNoo({ salesCode, principle, onDiajukan, kunci }: Props) {
         ...(!fotoToko ? { fotoToko: "Ambil foto toko dulu." } : {}),
         ...(!fotoKtp ? { fotoKtp: "Ambil foto KTP dulu." } : {}),
     };
-    const pertama = URUTAN_LAYAR.find((k) => galatLayar[k]);
+    const isianToko = JSON.stringify([isi.namaToko, isi.alamat, isi.kota, isi.noHp, lokasi?.lat, lokasi?.lng]);
+    const sama = diperiksa?.isian === isianToko ? diperiksa.sama : null, mirip = sama ? [...sama.toko, ...sama.ajuan].map((x) => x.kode) : [];
+    const bagianPemilik = sama !== null && (mirip.length === 0 || beda);
+    const pertama = LAYAR_TOKO.find((k) => galatLayar[k]) ?? (bagianPemilik ? LAYAR_PEMILIK.find((k) => galatLayar[k]) : undefined);
     // Galat di bawah isian hanya sesudah isian itu disentuh (keluar dari isian / ambil foto / ambil lokasi) atau "Ke isian" diketuk.
     const galatDi = (k: KunciLayar) => (disentuh.has(k) ? galatLayar[k] : undefined);
-    const alasan = kunci ?? (pertama ? galatLayar[pertama]
-        : pembanding && !pemilikSama ? "NIK/No. HP sama dengan NOO lain. Perbaiki isian, atau ajukan sebagai pemilik sama."
-            : pemilikSama && alasanDuplikat.trim().length < 10 ? "Tulis alasan pemilik sama untuk SPV (minimal 10 huruf)" : undefined);
+    const alasan = kunci ?? (sama && mirip.length > 0 && !beda ? "Pilih tokonya, atau centang bahwa ini toko yang berbeda."
+        : beda && mirip.length > 0 && alasanBeda.trim().length < 10 ? "Tulis kenapa ini toko yang berbeda (minimal 10 huruf)."
+            : pertama ? galatLayar[pertama]
+                : pembanding && !pemilikSama ? "KTP atau nomor HP ini sudah dipakai toko lain. Perbaiki isian, atau nyatakan pemiliknya sama."
+                    : pemilikSama && alasanDuplikat.trim().length < 10 ? "Tulis penjelasan pemilik sama (minimal 10 huruf)." : undefined);
     /** Tampilkan SEMUA galat isian lalu fokus ke isian salah paling atas. */
     function keIsian() {
-        sentuh(...URUTAN_LAYAR);
+        sentuh(...LAYAR_TOKO, ...(bagianPemilik ? LAYAR_PEMILIK : []));
         // Sesudah render galat (dan sesudah peramban sentuh memindah fokus ke tombol yang diketuk) — fokus pindah ke isian salah paling atas.
         const el = pertama ? formRef.current?.querySelector<HTMLElement>(`[data-isian="${pertama}"]`) : null;
         if (el) setTimeout(() => el.focus(), 0);
@@ -208,12 +248,33 @@ export function TambahNoo({ salesCode, principle, onDiajukan, kunci }: Props) {
         setBuka(false);
         if (!reset) return;
         setIsi(KOSONG); setFotoToko(null); setFotoKtp(null); setLokasi(null); setGalatLokasi(null); setGalat("");
-        setPembanding(null); setPemilikSama(false); setAlasanDuplikat(""); setDisentuh(new Set()); setId(crypto.randomUUID());
+        setPembanding(null); setPemilikSama(false); setAlasanDuplikat(""); setDiperiksa(null); setBeda(false); setAlasanBeda(""); setDisentuh(new Set()); setId(crypto.randomUUID());
+    }
+
+    async function periksa() {
+        if (!lokasi) return;
+        setSibuk(true); setGalat("");
+        try {
+            const d = await kirimFk("/api/form-kontrol/noo/periksa", { salesCode, namaToko: isi.namaToko, alamat: isi.alamat, kota: isi.kota, noHp: isi.noHp, lat: lokasi.lat, lng: lokasi.lng, akurasi: Math.max(0, lokasi.accuracy) });
+            setDiperiksa({ isian: isianToko, sama: bacaSama(d) }); setBeda(false);
+        } catch (e) { setGalat(e instanceof Error ? e.message : "Toko belum bisa diperiksa."); } finally { setSibuk(false); }
+    }
+
+    /** Toko yang dicari ternyata sudah ada: langsung masuk kunjungan hari ini, tanpa pengajuan. */
+    async function pakaiToko(t: TokoSama) {
+        setSibuk(true); setGalat("");
+        try {
+            await kirimFk("/api/form-kontrol/luar-rute", { salesCode, principle, date: tanggal, customerNo: t.disini?.customerNo ?? t.kode, divisiLain: !t.disini, alasan: "TOKO_POTENSI" }, { ulangAman: true });
+            setSukses(`${t.nama} (${t.kode}) masuk kunjungan hari ini.${t.disini ? "" : " Bila hasilnya Order, toko langsung didaftarkan ke divisi Anda."}`);
+            tutup(true); onDiajukan();
+        } catch (e) { setGalat(e instanceof Error ? e.message : "Toko belum masuk kunjungan."); } finally { setSibuk(false); }
     }
 
     async function kirim() {
-        if (pertama && !kunci) { keIsian(); return; }
-        if (alasan || sibuk || !fotoToko || !fotoKtp || !lokasi) return;
+        if (pertama && !kunci && !(sama && !bagianPemilik)) { keIsian(); return; }
+        if (alasan || sibuk) return;
+        if (!sama) { await periksa(); return; }
+        if (!fotoToko || !fotoKtp || !lokasi) return;
         setSibuk(true);
         setGalat("");
         const f = new FormData();
@@ -223,12 +284,13 @@ export function TambahNoo({ salesCode, principle, onDiajukan, kunci }: Props) {
         f.set("fotoToko", new File([fotoToko], "toko.jpg", { type: fotoToko.type || "image/jpeg" }));
         f.set("fotoKtp", new File([fotoKtp], "ktp.jpg", { type: fotoKtp.type || "image/jpeg" }));
         if (pemilikSama) { f.set("pemilikSama", "ya"); f.set("alasanDuplikat", alasanDuplikat); }
+        if (mirip.length) { f.set("beda", mirip.join(",")); f.set("alasanBeda", alasanBeda); }
         try {
             const j = await ambilJson("/api/form-kontrol/noo", { method: "POST", body: f });
             const d = j.data;
             if (j.status >= 200 && j.status < 300 && d?.row) {
                 const row = d.row as { kode: string; namaToko: string };
-                setSukses(`${row.namaToko} diajukan sebagai toko baru ${row.kode} dan masuk kunjungan hari ini (bertanda NOO). Menunggu persetujuan SPV; order bisa sesudah toko terdaftar di Accurate.`);
+                setSukses(`${row.namaToko} diajukan sebagai toko baru ${row.kode} dan masuk kunjungan hari ini (bertanda NOO). Berikutnya diperiksa SPV, Tax, lalu Admin. Order bisa dibuat sesudah toko terdaftar di Accurate.`);
                 tutup(true);
                 onDiajukan();
                 return;
@@ -237,7 +299,8 @@ export function TambahNoo({ salesCode, principle, onDiajukan, kunci }: Props) {
                 setGalat(`${j.status === 0 ? PESAN_SINYAL : "Jawaban server tidak jelas."} Pengajuan belum tentu tersimpan. Kirim lagi; pengajuan yang sama tidak tercatat dua kali.`);
                 return;
             }
-            if (d.kode === "NOO_DUPLIKAT" && Array.isArray(d.pembanding)) setPembanding(d.pembanding as Pembanding[]);
+            if (d.kode === "NOO_DUPLIKAT") setPembanding({ milik: larik(d.pembanding), pelanggan: larik(d.pelanggan), lain: larik(d.lain) });
+            if (d.kode === "TOKO_SAMA" && d.sama) { setDiperiksa({ isian: isianToko, sama: bacaSama(d.sama as Record<string, unknown>) }); setBeda(false); }
             setGalat(typeof d.kode === "string" && typeof d.error === "string" ? d.error : sebabGagal(j.status));
         } finally { setSibuk(false); }
     }
@@ -246,7 +309,7 @@ export function TambahNoo({ salesCode, principle, onDiajukan, kunci }: Props) {
         <Section title="Toko baru (NOO)" subtitle="belum ada di Accurate">
             <div className="fi-sect-in">
                 <p className="fi-small fi-muted">
-                    Untuk toko yang belum jadi pelanggan. Toko masuk kunjungan hari ini dengan tanda NOO. Order baru bisa dibuat sesudah SPV menyetujui dan Admin mendaftarkannya.
+                    Untuk toko yang belum jadi pelanggan. Toko masuk kunjungan hari ini dengan tanda NOO, lalu diperiksa SPV, Tax, dan Admin. Order bisa dibuat sesudah toko terdaftar.
                 </p>
                 {sukses && <MessageStrip tone="pos" onClose={() => setSukses("")}>{sukses}</MessageStrip>}
                 {!buka ? (
@@ -257,13 +320,18 @@ export function TambahNoo({ salesCode, principle, onDiajukan, kunci }: Props) {
                     </div>
                 ) : (
                     <form ref={formRef} className="grid gap-3" aria-label="Formulir toko baru" noValidate onSubmit={(e) => { e.preventDefault(); void kirim(); }}>
+                        <h3 className="fi-title-3">Toko</h3>
                         <FormField label="Nama toko" required error={galatDi("namaToko")}>{(a) => <input {...a} data-isian="namaToko" className="fi-input" value={isi.namaToko} maxLength={120} autoComplete="off" onChange={ubah("namaToko")} onBlur={() => sentuh("namaToko")} />}</FormField>
-                        <FormField label="Nama pemilik" required error={galatDi("namaPemilik")}>{(a) => <input {...a} data-isian="namaPemilik" className="fi-input" value={isi.namaPemilik} maxLength={120} autoComplete="off" onChange={ubah("namaPemilik")} onBlur={() => sentuh("namaPemilik")} />}</FormField>
                         <FormField label="Alamat toko" required error={galatDi("alamat")}>{(a) => <textarea {...a} data-isian="alamat" className="fi-input" rows={2} value={isi.alamat} maxLength={300} onChange={ubah("alamat")} onBlur={() => sentuh("alamat")} />}</FormField>
+                        <FormField label="Kota atau kabupaten" required error={galatDi("kota")}>
+                            {(a) => <select {...a} data-isian="kota" className="fi-input" value={isi.kota} onChange={ubah("kota")} onBlur={() => sentuh("kota")}>
+                                <option value="">Pilih kota atau kabupaten</option>
+                                {KOTA.map((k) => <option key={k}>{k}</option>)}
+                            </select>}
+                        </FormField>
                         <FormField label="No. HP pemilik" required help="Nomor seluler, mis. 0812… atau +62812…" error={galatDi("noHp")}>
                             {(a) => <input {...a} data-isian="noHp" className="fi-input fi-mono" type="tel" inputMode="tel" autoComplete="off" value={isi.noHp} maxLength={20} onChange={ubah("noHp")} onBlur={() => sentuh("noHp")} />}
                         </FormField>
-                        <FotoSlot label="Foto toko" isian="fotoToko" galat={galatDi("fotoToko")} blob={fotoToko} onAmbil={(b) => { setFotoToko(b); setGalat(""); sentuh("fotoToko"); }} kunci={sibuk ? "Sedang mengirim" : undefined} />
                         <div className="grid gap-2">
                             <span className="fi-label">Lokasi GPS toko<span className="fi-req" aria-hidden>*</span></span>
                             {lokasi && (
@@ -281,37 +349,65 @@ export function TambahNoo({ salesCode, principle, onDiajukan, kunci }: Props) {
                                 </Button>
                             </div>
                         </div>
-                        <fieldset className="grid gap-3" style={{ border: "1px solid var(--line)", borderRadius: "var(--r-md)", padding: 12 }}>
-                            <legend className="fi-label" style={{ padding: "0 4px" }}>KTP pemilik (data pribadi)</legend>
-                            <p className="fi-small fi-muted">Hanya SPV/SM tim dan Admin yang bisa membuka KTP lengkap, dan siapa yang membuka tercatat.</p>
-                            <FormField label="NIK (16 angka)" required error={galatDi("nik")}>
-                                {(a) => <input {...a} data-isian="nik" className="fi-input fi-mono" inputMode="numeric" autoComplete="off" value={isi.nik} maxLength={19} onChange={ubah("nik")} onBlur={() => sentuh("nik")} />}
-                            </FormField>
-                            <FormField label="Nama sesuai KTP" required error={galatDi("namaKtp")}>{(a) => <input {...a} data-isian="namaKtp" className="fi-input" value={isi.namaKtp} maxLength={120} autoComplete="off" onChange={ubah("namaKtp")} onBlur={() => sentuh("namaKtp")} />}</FormField>
-                            <FotoSlot label="Foto KTP" isian="fotoKtp" galat={galatDi("fotoKtp")} blob={fotoKtp} onAmbil={(b) => { setFotoKtp(b); setGalat(""); sentuh("fotoKtp"); }} kunci={sibuk ? "Sedang mengirim" : undefined} />
-                        </fieldset>
-                        {pembanding && (
-                            <MessageStrip tone="warn" title="NIK atau No. HP sudah dipakai NOO lain.">
-                                <ul className="fi-titik">
-                                    {pembanding.map((p) => <li key={p.kode}><span className="fi-mono">{p.kode}</span> {p.namaToko} · {p.cocok.join(" & ")} sama</li>)}
-                                </ul>
-                                Perbaiki isian bila salah ketik. Bila pemiliknya memang sama (toko lain), centang di bawah supaya SPV yang memeriksa.
-                            </MessageStrip>
-                        )}
-                        {pembanding && (
+                        <FotoSlot label="Foto toko" isian="fotoToko" galat={galatDi("fotoToko")} blob={fotoToko} onAmbil={(b) => { setFotoToko(b); setGalat(""); sentuh("fotoToko"); }} kunci={sibuk ? "Sedang mengirim" : undefined} />
+                        <div role="status">
+                            {sama && mirip.length === 0 && <MessageStrip tone="pos">Tidak ada toko yang sama. Lanjutkan dengan data pemilik dan KTP.</MessageStrip>}
+                            {sama && mirip.length > 0 && (
+                                <MessageStrip tone="warn" title="Mungkin tokonya sudah ada.">
+                                    <DaftarSama sama={sama} aksi={(t) => t.disini && !t.disini.aktif
+                                        ? <span className="fi-small">Di divisi Anda toko ini sedang tidak aktif di Accurate. Minta Admin mengaktifkannya.</span>
+                                        : <div><Button disabled={sibuk || Boolean(kunci)} disabledReason={kunci} aria-label={`Ini tokonya: ${t.nama}`} onClick={() => void pakaiToko(t)}>Ini tokonya, kunjungi</Button></div>} />
+                                </MessageStrip>
+                            )}
+                        </div>
+                        {sama && mirip.length > 0 && (
                             <label className="flex items-start gap-2" style={{ minHeight: 44 }}>
-                                <input type="checkbox" checked={pemilikSama} onChange={(e) => setPemilikSama(e.target.checked)} style={{ width: 22, height: 22, marginTop: 2 }} />
-                                <span>Minta konfirmasi SPV: pemilik sama</span>
+                                <input type="checkbox" checked={beda} onChange={(e) => { setBeda(e.target.checked); setGalat(""); }} style={{ width: 22, height: 22, marginTop: 2 }} />
+                                <span>Ini toko yang berbeda dari semua toko di atas</span>
                             </label>
                         )}
-                        {pemilikSama && (
-                            <FormField label="Alasan untuk SPV" required help="Minimal 10 huruf, mis. pemilik membuka toko kedua.">
+                        {beda && mirip.length > 0 && (
+                            <FormField label="Kenapa berbeda" required help="Dibaca SPV dan Admin. Minimal 10 huruf, mis. pemiliknya beda dan letaknya di seberang jalan.">
+                                {(a) => <textarea {...a} className="fi-input" rows={2} maxLength={500} value={alasanBeda} onChange={(e) => setAlasanBeda(e.target.value)} />}
+                            </FormField>
+                        )}
+                        {bagianPemilik && (
+                            <fieldset className="grid gap-3" style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
+                                <legend className="fi-title-3" style={{ padding: 0, marginBottom: 12 }}>Pemilik dan KTP</legend>
+                                <p className="fi-small fi-muted">KTP adalah data pribadi. Hanya SPV/SM tim, Tax, dan Admin yang bisa membukanya, dan siapa yang membuka tercatat.</p>
+                                <FormField label="Nama pemilik" required error={galatDi("namaPemilik")}>{(a) => <input {...a} data-isian="namaPemilik" className="fi-input" value={isi.namaPemilik} maxLength={120} autoComplete="off" onChange={ubah("namaPemilik")} onBlur={() => sentuh("namaPemilik")} />}</FormField>
+                                <FormField label="NIK (16 angka)" required error={galatDi("nik")}>
+                                    {(a) => <input {...a} data-isian="nik" className="fi-input fi-mono" inputMode="numeric" autoComplete="off" value={isi.nik} maxLength={19} onChange={ubah("nik")} onBlur={() => sentuh("nik")} />}
+                                </FormField>
+                                <FormField label="Nama sesuai KTP" required error={galatDi("namaKtp")}>{(a) => <input {...a} data-isian="namaKtp" className="fi-input" value={isi.namaKtp} maxLength={120} autoComplete="off" onChange={ubah("namaKtp")} onBlur={() => sentuh("namaKtp")} />}</FormField>
+                                <FormField label="Alamat sesuai KTP" required error={galatDi("alamatKtp")}>{(a) => <textarea {...a} data-isian="alamatKtp" className="fi-input" rows={2} value={isi.alamatKtp} maxLength={300} autoComplete="off" onChange={ubah("alamatKtp")} onBlur={() => sentuh("alamatKtp")} />}</FormField>
+                                <FotoSlot label="Foto KTP" isian="fotoKtp" galat={galatDi("fotoKtp")} blob={fotoKtp} onAmbil={(b) => { setFotoKtp(b); setGalat(""); sentuh("fotoKtp"); }} kunci={sibuk ? "Sedang mengirim" : undefined} />
+                            </fieldset>
+                        )}
+                        {bagianPemilik && pembanding && (
+                            <MessageStrip tone="warn" title="KTP atau nomor HP ini sudah dipakai toko lain.">
+                                <ul className="fi-titik">
+                                    {pembanding.pelanggan.map((p) => <li key={p.kode}>{p.nama} (<span className="fi-mono">{p.kode}</span>), KTP sama</li>)}
+                                    {pembanding.milik.map((p) => <li key={p.kode}>{p.namaToko} (<span className="fi-mono">{p.kode}</span>), {p.cocok.join(" dan ")} sama</li>)}
+                                    {pembanding.lain.length > 0 && <li>{pembanding.lain.length} pengajuan Sales lain, {[...new Set(pembanding.lain.flatMap((x) => x.cocok))].join(" dan ")} sama</li>}
+                                </ul>
+                                Perbaiki isian bila salah ketik. Bila pemiliknya memang orang yang sama, nyatakan di bawah.
+                            </MessageStrip>
+                        )}
+                        {bagianPemilik && pembanding && (
+                            <label className="flex items-start gap-2" style={{ minHeight: 44 }}>
+                                <input type="checkbox" checked={pemilikSama} onChange={(e) => setPemilikSama(e.target.checked)} style={{ width: 22, height: 22, marginTop: 2 }} />
+                                <span>Saya menyatakan pemilik toko-toko ini memang orang yang sama</span>
+                            </label>
+                        )}
+                        {bagianPemilik && pemilikSama && (
+                            <FormField label="Penjelasan pemilik sama" required help="Dibaca SPV dan Tax. Minimal 10 huruf, mis. pemilik membuka toko kedua.">
                                 {(a) => <textarea {...a} className="fi-input" rows={2} maxLength={500} value={alasanDuplikat} onChange={(e) => setAlasanDuplikat(e.target.value)} />}
                             </FormField>
                         )}
-                        {galat && <MessageStrip tone="neg" title="Belum diajukan.">{galat}</MessageStrip>}
+                        {galat && <MessageStrip tone="neg" title={sama ? "Belum diajukan." : "Belum diperiksa."}>{galat}</MessageStrip>}
                         <div className="fi-btnrow">
-                            <Button type="submit" variant="primary" busy={sibuk} disabled={Boolean(alasan)} disabledReason={alasan}>Ajukan toko baru</Button>
+                            <Button type="submit" variant="primary" busy={sibuk} disabled={Boolean(alasan)} disabledReason={alasan}>{sama ? "Ajukan toko baru" : "Periksa toko"}</Button>
                             <Button variant="tertiary" disabled={sibuk} onClick={() => (kotor ? setBuangMinta(true) : tutup(true))}>Batal</Button>
                         </div>
                         {/* Wilayah live SELALU terpasang (pembaca layar mengumumkan perubahan galat pertama, bukan hanya saat fokus). */}
@@ -320,7 +416,7 @@ export function TambahNoo({ salesCode, principle, onDiajukan, kunci }: Props) {
                                 <p className="fi-small fi-why">
                                     {alasan}{" "}
                                     {/* mousedown tidak memindah fokus: blur isian yang sedang diisi akan memunculkan galatnya dan menggeser tombol ini sebelum klik selesai. */}
-                                    {pertama && <button type="button" className="fi-btn fi-btn--tertiary" onMouseDown={(e) => e.preventDefault()} onClick={keIsian}>Ke isian yang belum benar</button>}
+                                    {pertama && alasan === galatLayar[pertama] && <button type="button" className="fi-btn fi-btn--tertiary" onMouseDown={(e) => e.preventDefault()} onClick={keIsian}>Ke isian yang belum benar</button>}
                                 </p>
                             )}
                         </div>

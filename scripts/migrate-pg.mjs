@@ -6705,6 +6705,31 @@ DO $pt$ BEGIN
       RESET lock_timeout;
     `,
   },
+  {
+    // 0098: alur toko baru sampai menjadi pelanggan Accurate (tahap Tax, kode outlet). Kembaran db/migrations/0098_alur_noo.sql.
+    nama: "alur toko baru",
+    sudahAda: `SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'noo_toko' AND column_name = 'kode_outlet'`,
+    sql: `
+      SET lock_timeout = '5s';
+      ALTER TABLE noo_toko
+          ADD COLUMN IF NOT EXISTS kota text,
+          ADD COLUMN IF NOT EXISTS alamat_ktp text,
+          ADD COLUMN IF NOT EXISTS mirip text[],
+          ADD COLUMN IF NOT EXISTS alasan_beda text,
+          ADD COLUMN IF NOT EXISTS pemilik_sama text[],
+          ADD COLUMN IF NOT EXISTS pajak_oleh text,
+          ADD COLUMN IF NOT EXISTS pajak_oleh_nama text,
+          ADD COLUMN IF NOT EXISTS pajak_pada timestamptz,
+          ADD COLUMN IF NOT EXISTS ditolak_tahap text,
+          ADD COLUMN IF NOT EXISTS ditolak_oleh_nama text,
+          ADD COLUMN IF NOT EXISTS ditolak_pada timestamptz,
+          ADD COLUMN IF NOT EXISTS kode_outlet text;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_noo_kode_outlet ON noo_toko (kode_outlet) WHERE kode_outlet IS NOT NULL;
+      ALTER TABLE noo_toko DROP CONSTRAINT IF EXISTS noo_toko_status;
+      ALTER TABLE noo_toko ADD CONSTRAINT noo_toko_status CHECK (status IN ('menunggu_spv', 'menunggu_tax', 'disetujui', 'ditolak', 'terdaftar'));
+      RESET lock_timeout;
+    `,
+  },
 ];
 
 async function main() {

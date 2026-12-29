@@ -8,8 +8,10 @@
  *   tercatat juga saat toko tidak order; ada yang dipesan = hasilnya Order. Toko tutup dipilih di langkah Stok dan langsung ke foto bukti. Halaman order hanya
  *   dibuka bila barangnya diinput di web (INPUT_WEB_JKS); selain itu order selesai di Hasil kunjungan, beserta nomor order principal.
  * Owner 29 Des 2026: kunjungan pertama ke toko memastikan nomor teleponnya (./TeleponToko) sesudah Stok; sesudah dipastikan, nomornya tampil di kepala halaman dan bisa diubah.
+ * Owner 29 Des 2026: toko yang baru terdaftar di divisi lain didaftarkan ke divisi Sales begitu hasil Order tersimpan di server (./DaftarkanToko); gagal = hasilnya
+ *   tetap tersimpan, sebab dan tombol coba lagi tampil di kepala halaman.
  * Caller: ./page.tsx (rute /form-kontrol/visit/[custCode]?salesCode&principle&date).
- * Dependensi: GET /api/form-kontrol/visit + /reasons + /item-super/saran; POST /api/form-kontrol/checkin, /stok, /telepon, /tawaran, /ao-control, /merchandising, /checkout;
+ * Dependensi: GET /api/form-kontrol/visit + /reasons + /item-super/saran; POST /api/form-kontrol/checkin, /stok, /telepon, /tawaran, /ao-control, /merchandising, /checkout, /luar-rute/daftar;
  *   ./FotoBukti; ../../lapangan (ambilJson, kirimFk, sebabGagal, PESAN_SINYAL), ../../shared (alasanIzinFk, rentangWita); components/fiori/*; lib/rekapan-nota/ui; lib/tampil (KOSONG, waktuWita).
  * Main Functions: Kunjungan (muat/kosong/galat), Wizard (langkah), MERCH_STEPS.
  * Side Effects: HTTP baca/tulis kunjungan; kamera/lokasi lewat FotoBukti. Langkah hanya maju setelah simpan sukses. Payload sama dengan
@@ -72,6 +74,7 @@ import { JawabKeberatan } from "./JawabKeberatan";
 import { PengirimanToko } from "./PengirimanToko";
 import { ItemSuperBlok, ambilSaran, isianTawaran, jawabanAntre, jawabanAwal, jumlahBelum, ringkasItemSuper, ubahJawabanDi, type ItemSuperInfo, type Jawaban } from "./ItemSuper";
 import { IsianTelepon, bacaTelepon, isiTeleponAwal, kirimanTelepon, kurangTelepon } from "./TeleponToko";
+import { StatusDaftar, useDaftarToko } from "./DaftarkanToko";
 import { L, LANGKAH, TeksLimit, bacaKredit, bacaLimit, labelAlur, urlOrderKunjungan } from "./langkah";
 import { ISI_TAGIH_KOSONG, IsianTagihan, PanelNota, komponenBaru, komponenDariSimpanan, kunciTagihan, kurangTagih, tagihanDariIsian, useNota, type IsiTagih } from "./Nota";
 
@@ -304,6 +307,9 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const [checkoutAt, setCheckoutAt] = useState<string | null>(data.ao?.checkoutAt ?? null);
     const noo = isKodeNoo(custCode);
     const ketPelanggan = !noo && data.statusPelanggan ? keteranganPelanggan(data.statusPelanggan, principle) : null;
+    // Toko divisi lain didaftarkan saat hasilnya Order (owner 29 Des 2026). Sales pengganti tidak mendaftarkan: divisinya bisa berbeda.
+    const kunci = kunciKunjungan({ salesCode, custCode, principle, date });
+    const divisiLain = data.statusPelanggan?.status === "divisi_lain" && !noo && !data.pengganti, daftarToko = useDaftarToko({ salesCode, custCode, principle, date }, kunci);
     // Status tersimpan tampil lagi (#5) — tetapi tetap WAJIB dikonfirmasi tiap kunjungan, walau toko sudah transaksi bulan ini:
     // status lama tidak membuat langkah terlewati; true hanya jika dikonfirmasi sesi ini / kunjungan sudah check-out.
     const [pilihHasil, setOrderStatus] = useState<Hasil | null>(awalStatus);
@@ -344,7 +350,6 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const [nota, muatNota, memeriksaNota] = useNota({ salesCode, custCode, principle });
     const [isiTagih, setIsiTagih] = useState<IsiTagih>(() => isiTagihAwal(data.ao));
     const [wajah, setWajah] = useState<HasilWajah | null>(null);
-    const kunci = kunciKunjungan({ salesCode, custCode, principle, date });
     const antrean = useAntreanLuring(kunci);
     const gagalLuring = antrean.find((x) => x.gagal);
     const srcCheckin = useSrcFoto(checkinPhoto);
@@ -475,7 +480,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
             try { return await kirimFk(`/api/form-kontrol/${jalur}`, body, { ulangAman: true }); }
             catch (e) { if (!(e instanceof GagalKirim && e.tidakPasti)) throw e; }
         }
-        await antreLuring({ kunci, jalur, namaToko: store.custName, body: { ...body, ...(jalur === "ao-control" ? {} : { waktuPerangkat: new Date().toISOString() }), ...(jalur === "ao-control" || jalur === "tawaran" || jalur === "telepon" ? { tertunda: true } : {}) } });
+        await antreLuring({ kunci, jalur, namaToko: store.custName, ...(jalur === "ao-control" && body.status === "ordered" && divisiLain ? { daftarDivisi: true as const } : {}), body: { ...body, ...(jalur === "ao-control" ? {} : { waktuPerangkat: new Date().toISOString() }), ...(jalur === "ao-control" || jalur === "tawaran" || jalur === "telepon" ? { tertunda: true } : {}) } });
         return null;
     }
 
@@ -589,8 +594,10 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
         try {
             const terkirim = await kirimHasil({ hasil: orderStatus === "ordered" ? "ordered" : "not_order", alasan: reasonCode, catatan: reasonNote, cek: cek?.baris, tagihan: tagihanKirim });
             setCekUbah(false);
+            // Gagal mendaftar = tetap di kunjungan ini; sebab dan tombolnya tampil di StatusDaftar.
+            const terdaftar = !(orderStatus === "ordered" && divisiLain && terkirim && !daftarToko.kode) || await daftarToko.daftar();
             // Barang diinput di web: halaman order dibuka OTOMATIS (owner 14 Nov 2026). Hasil yang diantrekan (tanpa sinyal) menunggu di langkah Order.
-            if (orderStatus === "ordered" && halamanOrder && !ao?.orderDicatatPada && terkirim) return router.push(urlOrder);
+            if (orderStatus === "ordered" && halamanOrder && !ao?.orderDicatatPada && terkirim && terdaftar) return router.push(urlOrder);
             pindah(null);
         } catch (e) {
             if (ditolakBukanRute(e)) return onBukanRute({ kode: e.kode ?? "", pesan: e.message, tahap: "lanjut" });
@@ -1062,7 +1069,8 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                         {PESAN_WAJAH[wajah.status].isi}
                     </MessageStrip>
                 )}
-                {ketPelanggan && <MessageStrip tone="warn" title={`${ketPelanggan.label}.`}>{ketPelanggan.kalimat}</MessageStrip>}
+                {divisiLain && ["ordered", "active"].includes(ao?.status ?? "") ? <StatusDaftar d={daftarToko} principle={principle} kunci={tanpaIzin ?? (antrean.length > 0 ? "Didaftarkan otomatis begitu isian di ponsel terkirim." : date === hariIniWita() ? undefined : "Hanya bisa pada hari kunjungannya.")} />
+                    : ketPelanggan && <MessageStrip tone="warn" title={`${ketPelanggan.label}.`}>{ketPelanggan.kalimat}</MessageStrip>}
                 {!noo && step < L.selesai && <PanelNota m={nota} onUlang={muatNota} memeriksa={memeriksaNota} />}
                 {isi}
                 {!noo && step >= L.stok && step < L.selesai && <JawabKeberatan kunci={{ salesCode, custCode, principle, date }} salesName={store.salesName} custName={store.custName} stok={dataStok?.siap ? dataStok : null} angka={angka} promo={promoToko} stokTersimpan={Boolean(ao?.stokDicatatPada) && !ao?.stokLewat && !ubahStok} alasan={orderStatus === "not_order" ? reasonCode : ""} />}

@@ -65,7 +65,8 @@ export const PERMISSION_REGISTRY = {
     //   form_kontrol.manage milik Manager/Admin Sales tidak cukup). Ke grup lewat docs/handover/RBAC_PRESET_NOO.sql.
     // lokasi_bebas (owner 12 Des 2026) = check-in/check-out kunjungan di luar lokasi toko: GPS tidak wajib, radius tidak diperiksa, koordinat
     //   tidak disimpan (lib/form-kontrol/gps.ts IZIN_LOKASI_BEBAS). KAPABILITAS, hanya grup Admin.
-    form_kontrol: ["view", "submit", "manage", "noo_setujui", "noo_ktp", "noo_tautkan", "lokasi_bebas"],
+    // noo_pajak (owner 29 Des 2026) = memeriksa KTP toko baru yang sudah lolos SPV, untuk grup Tax; KAPABILITAS karena membuka KTP.
+    form_kontrol: ["view", "submit", "manage", "noo_setujui", "noo_ktp", "noo_tautkan", "noo_pajak", "lokasi_bebas"],
     // view          = boleh membuka halaman & membaca angkanya (dipakai semua GET modul ini)
     // view_dashboard= tab Dashboard SM. Terpisah dari `view` supaya Finance yang cuma
     //                 memverifikasi pembayaran tidak ikut melihat layar performa tim.
@@ -229,7 +230,7 @@ export const KUNCI_PENSIUN: ReadonlySet<string> = new Set([
  * backend tetap menegakkan. */
 export const CAPABILITY_KEYS: ReadonlySet<string> = new Set([
     "finance.resolve_unknown", "finance.override_duplicate", "finance.repost_payment", "order.resolve_unknown", "order.robot_dome",
-    "kasir.buka", "kasir.tutup_accounting", "form_kontrol.noo_ktp", "form_kontrol.noo_tautkan", "form_kontrol.lokasi_bebas",
+    "kasir.buka", "kasir.tutup_accounting", "form_kontrol.noo_ktp", "form_kontrol.noo_tautkan", "form_kontrol.noo_pajak", "form_kontrol.lokasi_bebas",
     "claim_workflow.tax_review", "karyawan.pribadi", "karyawan.aduan",
     "gaji.lihat", "gaji.kelola", "gaji.periksa", "gaji.sahkan", "gaji.unduh", "gaji.bayar",
     "umum.setuju", "umum.setuju_atas", "umum.bayar",

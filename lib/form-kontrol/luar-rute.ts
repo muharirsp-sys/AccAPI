@@ -80,7 +80,8 @@ export type BarisLuarRute = typeof kunjunganLuarRute.$inferSelect;
  */
 export async function tambahLuarRute(d: {
     salesCode: string; principle: string; tanggal: string;
-    pelanggan: { id: number; customerNo: string; name: string; alamat: string | null };
+    /** `id` null = toko yang belum punya pelanggan di divisi ini (owner 29 Des 2026); customerNo-nya kode toko tanpa akhiran divisi. */
+    pelanggan: { id: number | null; customerNo: string; name: string; alamat: string | null };
     aktorId: string; aktorNama: string | null;
     /** Owner 19 Des 2026: alasan wajib (sudah diperiksa route lewat periksaAlasanLuarRute). */
     alasan: string; alasanCatatan: string | null;
@@ -129,7 +130,7 @@ export async function daftarLuarRute(salesCode: string, tanggal: string) {
         .where(and(eq(k.salesCode, salesCode), isNull(k.dibatalkanPada), or(eq(k.tanggal, tanggal),
             and(eq(k.konfirmasi, "menunggu"), isNotNull(ao.checkinAt), sql`${k.tanggal} < ${tanggal}`)),
             // NOO (13 Okt): kunjungan toko baru (customer_id NULL + cust_code berbentuk kode NOO) tidak dikonfirmasi masuk JKS — belum ada
-            // pelanggan Accurate. Tanpa membaca tabel noo_toko (alur luar rute tidak bergantung DDL NOO); tambahLuarRute SELALU mengisi customer_id.
+            // pelanggan Accurate. Tanpa membaca tabel noo_toko (alur luar rute tidak bergantung DDL NOO); toko divisi lain juga tanpa customer_id, tetapi kodenya bukan kode NOO.
             sql`NOT (${k.customerId} IS NULL AND ${k.custCode} ~ ${POLA_KODE_NOO.source})`))
         .orderBy(desc(k.tanggal), asc(k.custName));
     const kandidat = [...new Set(rows.flatMap((r) => kodeJksUntuk(r.k.custCode)))];

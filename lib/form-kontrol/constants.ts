@@ -275,7 +275,7 @@ export function keteranganPelanggan(s: StatusPelanggan, principle: string): { la
         case "cocok": return null;
         case "ganda": return { label: "Kode ganda", kalimat: `Lebih dari satu pelanggan aktif ${p} cocok dengan kode toko ini, jadi limit, nota, dan riwayat disembunyikan. Laporkan ke Admin Master.` };
         case "nonaktif": return { label: "Nonaktif di Accurate", kalimat: `Pelanggan ${p} untuk toko ini nonaktif di Accurate: limit, nota, riwayat, dan order tidak tersedia. Laporkan ke Admin JKS.` };
-        case "divisi_lain": return { label: "Belum di divisi ini", kalimat: `Toko ini belum terdaftar sebagai pelanggan ${p} (terdaftar di ${s.divisi.join(", ")}): limit, nota, riwayat, dan order ${p} tidak tersedia. Laporkan ke Admin JKS.` };
+        case "divisi_lain": return { label: "Belum di divisi ini", kalimat: `Toko ini belum terdaftar sebagai pelanggan ${p} (terdaftar di ${s.divisi.join(", ")}), jadi limit, nota, dan riwayat belanjanya belum ada. Toko tetap bisa dikunjungi; begitu hasilnya Order, toko langsung didaftarkan ke ${p} di Accurate.` };
         case "tidak_ada": return { label: "Tidak ada di Accurate", kalimat: "Kode toko ini tidak ditemukan sebagai pelanggan aktif di Accurate. Laporkan ke Admin JKS." };
     }
 }

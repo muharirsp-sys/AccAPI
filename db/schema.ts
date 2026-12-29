@@ -2467,8 +2467,8 @@ export const kunjunganLuarRute = pgTable("kunjungan_luar_rute", {
 }));
 
 /**
- * NOO — toko baru dari kunjungan salesman (owner 13 Okt 2026): pengajuan toko yang BELUM ada di Accurate. SPV tim / SM di atasnya / grup Admin
- * menyetujui atau menolak; Admin mendaftarkan pelanggan di Accurate SECARA MANUAL lalu menautkan pelanggan hasil sync (`terdaftar`).
+ * NOO — toko baru dari kunjungan salesman (owner 13 Okt 2026, alur 29 Des 2026): pengajuan toko yang BELUM ada di Accurate. SPV tim / SM di atasnya / grup Admin
+ * menyetujui (`menunggu_tax`), tim Tax memeriksa KTP (`disetujui`), Admin memeriksa lalu mendaftarkannya ke Accurate (`terdaftar`, lib/toko-baru/daftar).
  * Kunjungan NOO = baris kunjungan_luar_rute biasa (cust_code = `kode`, customer_id NULL). DATA PRIBADI: `nik` + `foto_ktp` (berkas privat
  * data/private/noo/) — tidak pernah di log, audit, atau respons daftar. DDL produksi: docs/handover/DDL_NOO.sql (accapi_app tanpa DELETE).
  */
@@ -2513,15 +2513,34 @@ export const nooToko = pgTable("noo_toko", {
     ditautkanOleh: text("ditautkan_oleh"),
     ditautkanOlehNama: text("ditautkan_oleh_nama"),
     ditautkanPada: timestamp("ditautkan_pada", { withTimezone: true }),
+    // Alur sampai Accurate (owner 29 Des 2026; 0098). Kolomnya boleh kosong: pengajuan lama tidak punya.
+    kota: text("kota"),
+    /** Alamat sesuai KTP = alamat pajak di Accurate. DATA PRIBADI, sama dengan nik. */
+    alamatKtp: text("alamat_ktp"),
+    /** Toko yang tampak sama tetapi dinyatakan berbeda oleh Sales (kode dasar atau kode NOO), beserta alasannya. */
+    mirip: text("mirip").array(),
+    alasanBeda: text("alasan_beda"),
+    /** Semua toko ber-KTP atau ber-HP sama yang ditunjukkan ke Sales saat menyatakan pemiliknya sama. */
+    pemilikSama: text("pemilik_sama").array(),
+    pajakOleh: text("pajak_oleh"),
+    pajakOlehNama: text("pajak_oleh_nama"),
+    pajakPada: timestamp("pajak_pada", { withTimezone: true }),
+    /** Tahap yang menolak: spv | tax | admin. diputuskan_* tetap milik SPV. */
+    ditolakTahap: text("ditolak_tahap"),
+    ditolakOlehNama: text("ditolak_oleh_nama"),
+    ditolakPada: timestamp("ditolak_pada", { withTimezone: true }),
+    /** Kode pelanggan tanpa akhiran divisi; dipesan sebelum dikirim ke Accurate supaya kirim ulang memakai kode yang sama. */
+    kodeOutlet: text("kode_outlet"),
 }, (t) => ({
     kodeUnik: uniqueIndex("idx_noo_kode").on(t.kode),
+    kodeOutletUnik: uniqueIndex("idx_noo_kode_outlet").on(t.kodeOutlet).where(sql`${t.kodeOutlet} IS NOT NULL`),
     /** Satu pelanggan Accurate satu NOO. */
     customerUnik: uniqueIndex("idx_noo_customer").on(t.customerId).where(sql`${t.customerId} IS NOT NULL`),
     salesIdx: index("idx_noo_sales").on(t.salesCode, t.status),
     antreanIdx: index("idx_noo_antrean").on(t.status, t.branchId),
     nikIdx: index("idx_noo_nik").on(t.nik).where(sql`${t.status} <> 'ditolak'`),
     hpIdx: index("idx_noo_hp").on(t.noHp).where(sql`${t.status} <> 'ditolak'`),
-    statusCek: check("noo_toko_status", sql`${t.status} IN ('menunggu_spv', 'disetujui', 'ditolak', 'terdaftar')`),
+    statusCek: check("noo_toko_status", sql`${t.status} IN ('menunggu_spv', 'menunggu_tax', 'disetujui', 'ditolak', 'terdaftar')`),
     isiCek: check("noo_toko_isi", sql`${t.kode} ~ '^NOO-[0-9A-Z]{8}$' AND btrim(${t.salesCode}) <> '' AND btrim(${t.principle}) <> ''
         AND ${t.tanggal} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND btrim(${t.namaToko}) <> '' AND btrim(${t.namaPemilik}) <> '' AND btrim(${t.alamat}) <> ''
         AND btrim(${t.namaKtp}) <> ''`),

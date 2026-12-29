@@ -1,9 +1,13 @@
 /*
  * Tujuan: Isi Beranda Sales (owner 22 Des 2026; Q1046, Q1109, Q1110): rute hari ini, tagihan, target bulan ini, toko berikutnya, dan persiapan rute hari kerja
  *   berikutnya. Semua dari cache (jks_master, ao_control_daily, sales_invoice, omzet_barang_hari); tidak memanggil Accurate.
- * Caller: app/api/form-kontrol/beranda/route.ts, ./pencapaian (targetBulan). Dependensi: ./db (getTodayRoute), ./nota-db (ringkasNotaRute), ./item-super-db, lib/program-toko/db (perluProgram), lib/kpi-sales-db, lib/kalender-kerja.
+ * Caller: app/api/form-kontrol/beranda/route.ts, ./pencapaian (targetBulan). Dependensi: ./db (getTodayRoute), ./nota-db (ringkasNotaRute), ./item-super-db, lib/program-toko/db (perluProgram), lib/kpi-sales-db, lib/kalender-kerja,
+ *   noo_toko (kabar toko baru, owner 29 Des 2026).
  * Main Functions: muatBeranda, targetBulan. Side Effects: hanya SELECT (+ History Penjualan untuk satu toko berikutnya).
  */
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { nooToko } from "@/db/schema";
+import { db } from "@/lib/db";
 import { getJksPrinciples, getTodayRoute } from "./db";
 import { ringkasNotaRute } from "./nota-db";
 import { muatSaranKunjungan } from "./item-super-db";
@@ -24,6 +28,8 @@ export type BerandaSales = {
     tanggal: string; salesCode: string; salesName: string; menggantikan: { salesName: string; sampai: string }[];
     hariIni: { total: number; dikunjungi: number; order: number; tidakOrder: number; cekOutlet: number; nota: number; sisa: number; lewatTempo: number; notaTerbaca: boolean };
     berikutnya: TokoHariIni[];
+    /** Toko baru yang selesai diproses tujuh hari terakhir: sudah bisa order, atau ditolak beserta alasannya. */
+    tokoBaru: { id: string; namaToko: string; customerNo: string | null; alasanTolak: string | null }[];
     besok: { tanggal: string; toko: TokoRute[] };
     target: TargetBulan | null;
 };
@@ -45,8 +51,12 @@ async function rute(kode: string, principle: string, tanggal: string, hariIni: s
     });
 }
 
+const SELESAI_PADA = sql<Date>`coalesce(${nooToko.ditautkanPada}, ${nooToko.ditolakPada})`;
+const kabarTokoBaru = (salesCode: string) => db.select({ id: nooToko.id, namaToko: nooToko.namaToko, customerNo: nooToko.customerNo, alasanTolak: nooToko.alasanTolak }).from(nooToko)
+    .where(and(eq(nooToko.salesCode, salesCode), inArray(nooToko.status, ["terdaftar", "ditolak"]), gte(SELESAI_PADA, sql`now() - interval '7 days'`))).orderBy(desc(SELESAI_PADA)).limit(5);
+
 export async function muatBeranda(sales: { salesCode: string; salesName: string; menggantikan: Digantikan[] }, hariIni: string): Promise<BerandaSales> {
-    const [sendiri, ubahan, kinerja] = await Promise.all([getJksPrinciples([sales.salesCode]), bacaKalender(hariIni, tambahHari(hariIni, 31)), kinerjaSales([sales.salesCode], hariIni, true).catch(() => null)]);
+    const [sendiri, ubahan, kinerja, tokoBaru] = await Promise.all([getJksPrinciples([sales.salesCode]), bacaKalender(hariIni, tambahHari(hariIni, 31)), kinerjaSales([sales.salesCode], hariIni, true).catch(() => null), kabarTokoBaru(sales.salesCode)]);
     const sumber = [...sendiri.map((p) => [sales.salesCode, p] as const), ...sales.menggantikan.flatMap((g) => g.principles.map((p) => [g.salesCode, p] as const))];
     const besok = hariKerjaBerikutnya(hariIni, ubahan, sendiri.length === 1 ? sendiri[0] : "");
     // Pengganti yang masanya habis sebelum hari kerja berikutnya tidak menyiapkan rute itu.
@@ -66,7 +76,7 @@ export async function muatBeranda(sales: { salesCode: string; salesName: string;
             tidakOrder: kini.filter((x) => x.b.aoStatus === "not_order" && !x.b.tujuan).length, cekOutlet: kini.filter((x) => x.b.tujuan === "cek_outlet").length,
             nota: jumlah((t) => t.nota), sisa: jumlah((t) => t.sisa), lewatTempo: jumlah((t) => t.lewatTempo), notaTerbaca: kini.length === 0 || kini.some((x) => x.toko.nota !== null) },
         berikutnya: urut.map((x, i) => ({ ...x.toko, selesai: false, itemSuper: i === 0 ? itemSuper : null })),
-        besok: { tanggal: besok, toko: nanti.map((x) => x.toko) },
+        tokoBaru, besok: { tanggal: besok, toko: nanti.map((x) => x.toko) },
         target: targetBulan(kinerja),
     };
 }

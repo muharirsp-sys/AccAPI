@@ -83,7 +83,7 @@ function badgeToko(r: AoRow): { tone: Tone; label: string } {
  * R4: status PENGAJUAN toko baru (NOO) di kartu rute, terpisah dari badge kunjungan di atas; label = LABEL_STATUS_NOO. Toko yang DITOLAK SPV tetap
  * di rute (kunjungannya sudah terjadi) dan diberi tanda jelas + alasan di teks kecil (alasanTolakToko). Tanpa status (bukan NOO / server lama) = null.
  */
-const TONE_NOO: Record<StatusNoo, Tone> = { menunggu_spv: "warn", disetujui: "info", ditolak: "neg", terdaftar: "pos" };
+const TONE_NOO: Record<StatusNoo, Tone> = { menunggu_spv: "warn", menunggu_tax: "warn", disetujui: "info", ditolak: "neg", terdaftar: "pos" };
 function badgeNoo(r: AoRow): ReactNode {
     return r.nooStatus ? <StatusBadge tone={TONE_NOO[r.nooStatus]}><span className="sr-only">Status pengajuan: </span>{LABEL_STATUS_NOO[r.nooStatus]}</StatusBadge> : null;
 }
@@ -657,7 +657,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
                     onDitambah={muatUlang} kunci={tanpaIzin} />
             )}
             {salesman && salesCode === scope.salesCode && principle && tanggal === hariIniWita() && asal && (
-                <TambahNoo salesCode={salesCode} principle={principle} onDiajukan={muatUlang} kunci={tanpaIzin} />
+                <TambahNoo salesCode={salesCode} principle={principle} tanggal={tanggal} onDiajukan={muatUlang} kunci={tanpaIzin} />
             )}
 
             <Section title="Akhir hari" subtitle="sesudah kunjungan terakhir">

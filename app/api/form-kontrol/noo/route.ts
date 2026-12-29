@@ -2,10 +2,10 @@
  * Tujuan: NOO — toko baru dari kunjungan salesman (owner 13 Okt 2026). GET = daftar NOO dalam cakupan (TANPA NIK/HP); POST (multipart) =
  *   salesman mengajukan toko yang belum ada di Accurate → kunjungan HARI INI bertanda NOO.
  * Caller: app/(dashboard)/form-kontrol/tabs/{TabNoo,NooFormulir}.tsx.
- * Dependensi: lib/form-kontrol/noo (aksesNoo, bolehBacaNoo, buatNoo, daftarNoo, tampilanNoo), lib/form-kontrol/noo-aturan (periksaIsianNoo),
+ * Dependensi: lib/toko-baru/accurate (bukaAccurate), lib/form-kontrol/noo (aksesNoo, bolehDaftarNoo, buatNoo, daftarNoo, tampilanNoo), lib/form-kontrol/noo-aturan (periksaIsianNoo),
  *   lib/form-kontrol (getJksPrinciples), lib/order-cabang (cakupanCabang, jawabGalat), lib/beranda (witaToday).
  * Main Functions: GET ?status=a,b&salesCode=, POST FormData { id (UUID klien), salesCode, principle, namaToko, namaPemilik, alamat, noHp, nik,
- *   namaKtp, lat, lng, akurasi, fotoToko (berkas), fotoKtp (berkas), pemilikSama ("ya"), alasanDuplikat }.
+ *   namaKtp, alamatKtp, kota, lat, lng, akurasi, fotoToko (berkas), fotoKtp (berkas), pemilikSama ("ya"), alasanDuplikat, beda ("kode,kode"), alasanBeda }.
  * Side Effects: POST menulis noo_toko + kunjungan_luar_rute + kontrol_audit_log + dua berkas di data/private/noo (lib/form-kontrol/noo).
  *
  * Aturan POST (server; galat { ok:false, kode, error } berkalimat Indonesia, TANPA nilai NIK/HP):
@@ -15,20 +15,22 @@
  *   - NIK/HP sama dengan NOO lain yang belum ditolak → 409 NOO_DUPLIKAT (+ `pembanding` kode/toko/status HANYA untuk NOO milik salesman
  *     sendiri; milik orang lain hanya `lain` [{cocok}] — peninjau A R3) kecuali pemilikSama=ya + alasan ≥ 10 huruf (→ tanda duplikat, pemutus
  *     WAJIB mengonfirmasi); id sama dikirim ulang dengan isian sama = baris lama (200), isian berbeda = 409 ID_BEDA_ISI;
+ *   - owner 29 Des 2026: toko yang tampak sama → 409 TOKO_SAMA (+ `sama` {toko, ajuan}) kecuali semua kodenya ada di `beda` + alasan ≥ 10 huruf;
  *   - Content-Length > 2 × 5 MB + 512 KB → 413 sebelum body dibaca; tanpa Content-Length → body dibaca bertahap, putus 413 di batas yang sama; foto > 40 MP ditolak sharp (FOTO_TIDAK_SAH).
  * GET: status aktif (menunggu/disetujui) selalu lengkap; selesai (ditolak/terdaftar) BATAS_SELESAI terbaru + `selesaiTerpotong`.
  */
 import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { getJksPrinciples } from "@/lib/form-kontrol";
-import { BATAS_SELESAI, aksesNoo, bolehBacaNoo, buatNoo, daftarNoo, tampilanNoo } from "@/lib/form-kontrol/noo";
+import { BATAS_SELESAI, aksesNoo, bolehDaftarNoo, buatNoo, daftarNoo, tampilanNoo } from "@/lib/form-kontrol/noo";
 import { periksaIsianNoo, type StatusNoo } from "@/lib/form-kontrol/noo-aturan";
 import { cakupanCabang, jawabGalat } from "@/lib/order-cabang";
 import { witaToday } from "@/lib/beranda";
 import { galatRute } from "@/lib/form-kontrol/galat-rute";
+import { bukaAccurate } from "@/lib/toko-baru/accurate";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const STATUS: readonly StatusNoo[] = ["menunggu_spv", "disetujui", "ditolak", "terdaftar"];
+const STATUS: readonly StatusNoo[] = ["menunggu_spv", "menunggu_tax", "disetujui", "ditolak", "terdaftar"];
 const MAKS_FOTO = 5 * 1024 * 1024;
 // Peninjau A R4: body ditolak SEBELUM dibaca bila Content-Length jelas melebihi dua foto 5 MB + isian (req.formData membaca seluruh body).
 const MAKS_BODY = 2 * MAKS_FOTO + 512 * 1024;
@@ -44,7 +46,7 @@ export async function GET(req: Request) {
             return jawabGalat({ status: 400, kode: "INPUT_TIDAK_VALID", error: "Status NOO tidak dikenal." });
         }
         const salesCode = (p.get("salesCode") ?? "").trim();
-        if (a.scope.allowedSalesCodes === null ? !bolehBacaNoo(a, "") : salesCode && !bolehBacaNoo(a, salesCode)) {
+        if (!bolehDaftarNoo(a, salesCode)) {
             return jawabGalat({ status: 403, kode: "LUAR_CAKUPAN", error: "Akun Anda tidak bisa melihat daftar toko baru ini." });
         }
         const { rows, selesaiTerpotong } = await daftarNoo(a, { status: status as StatusNoo[], salesCode: salesCode || undefined });
@@ -109,6 +111,10 @@ export async function POST(req: Request) {
         if (pemilikSama && (alasanDuplikat.length < 10 || alasanDuplikat.length > 500)) {
             return jawabGalat({ status: 400, kode: "ALASAN_DUPLIKAT_WAJIB", error: "Tulis alasan \"pemilik sama\" untuk SPV (10–500 huruf)." });
         }
+        const beda = teks("beda").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 20), alasanBeda = teks("alasanBeda").replace(/\s+/g, " ");
+        if (beda.length && (alasanBeda.length < 10 || alasanBeda.length > 500)) {
+            return jawabGalat({ status: 400, kode: "ALASAN_BEDA_WAJIB", error: "Tulis kenapa ini toko yang berbeda (10 sampai 500 huruf)." });
+        }
 
         const a = await aksesNoo(session, gate.perms!);
         if (a.scope.salesCode !== salesCode) {
@@ -125,10 +131,12 @@ export async function POST(req: Request) {
         if (!boleh.includes(principle)) {
             return jawabGalat({ status: 403, kode: "PRINCIPAL_LUAR_CAKUPAN", error: `Principal ${principle} bukan principal Anda (${boleh.join(", ") || "belum ada JKS maupun cabang Accurate"}).` });
         }
+        const acc = await bukaAccurate().catch(() => null);
         const hasil = await buatNoo({
             id, salesCode, salesName: a.scope.salesName ?? null, principle, tanggal: witaToday(), branchId: c.cakupan.branchId,
             branchName: c.cakupan.branchName || null, isian: cek.isian, fotoToko: foto.fotoToko, fotoKtp: foto.fotoKtp,
-            duplikat: pemilikSama ? { alasan: alasanDuplikat } : null, aktorId: a.userId, aktorNama: session.user.name ?? null,
+            duplikat: pemilikSama ? { alasan: alasanDuplikat } : null, beda: beda.length ? { kode: beda, alasan: alasanBeda } : null,
+            acc: typeof acc === "string" ? null : acc, aktorId: a.userId, aktorNama: session.user.name ?? null,
         });
         if ("galat" in hasil) return jawabGalat(hasil.galat);
         return NextResponse.json({ ok: true, baru: hasil.baru, row: tampilanNoo(hasil.row, a, true) }, { status: hasil.baru ? 201 : 200 });

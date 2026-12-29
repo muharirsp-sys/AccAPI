@@ -20,12 +20,14 @@ import { getTableConfig } from "drizzle-orm/pg-core";
 import { nooToko } from "../../db/schema.ts";
 import { NOO_DIR } from "./uploads.ts";
 import { pasangKunjungan } from "./uji-skema.ts";
+import { pasangAccurate } from "../toko-baru/uji-accurate.ts";
 
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const pgSkip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
 
 const TABEL = ["user", "access_group", "user_group", "group_permission", "permission_audit_log", "sales_profile", "jks_master", "ao_control_daily",
-    "salesman_daily_report", "merchandising_check", "kontrol_audit_log", "customer", "branch", "accurate_employee", "item", "no_order_reason"];
+    "salesman_daily_report", "merchandising_check", "kontrol_audit_log", "customer", "branch", "accurate_employee", "item", "no_order_reason",
+    "accurate_oauth_session", "accurate_write_attempt", "accurate_write_attempt_reopen", "toko_koordinat", "toko_telepon", "riwayat_lama"];
 const skema = `uji_noo_${randomUUID().slice(0, 8)}`;
 const skemaLain: string[] = [];
 let admin: Pool;
@@ -52,6 +54,9 @@ async function muat() {
         foto: await r("../../app/api/form-kontrol/noo/[id]/foto-toko/route.ts"),
         ao: await r("../../app/api/form-kontrol/ao-control/route.ts"),
         luar: await r("../../app/api/form-kontrol/luar-rute/route.ts"),
+        periksa: await r("../../app/api/form-kontrol/noo/periksa/route.ts"),
+        toko: await r("../../app/api/form-kontrol/luar-rute/toko/route.ts"),
+        daftarkan: await r("../../app/api/form-kontrol/luar-rute/daftar/route.ts"),
         konf: await r("../../app/api/form-kontrol/luar-rute/konfirmasi/route.ts"),
         batal: await r("../../app/api/form-kontrol/luar-rute/batal/route.ts"),
         visit: await r("../../app/api/form-kontrol/visit/route.ts"),
@@ -60,6 +65,7 @@ async function muat() {
     };
 }
 let m: Awaited<ReturnType<typeof muat>>;
+let acc: Awaited<ReturnType<typeof pasangAccurate>>;
 
 // Sesi per permintaan di AsyncLocalStorage (bukan variabel global): dua permintaan SERENTAK dari akun berbeda tidak saling menimpa sesi.
 type Sesi = { id: string; name: string; role: string };
@@ -84,10 +90,12 @@ const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 
 let JPEG: Buffer;
 const ISIAN = { namaToko: "TOKO BARU A", namaPemilik: "PEMILIK A", alamat: "JL. CONTOH 1 CABANG A", noHp: "0812-3456-7890", nik: NIK_A,
-    namaKtp: "PEMILIK A", lat: "-5.147700", lng: "119.432700", akurasi: "15" };
+    namaKtp: "PEMILIK A", alamatKtp: "JL. KTP 1", kota: "MAKASSAR", lng: "119.432700", akurasi: "15" };
+/** Tiap pengajuan berjarak 1,1 km dari yang lain, supaya kemiripan toko hanya terjadi bila uji memang memintanya. */
+let urutan = 0;
 function formNoo(o: Record<string, string | null> = {}, foto: { toko?: Buffer | null; ktp?: Buffer | null; tipe?: string } = {}) {
     const f = new FormData();
-    const isi: Record<string, string | null> = { id: randomUUID(), salesCode: "M-SLA", principle: "PRINCIPLE A", ...ISIAN, ...o };
+    const isi: Record<string, string | null> = { id: randomUUID(), salesCode: "M-SLA", principle: "PRINCIPLE A", ...ISIAN, ...(urutan ? { alamat: `JL. J${urutan}` } : {}), lat: String(-5.1477 + 0.01 * urutan++), ...o };
     for (const [k, v] of Object.entries(isi)) if (v !== null) f.set(k, v);
     const tipe = foto.tipe ?? "image/jpeg";
     if (foto.toko !== null) f.set("fotoToko", new File([new Uint8Array(foto.toko ?? JPEG)], "toko.jpg", { type: tipe }));
@@ -107,6 +115,13 @@ const aksi = async (u: string, id: string, isi: Record<string, unknown>) =>
     jawab(await sebagai(u, () => m.satu.POST(req(`/api/form-kontrol/noo/${id}`, "POST", isi), ctx(id))));
 const lihatKtp = async (u: string, id: string) => jawab(await sebagai(u, () => m.ktp.POST(req(`/api/form-kontrol/noo/${id}/ktp`, "POST"), ctx(id))));
 const fotoToko = async (u: string, id: string) => jawab(await sebagai(u, () => m.foto.GET(req(`/api/form-kontrol/noo/${id}/foto-toko`), ctx(id))));
+const BUTIR_SPV = ["lokasi", "pemilik", "baru"], BUTIR_TAX = ["cocok", "jelas"];
+const setujui = (u: string, id: string, isi: Record<string, unknown> = {}) => aksi(u, id, { aksi: "setujui", butir: BUTIR_SPV, ...isi });
+const setujuiTax = async (id: string, isi: Record<string, unknown> = {}) => {
+    const k = await lihatKtp("u-tax", id);
+    return aksi("u-tax", id, { aksi: "setujui_tax", butir: BUTIR_TAX, nik: k.body.nik, namaKtp: k.body.namaKtp, alamatKtp: k.body.alamatKtp, ...isi });
+};
+const tolakHalus = (j: J) => [j.status, j.body.kode ?? j.body.error];
 const nAudit = async (action: string, id?: string) => (await pool.query(`SELECT count(*)::int n FROM kontrol_audit_log WHERE entity = 'noo' AND action = $1
     AND ($2::text IS NULL OR entity_id = $2)`, [action, id ?? null])).rows[0].n as number;
 /**
@@ -147,6 +162,7 @@ before(async () => {
     await pool.query(await berkas("../../db/migrations/0034_kunjungan_luar_rute.sql"));
     await pool.query(await berkas("../../db/migrations/0049_luar_rute_alasan.sql"));
     await pool.query(await berkas("../../db/migrations/0035_noo_toko.sql"));
+    await pool.query(await berkas("../../db/migrations/0098_alur_noo.sql"));
     // Supervisor Review (SR-1): sales_profile.no_hp — Drizzle memilih semua kolom sales_profile.
     await pool.query(await berkas("../../db/migrations/0036_supervisor_review.sql"));
     // JKS Web-LL + Item Super (owner 13 Nov 2026): kolom baru jks_master/sales_profile + tabel item super — Drizzle memilih semua kolom.
@@ -164,10 +180,11 @@ before(async () => {
         ('u-admin', 'Admin A', 'admin@uji.test', true, 'admin', now(), now()),
         ('u-adms', 'Admin Sales A', 'adms@uji.test', true, 'admin_sales', now(), now()),
         ('u-mgr', 'Manager A', 'mgr@uji.test', true, 'manager', now(), now()),
+        ('u-tax', 'Tax A', 'tax@uji.test', true, 'manager', now(), now()),
         ('u-vw', 'Viewer A', 'vw@uji.test', true, 'manager', now(), now())`);
     await p.query(`INSERT INTO access_group (id, name, created_at, updated_at) VALUES ('g-sales', 'Salesman', now(), now()), ('g-spv', 'SPV', now(), now()),
         ('g-sm', 'SM', now(), now()), ('g-admin', 'Admin', now(), now()), ('g-adms', 'Admin Sales', now(), now()), ('g-mgr', 'Manager', now(), now()),
-        ('g-vw', 'Viewer', now(), now())`);
+        ('g-tax', 'Tax', now(), now()), ('g-vw', 'Viewer', now(), now())`);
     const izin = async (g: string, k: string[]) => p.query(`INSERT INTO group_permission (group_id, permission_key) SELECT $1, k FROM unnest($2::text[]) k`, [g, k]);
     await izin("g-sales", ["form_kontrol.view", "form_kontrol.submit", "websales.view", "websales.create"]);
     await izin("g-spv", ["form_kontrol.view", "form_kontrol.submit", "form_kontrol.noo_setujui"]);
@@ -178,9 +195,10 @@ before(async () => {
     // Manager = preset produksi (scripts/seed-rbac-presets.ts: form_kontrol view/submit/manage); Viewer = form_kontrol.view saja.
     await izin("g-mgr", ["form_kontrol.view", "form_kontrol.submit", "form_kontrol.manage"]);
     await izin("g-vw", ["form_kontrol.view"]);
+    await izin("g-tax", ["form_kontrol.view", "form_kontrol.noo_pajak"]);
     await p.query(`INSERT INTO user_group (user_id, group_id, assigned_at) SELECT u, g, now() FROM (VALUES ('u-sla', 'g-sales'), ('u-slb', 'g-sales'),
         ('u-slc', 'g-sales'), ('u-spva', 'g-spv'), ('u-spvb', 'g-spv'), ('u-sma', 'g-sm'), ('u-admin', 'g-admin'), ('u-adms', 'g-adms'), ('u-mgr', 'g-mgr'),
-        ('u-vw', 'g-vw')) v(u, g)`);
+        ('u-tax', 'g-tax'), ('u-vw', 'g-vw')) v(u, g)`);
     // Tim A (SPV A, SM A): M-SLA + M-SLC. Tim B (SPV B, SM B): M-SLB. Semua cabang A, principal JKS "PRINCIPLE A" (M-SLA, M-SLB); M-SLC tanpa JKS.
     await p.query(`INSERT INTO sales_profile (id, user_id, sales_code, sales_name, principle, branch, channel, spv_name, sm_name, accurate_linked, created_at, updated_at) VALUES
         ('sp-a', 'u-sla', 'M-SLA', 'SALES A', 'PRINCIPLE A', 'CABANG A', 'TT', 'SPV A', 'SM A', true, now(), now()),
@@ -193,19 +211,16 @@ before(async () => {
             visit_frequency, is_active, created_at, updated_at) VALUES
         ('j1', 'M-SLA', 'SALES A', 'C-100001', 'PELANGGAN A', 'SENIN', 'all', 'PRINCIPLE A', 'TT', 4, true, now(), now()),
         ('j2', 'M-SLB', 'SALES B', 'C-100002', 'PELANGGAN B', 'SENIN', 'all', 'PRINCIPLE A', 'TT', 4, true, now(), now())`);
-    await p.query(`INSERT INTO customer (id, "customerNo", name, alamat, branch_id, branch_name, category_name, suspended) VALUES
-        (1, 'C-100001-CBA', 'PELANGGAN A', 'JL. A', 201, 'CABANG A', 'TT', false),
-        (11, 'C-200011-CBA', 'TOKO BARU A', 'JL. CONTOH 1', 201, 'CABANG A', 'TT', false),
-        (12, 'C-200012-CBA', 'TOKO BARU NONAKTIF', NULL, 201, 'CABANG A', 'TT', true),
-        (13, 'C-200013-CBB', 'TOKO BARU A', NULL, 202, 'CABANG B', 'TT', false),
-        (14, 'C-200014-CBA', 'TOKO LAIN SEKALI', NULL, 201, 'CABANG A', 'TT', false),
-        (15, 'C-200015-CBA', 'TOKO BARU C', NULL, 201, 'CABANG A', 'TT', false)`);
+    // Enam pelanggan biasa di CABANG A: cukup untuk membaca akhiran kode (CBA) dan batas piutang yang lazim di divisi itu.
+    await p.query(`INSERT INTO customer (id, "customerNo", name, alamat, branch_id, branch_name, category_name, suspended, credit_limit_enabled, credit_limit_amount, credit_age_limit_enabled, credit_age_limit_days)
+        SELECT i, 'C-10000' || i || '-CBA', 'PELANGGAN ' || chr(64 + i), 'JL. LAMA ' || i, 201, 'CABANG A', 'TT', false, true, 300000, true, 21 FROM generate_series(1, 6) i`);
 
     process.env.DATABASE_URL = urlSkema();
     delete process.env.LOCAL_AUTH_BYPASS;
     m = await muat();
     Object.defineProperty(m.auth.api, "getSession", { configurable: true,
         value: async () => { const sesi = sesiAls.getStore(); return sesi ? { user: { ...sesi, email: `${sesi.id}@uji.test` }, session: { id: "s" } } : null; } });
+    acc = await pasangAccurate(pool, "u-admin", { "CABANG A": 201, "CABANG B": 202 });
 });
 
 after(async () => {
@@ -213,6 +228,7 @@ after(async () => {
     // Berkas foto uji (nama dari baris skema ini) dihapus dari data/private/noo worktree.
     const nama = (await pool.query(`SELECT foto_toko, foto_ktp FROM noo_toko`)).rows.flatMap((r) => [r.foto_toko, r.foto_ktp]) as string[];
     await Promise.all(nama.map((n) => unlink(path.join(NOO_DIR, n)).catch(() => undefined)));
+    acc.lepas();
     await pool?.end();
     await m?.dbMod.pool.end();
     for (const s of [skema, ...skemaLain]) await admin.query(`DROP SCHEMA IF EXISTS ${s} CASCADE`);
@@ -315,10 +331,16 @@ test("duplikat (owner P3): NIK atau HP sama dengan NOO belum ditolak -> 409 NOO_
     assert.deepEqual([samaNik.status, samaNik.body.kode, samaNik.body.pembanding, samaNik.body.lain], [409, "NOO_DUPLIKAT", [], [{ cocok: ["NIK"] }]]);
     assert.ok(!samaNik.teks.includes(KODE_A) && !samaNik.teks.includes("M-SLA"), "kode NOO/salesman lain tidak bocor");
     tanpaNik(samaNik.teks, NIK_A);
-    const samaHp = await ajukan("u-slb", formNoo({ salesCode: "M-SLB", nik: NIK_B, noHp: "+62 812 3456 7890" }).f);
+    // Nomor HP yang sama = toko yang tampak sama: Sales diberi tahu tokonya sudah diajukan (owner 29 Des 2026), baru sesudah menyatakan berbeda ditanya pemiliknya.
+    const isiHp = { salesCode: "M-SLB", namaToko: "KEDAI LAIN", nik: NIK_B, noHp: "+62 812 3456 7890" }, tampakSama = await ajukan("u-slb", formNoo(isiHp).f);
+    assert.deepEqual([tampakSama.status, tampakSama.body.kode, tampakSama.body.sama], [409, "TOKO_SAMA", { toko: [],
+        ajuan: [{ kode: KODE_A, namaToko: "TOKO BARU A", divisi: "CABANG A", tanggal: HARI_INI, status: "menunggu_spv", milikSendiri: false }] }]);
+    assert.ok(!tampakSama.teks.includes("M-SLA") && !tampakSama.teks.includes("SALES A") && !tampakSama.teks.includes("PEMILIK A"), "tanpa nama Sales dan pemilik");
+    assert.equal((await ajukan("u-slb", formNoo({ ...isiHp, beda: KODE_A, alasanBeda: "singkat" }).f)).body.kode, "ALASAN_BEDA_WAJIB");
+    const samaHp = await ajukan("u-slb", formNoo({ ...isiHp, beda: KODE_A, alasanBeda: "Kedai lain milik saudaranya." }).f);
     assert.deepEqual([samaHp.status, samaHp.body.lain], [409, [{ cocok: ["No. HP"] }]]);
     // NOO pembanding MILIK sendiri tetap disebut lengkap (salesman tahu tokonya sendiri).
-    const milik = await ajukan("u-sla", formNoo({ namaToko: "TOKO BARU A2", noHp: "081300002222" }).f);
+    const milik = await ajukan("u-sla", formNoo({ namaToko: "TOKO KEDUA", noHp: "081300002222" }).f);
     assert.deepEqual([milik.status, milik.body.pembanding, milik.body.lain],
         [409, [{ kode: KODE_A, namaToko: "TOKO BARU A", status: "menunggu_spv", cocok: ["NIK"] }], []]);
     assert.deepEqual([(await ajukan("u-slb", formNoo({ salesCode: "M-SLB", pemilikSama: "ya", alasanDuplikat: "sama" }).f)).body.kode], ["ALASAN_DUPLIKAT_WAJIB"]);
@@ -365,7 +387,7 @@ test("cakupan per peran: daftar/rincian/foto toko — salesman miliknya, SPV/SM 
     const mgr = await rinci("u-mgr", ID_A);
     assert.equal(mgr.status, 200, mgr.teks);
     tanpaNik(mgr.teks, NIK_A);
-    assert.deepEqual((mgr.body.row as { boleh: unknown }).boleh, { putuskan: false, ktp: false, tautkan: false, kunjungi: false }, "Manager: lihat saja");
+    assert.deepEqual((mgr.body.row as { boleh: unknown }).boleh, { putuskan: false, pajak: false, ktp: false, tautkan: false, kunjungi: false }, "Manager: lihat saja");
     for (const [u, id] of [["u-spvb", ID_A], ["u-slb", ID_A], ["u-vw", ID_A], ["u-sla", ID_B]] as const) {
         assert.deepEqual([(await rinci(u, id)).status, (await rinci(u, id)).body.kode], [404, "NOO_TIDAK_ADA"], `${u} -> ${id}`);
     }
@@ -403,7 +425,7 @@ test("Lihat KTP: pengaju (menunggu), SPV tim, SM pengganti, Admin = 200 + audit 
     for (const r of rows) assert.deepEqual(r.payload, { kode: KODE_A }, "audit hanya kode NOO (tanpa NIK/foto)");
     const ktpAdms = await lihatKtp("u-adms", ID_A);
     assert.deepEqual([ktpAdms.body.kode], ["KTP_TIDAK_BOLEH"], "Admin Sales tidak melihat KTP");
-    assert.match(String(ktpAdms.body.error), /SPV dan SM salesman yang mengajukan serta Admin/, "pesan 403 menyebut SPV, SM, dan Admin (peninjau A R-A3)");
+    assert.match(String(ktpAdms.body.error), /SPV dan SM salesman yang mengajukan, tim Tax, serta Admin/, "pesan 403 menyebut SPV, SM, Tax, dan Admin (peninjau A R-A3)");
     assert.deepEqual([(await lihatKtp("u-mgr", ID_A)).body.kode], ["KTP_TIDAK_BOLEH"], "Manager melihat NOO, KTP tidak (owner 13 Okt malam)");
     assert.equal((await lihatKtp("u-sma", ID_B)).status, 404, "SM A: NOO tim SM B tidak terlihat");
     assert.deepEqual([(await lihatKtp("u-spvb", ID_A)).status, (await lihatKtp("u-vw", ID_A)).status, (await lihatKtp("u-slb", ID_A)).status], [404, 404, 404]);
@@ -417,17 +439,19 @@ test("keputusan: salesman/SPV lain/pengaju ditolak; tolak wajib alasan; duplikat
     assert.deepEqual(kode(await aksi("u-spvb", ID_A, { aksi: "setujui" })), [404, "NOO_TIDAK_ADA"]);
     assert.deepEqual(kode(await aksi("u-spva", ID_A, { aksi: "tolak", alasan: "  " })), [400, "ALASAN_WAJIB"]);
     assert.deepEqual(kode(await aksi("u-spva", ID_A, { aksi: "lain" })), [400, "AKSI_TIDAK_DIKENAL"]);
+    // Owner 29 Des 2026: SPV harus memeriksa; tanpa semua butirnya tidak bisa menyetujui.
+    for (const butir of [undefined, [], ["lokasi", "baru"]]) assert.deepEqual(kode(await aksi("u-spvb", ID_DUP, { aksi: "setujui", butir, konfirmasiPemilikSama: true })), [400, "BELUM_DIPERIKSA"]);
     // Duplikat: tanpa konfirmasi 409; DB juga menolak jalan pintas.
-    assert.deepEqual(kode(await aksi("u-spvb", ID_DUP, { aksi: "setujui" })), [409, "KONFIRMASI_DUPLIKAT_WAJIB"]);
+    assert.deepEqual(kode(await setujui("u-spvb", ID_DUP)), [409, "KONFIRMASI_DUPLIKAT_WAJIB"]);
     await assert.rejects(pool.query(`UPDATE noo_toko SET status = 'disetujui', diputuskan_oleh = 'x', diputuskan_pada = now() WHERE id = $1`, [ID_DUP]),
         /noo_toko_duplikat/);
-    const dup = await aksi("u-spvb", ID_DUP, { aksi: "setujui", konfirmasiPemilikSama: true });
+    const dup = await setujui("u-spvb", ID_DUP, { konfirmasiPemilikSama: true });
     assert.equal(dup.status, 200, dup.teks);
-    assert.deepEqual([(dup.body.row as Record<string, unknown>).status, (dup.body.row as Record<string, unknown>).duplikatDikonfirmasi], ["disetujui", true]);
+    assert.deepEqual([(dup.body.row as Record<string, unknown>).status, (dup.body.row as Record<string, unknown>).duplikatDikonfirmasi], ["menunggu_tax", true]);
     // SM A menyetujui NOO tim SPV A (SPV berhalangan) — serentak dengan tolak SPV A: satu menang. Baris DIKUNCI koneksi lain sampai kedua
     // keputusan terbukti menunggu kunci itu, lalu dilepas -> keduanya benar-benar bersaing (peninjau A S1; tanpa kunci baris DAN tanpa UPDATE
     // bersyarat status = 200/200 + dua jejak).
-    const [x, y] = await denganKunciBaris(ID_A, () => [aksi("u-sma", ID_A, { aksi: "setujui" }), aksi("u-spva", ID_A, { aksi: "tolak", alasan: "Lokasi tidak sesuai foto." })]);
+    const [x, y] = await denganKunciBaris(ID_A, () => [setujui("u-sma", ID_A), aksi("u-spva", ID_A, { aksi: "tolak", alasan: "Lokasi tidak sesuai foto." })]);
     assert.deepEqual([x.status, y.status].sort(), [200, 409]);
     const kalah = x.status === 409 ? x : y;
     assert.equal(kalah.body.kode, "SUDAH_DIPUTUSKAN");
@@ -435,9 +459,9 @@ test("keputusan: salesman/SPV lain/pengaju ditolak; tolak wajib alasan; duplikat
     if (st.status === "ditolak") {
         // tolak menang: kembalikan skenario dengan NOO baru yang disetujui SM.
         assert.deepEqual([st.diputuskan_oleh, st.alasan_tolak], ["u-spva", "Lokasi tidak sesuai foto."]);
-        await pool.query(`UPDATE noo_toko SET status = 'disetujui', alasan_tolak = NULL, diputuskan_oleh = 'u-sma', diputuskan_oleh_nama = 'SM A (SM)' WHERE id = $1`, [ID_A]);
+        await pool.query(`UPDATE noo_toko SET status = 'menunggu_tax', alasan_tolak = NULL, ditolak_tahap = NULL, ditolak_oleh_nama = NULL, ditolak_pada = NULL, diputuskan_oleh = 'u-sma', diputuskan_oleh_nama = 'SM A (SM)' WHERE id = $1`, [ID_A]);
     } else {
-        assert.deepEqual([st.status, st.diputuskan_oleh], ["disetujui", "u-sma"]);
+        assert.deepEqual([st.status, st.diputuskan_oleh], ["menunggu_tax", "u-sma"]);
     }
     assert.equal(await nAudit("setujui", ID_A) + await nAudit("tolak", ID_A), 1, "satu jejak keputusan");
     const jejak = (await pool.query(`SELECT payload FROM kontrol_audit_log WHERE entity = 'noo' AND action IN ('setujui', 'tolak') AND entity_id = $1`, [ID_A])).rows[0].payload;
@@ -448,7 +472,7 @@ test("keputusan: salesman/SPV lain/pengaju ditolak; tolak wajib alasan; duplikat
     // Admin (grup) boleh menyetujui; tolak NOO B oleh SPV B dengan alasan.
     const t = await aksi("u-spvb", ID_B, { aksi: "tolak", alasan: "Toko ternyata cabang pelanggan lama." });
     assert.deepEqual([t.status, (t.body.row as Record<string, unknown>).status, (t.body.row as Record<string, unknown>).alasanTolak], [200, "ditolak", "Toko ternyata cabang pelanggan lama."]);
-    assert.deepEqual(kode(await aksi("u-admin", ID_B, { aksi: "setujui" })), [409, "SUDAH_DIPUTUSKAN"]);
+    assert.deepEqual(kode(await setujui("u-admin", ID_B)), [409, "SUDAH_DIPUTUSKAN"]);
 });
 
 test("NIK dari NOO ditolak boleh dipakai lagi tanpa tanda; Admin grup menyetujui; pengaju tak memutuskan sendiri", { skip: pgSkip }, async () => {
@@ -456,13 +480,62 @@ test("NIK dari NOO ditolak boleh dipakai lagi tanpa tanda; Admin grup menyetujui
     const c = await ajukan("u-slc", f);
     assert.equal(c.status, 201, c.teks);
     assert.equal((c.body.row as Record<string, unknown>).duplikatDengan, null, "NOO B ditolak tidak dihitung ganda");
-    const s = await aksi("u-admin", id, { aksi: "setujui" });
+    const s = await setujui("u-admin", id);
     assert.equal(s.status, 200, s.teks);
     assert.equal((await pool.query(`SELECT diputuskan_oleh FROM noo_toko WHERE id = $1`, [id])).rows[0].diputuskan_oleh, "u-admin");
 });
 
+test("tahap Tax: KTP wajib dibuka dulu, semua butir dicentang, NIK dicari di Accurate; salah ketik dibetulkan tanpa nilainya di audit; tolak = kembali ke Sales", { skip: pgSkip }, async () => {
+    const isi = { aksi: "setujui_tax", butir: BUTIR_TAX, nik: NIK_A, namaKtp: "PEMILIK A", alamatKtp: "JL. KTP 1" };
+    const antre = (await daftar("u-tax")).body.rows as { id: string; status: string }[];
+    assert.ok(antre.some((r) => r.id === ID_A) && antre.every((r) => r.status !== "menunggu_spv"), "Tax hanya melihat yang sudah lolos SPV");
+    assert.ok(!antre.some((r) => r.id === ID_B), "yang ditolak SPV tidak sampai ke Tax");
+    for (const u of ["u-spva", "u-admin", "u-mgr"]) assert.equal((await aksi(u, ID_A, isi)).status, 403, `${u} bukan Tax`);
+    assert.deepEqual(tolakHalus(await aksi("u-tax", ID_A, isi)), [409, "KTP_BELUM_DIBUKA"]);
+    const k = await lihatKtp("u-tax", ID_A);
+    assert.deepEqual([k.status, k.body.nik, k.body.alamatKtp], [200, NIK_A, "JL. KTP 1"]);
+    assert.deepEqual(tolakHalus(await aksi("u-tax", ID_A, { ...isi, butir: ["cocok"] })), [400, "BELUM_DIPERIKSA"]);
+    assert.deepEqual(tolakHalus(await aksi("u-tax", ID_A, { ...isi, nik: "123" })), [400, "NIK_TIDAK_SAH"]);
+    // Accurate tidak terbaca = belum bisa dinyatakan aman.
+    acc.ulah = "mati";
+    assert.deepEqual(tolakHalus(await aksi("u-tax", ID_A, isi)), [503, "ACCURATE_TIDAK_TERBACA"]);
+    acc.ulah = "normal";
+    // KTP yang ternyata milik pelanggan lain, padahal Sales belum menyatakan pemiliknya sama.
+    acc.pelanggan.push({ id: 90, customerNo: "C-300090-CBB", name: "TOKO PEMILIK LAIN {C-300090}", npwpNo: NIK_C, mobilePhone: "" });
+    const pakai = await aksi("u-tax", ID_A, { ...isi, nik: NIK_C });
+    assert.deepEqual(tolakHalus(pakai), [409, "KTP_DIPAKAI_TOKO_LAIN"]);
+    assert.match(String(pakai.body.error), /TOKO PEMILIK LAIN \(C-300090\)/);
+    tanpaNik(pakai.teks, NIK_A, NIK_C);
+    const ok = await aksi("u-tax", ID_A, { ...isi, alamatKtp: "JL. KTP 1 RT 2" });
+    assert.equal(ok.status, 200, ok.teks);
+    tanpaNik(ok.teks, NIK_A);
+    assert.deepEqual((await pool.query(`SELECT status, alamat_ktp, pajak_oleh FROM noo_toko WHERE id = $1`, [ID_A])).rows[0], { status: "disetujui", alamat_ktp: "JL. KTP 1 RT 2", pajak_oleh: "u-tax" });
+    const catatan = (await pool.query(`SELECT payload FROM kontrol_audit_log WHERE entity = 'noo' AND action = 'setujui_tax' AND entity_id = $1`, [ID_A])).rows;
+    assert.deepEqual([catatan.length, catatan[0].payload.dibetulkan], [1, ["alamatKtp"]]);
+    assert.ok(!JSON.stringify(catatan).includes(NIK_A) && !JSON.stringify(catatan).includes("KTP 1"), "audit tanpa isi KTP");
+    assert.deepEqual(tolakHalus(await aksi("u-tax", ID_A, isi)), [409, "SUDAH_DIPUTUSKAN"]);
+    // ID_DUP: Sales sudah menyatakan pemiliknya sama dan SPV mengesahkan, jadi KTP yang sama boleh.
+    const dup = await setujuiTax(ID_DUP);
+    assert.equal(dup.status, 200, dup.teks);
+    // Ditolak Tax: Sales melihat alasannya dan tahapnya.
+    const { f, id } = formNoo({ salesCode: "M-SLC", principle: "CABANG A", namaToko: "WARUNG E", nik: "7371080808080011", noHp: "081322223333" });
+    assert.equal((await ajukan("u-slc", f)).status, 201);
+    assert.equal((await setujui("u-spva", id)).status, 200);
+    assert.deepEqual(tolakHalus(await aksi("u-tax", id, { aksi: "tolak_tax", alasan: "" })), [400, "ALASAN_WAJIB"]);
+    assert.equal((await aksi("u-tax", id, { aksi: "tolak_tax", alasan: "Foto KTP buram, ambil ulang." })).status, 200);
+    const milik = ((await daftar("u-slc")).body.rows as Record<string, unknown>[]).find((r) => r.id === id)!;
+    assert.deepEqual([milik.status, milik.alasanTolak, milik.ditolakTahap], ["ditolak", "Foto KTP buram, ambil ulang.", "tax"]);
+});
+
 test("tautkan (HANYA grup Admin): hanya disetujui; pelanggan ada, aktif, cabang sama, sekali; serentak satu menang; saran + cari; SPV/Admin Sales/Manager 403", { skip: pgSkip }, async () => {
     const kode = (j: J) => [j.status, j.body.kode ?? j.body.error];
+    // ID_A dan ID_DUP sudah lolos Tax (uji sebelumnya). Pelanggan yang mirip baru masuk sekarang, sesudah pengajuannya.
+    await pool.query(`INSERT INTO customer (id, "customerNo", name, alamat, branch_id, branch_name, category_name, suspended, synced_at) VALUES
+        (11, 'C-200011-CBA', 'TOKO BARU A', 'JL. CONTOH 1', 201, 'CABANG A', 'TT', false, now() - interval '1 day'),
+        (12, 'C-200012-CBA', 'TOKO BARU NONAKTIF', NULL, 201, 'CABANG A', 'TT', true, now() - interval '1 day'),
+        (13, 'C-200013-CBB', 'TOKO BARU A', NULL, 202, 'CABANG B', 'TT', false, now() - interval '1 day'),
+        (14, 'C-200014-CBA', 'TOKO LAIN SEKALI', NULL, 201, 'CABANG A', 'TT', false, now() - interval '1 day'),
+        (15, 'C-200015-CBA', 'TOKO BARU C', NULL, 201, 'CABANG A', 'TT', false, now() - interval '1 day')`);
     // Pelanggan lama (masuk sync SEBELUM NOO diajukan) tidak disarankan otomatis; yang masuk/berubah sesudahnya (= didaftarkan Admin) disarankan.
     assert.deepEqual((await rinci("u-admin", ID_A)).body.saran, []);
     assert.equal((await rinci("u-adms", ID_A)).body.saran, null, "Admin Sales tanpa saran penautan");
@@ -612,8 +685,8 @@ test("serentak: dua pengajuan NIK sama -> satu 201, satu 409 NOO_DUPLIKAT (kunci
     const sebelum = (await pool.query(`SELECT count(*)::int n FROM noo_toko`)).rows[0].n;
     const berkasAwal = (await readdir(NOO_DIR)).length;
     const [x, y] = await Promise.all([
-        ajukan("u-sla", formNoo({ namaToko: "TOKO SERENTAK 1", nik, noHp: "081366667777" }).f),
-        ajukan("u-slc", formNoo({ salesCode: "M-SLC", principle: "CABANG A", namaToko: "TOKO SERENTAK 2", nik, noHp: "081388889999" }).f),
+        ajukan("u-sla", formNoo({ namaToko: "SINAR PAGI", nik, noHp: "081366667777" }).f),
+        ajukan("u-slc", formNoo({ salesCode: "M-SLC", principle: "CABANG A", namaToko: "KEDAI SORE", nik, noHp: "081388889999" }).f),
     ]);
     assert.deepEqual([x.status, y.status].sort(), [201, 409]);
     assert.equal((x.status === 409 ? x : y).body.kode, "NOO_DUPLIKAT");
@@ -622,7 +695,7 @@ test("serentak: dua pengajuan NIK sama -> satu 201, satu 409 NOO_DUPLIKAT (kunci
 });
 
 test("foto kedua gagal ditulis (ENOSPC) -> foto pertama yang sudah tertulis DIBUANG, tanpa baris/audit (peninjau A R2)", { skip: pgSkip }, async () => {
-    const cek = m.aturan.periksaIsianNoo((k) => ({ ...ISIAN, nik: "7371060606060012", noHp: "081344445555" } as Record<string, string>)[k]);
+    const cek = m.aturan.periksaIsianNoo((k) => ({ ...ISIAN, nik: "7371060606060012", noHp: "081344445555", lat: "-4.2", alamat: "JL. TERPISAH", namaToko: "GERAI FOTO" } as Record<string, string>)[k]);
     assert.ok("isian" in cek);
     const tertulis: string[] = [];
     let panggil = 0;
@@ -635,7 +708,7 @@ test("foto kedua gagal ditulis (ENOSPC) -> foto pertama yang sudah tertulis DIBU
     };
     const id = randomUUID();
     await assert.rejects(m.lib.buatNoo({ id, salesCode: "M-SLA", salesName: "SALES A", principle: "PRINCIPLE A", tanggal: HARI_INI, branchId: 201,
-        branchName: "CABANG A", isian: cek.isian, fotoToko: JPEG, fotoKtp: JPEG, duplikat: null, aktorId: "u-sla", aktorNama: "Sales A" }, tulisRusak), /ENOSPC/);
+        branchName: "CABANG A", isian: cek.isian, fotoToko: JPEG, fotoKtp: JPEG, duplikat: null, beda: null, acc: null, aktorId: "u-sla", aktorNama: "Sales A" }, tulisRusak), /ENOSPC/);
     assert.deepEqual([panggil, tertulis.length], [2, 1]);
     await assert.rejects(stat(path.join(NOO_DIR, tertulis[0])), "foto toko yang sudah tertulis dibuang");
     assert.equal((await pool.query(`SELECT count(*)::int n FROM noo_toko WHERE id = $1`, [id])).rows[0].n, 0);
@@ -672,6 +745,283 @@ test("antrean aktif TIDAK terpotong: 301 NOO selesai yang lebih baru tidak menye
     }
 });
 
+// =========================================================================== toko yang sama, pendaftaran ke Accurate, toko divisi lain (owner 29 Des 2026)
+
+const satuBaris = async <T = Record<string, unknown>>(q: string, isi: unknown[] = []) => (await pool.query(q, isi)).rows[0] as T;
+const tua = () => pool.query(`UPDATE accurate_write_attempt SET updated_at = now() - interval '5 minutes' WHERE operation = 'customer/save'`);
+/** Pengajuan yang sudah lolos SPV dan Tax, tinggal didaftarkan Admin. */
+async function siapDaftar(o: Record<string, string>) {
+    const { f, id } = formNoo({ salesCode: "M-SLA", ...o }), a = await ajukan("u-sla", f);
+    assert.equal(a.status, 201, a.teks);
+    assert.equal((await setujui("u-spva", id)).status, 200);
+    const t = await setujuiTax(id);
+    assert.equal(t.status, 200, t.teks);
+    return id;
+}
+const ISI_ADMIN = { aksi: "daftarkan", nama: "Sinar Kenari", alamat: "Jl. Kenari 5", kota: "MAKASSAR", tipe: "TT", termin: "net 10", golongan: null, wilayah: null };
+const diAccurate = (kode: string) => acc.pelanggan.filter((c) => String(c.customerNo).startsWith(kode));
+
+test("periksa: toko yang sudah terdaftar langsung ditunjukkan (divisi sendiri atau divisi lain), begitu juga yang sedang diajukan Sales lain; tanpa data pribadi", { skip: pgSkip }, async () => {
+    await pool.query(`INSERT INTO customer (id, "customerNo", name, alamat, branch_id, branch_name, category_name, suspended) VALUES
+        (31, 'C-MEL001-CBA', 'MELATI JAYA {C-MEL001}', 'JL. ANGGREK 7', 201, 'CABANG A', 'TT', false), (32, 'C-MEL001-CBB', 'MELATI JAYA {C-MEL001}', 'JL. ANGGREK 7', 202, 'CABANG B', 'TT', false),
+        (33, 'C-DUR002-CBB', 'DURIAN MONTONG {C-DUR002}', 'JL. NANGKA 9', 202, 'CABANG B', 'TT', false)`);
+    const cari = async (u: string, salesCode: string, o: Record<string, unknown>) => jawab(await sebagai(u, () => m.periksa.POST(req("/api/form-kontrol/noo/periksa", "POST",
+        { salesCode, namaToko: "TOKO UJI", alamat: "JL. LAIN 1", kota: "MAKASSAR", noHp: "081300009999", lat: -3.9, lng: 119.4327, akurasi: 10, ...o }))));
+    const kosong = await cari("u-sla", "M-SLA", {});
+    assert.deepEqual([kosong.status, kosong.body.toko, kosong.body.ajuan], [200, [], []]);
+    const milik = await cari("u-sla", "M-SLA", { namaToko: "Toko Melati Jaya", alamat: "Jalan Anggrek No 7" });
+    assert.deepEqual(milik.body.toko, [{ kode: "C-MEL001", nama: "MELATI JAYA", alamat: "JL. ANGGREK 7", sebab: ["namanya sama", "alamatnya mirip"], divisi: ["CABANG A", "CABANG B"], disini: { customerNo: "C-MEL001-CBA", aktif: true } }]);
+    const lain = await cari("u-sla", "M-SLA", { namaToko: "DURIANMONTONG", alamat: "NANGKA 9" });
+    assert.deepEqual((lain.body.toko as { kode: string; divisi: string[]; disini: unknown }[]).map((t) => [t.kode, t.divisi, t.disini]), [["C-DUR002", ["CABANG B"], null]]);
+    // Nomor HP yang dikonfirmasi Sales di aplikasi, dan nomor HP di Accurate, sama-sama menunjuk tokonya.
+    await pool.query(`INSERT INTO toko_telepon (id, kode_toko, cust_code, sales_code, principle, tanggal, status, nomor, oleh, oleh_nama, pada) VALUES (gen_random_uuid(), 'C-DUR002', 'C-DUR002', 'M-SLB', 'PRINCIPLE A', '2026-12-01', 'ganti', '081300008888', 'u-slb', 'Sales B', now())`);
+    assert.deepEqual(((await cari("u-sla", "M-SLA", { noHp: "081300008888" })).body.toko as { kode: string }[]).map((t) => t.kode), ["C-DUR002"]);
+    acc.pelanggan.push({ id: 91, customerNo: "C-MEL001-CBB", name: "MELATI JAYA {C-MEL001}", mobilePhone: "+6281300007777" });
+    assert.deepEqual(((await cari("u-sla", "M-SLA", { noHp: "081300007777" })).body.toko as { kode: string }[]).map((t) => t.kode), ["C-MEL001"]);
+    // Pengajuan Sales lain yang masih berjalan.
+    const { f, id } = formNoo({ salesCode: "M-SLB", namaToko: "WARUNG CEMPAKA", alamat: "JL. TERATAI 3", nik: "7371111111110001", noHp: "081311110001", lat: "-3.5" });
+    assert.equal((await ajukan("u-slb", f)).status, 201);
+    const sama = await cari("u-sla", "M-SLA", { namaToko: "CEMPAKA", alamat: "TERATAI 3", lat: -3.5003 });
+    assert.deepEqual((sama.body.ajuan as Record<string, unknown>[]).map((x) => [x.namaToko, x.divisi, x.status, x.milikSendiri]), [["WARUNG CEMPAKA", "CABANG A", "menunggu_spv", false]]);
+    for (const rahasia of ["M-SLB", "SALES B", "PEMILIK A", "081311110001", "7371111111110001"]) assert.ok(!sama.teks.includes(rahasia), `tidak boleh terlihat: ${rahasia}`);
+    assert.deepEqual(tolakHalus(await cari("u-sla", "M-SLB", {})), [403, "BUKAN_PEMILIK"]);
+    assert.deepEqual(tolakHalus(await cari("u-sla", "M-SLA", { kota: "" })), [400, "ISIAN_WAJIB"]);
+    // Mengirim pengajuan tanpa menjawab = ditolak server juga; sesudah menyatakan berbeda, alasannya terbaca SPV.
+    const kirim = { namaToko: "MELATI JAYA", alamat: "JL. ANGGREK 7", nik: "7371111111110002", noHp: "081311110002" };
+    assert.deepEqual(tolakHalus(await ajukan("u-sla", formNoo(kirim).f)), [409, "TOKO_SAMA"]);
+    const beda = formNoo({ ...kirim, beda: "C-MEL001", alasanBeda: "Lapak kedua di gang belakang, pemiliknya lain." });
+    assert.equal((await ajukan("u-sla", beda.f)).status, 201);
+    const baca = await rinci("u-spva", beda.id);
+    assert.deepEqual([(baca.body.row as Record<string, unknown>).alasanBeda, (baca.body.serupa as { toko: { kode: string }[] }).toko.map((t) => t.kode)], ["Lapak kedua di gang belakang, pemiliknya lain.", ["C-MEL001"]]);
+    await pool.query(`UPDATE noo_toko SET status = 'ditolak', alasan_tolak = 'Selesai uji.', diputuskan_oleh = 'u-spva', diputuskan_pada = now() WHERE id = ANY($1)`, [[id, beda.id]]);
+});
+
+test("dua Sales mengirim toko yang sama bersamaan: satu diterima, satu diberi tahu tokonya sudah diajukan", { skip: pgSkip }, async () => {
+    const isi = { namaToko: "RUMAH KOPI SENJA", alamat: "JL. SENJA 12", lat: "-3.2" };
+    const [x, y] = await Promise.all([ajukan("u-sla", formNoo({ ...isi, nik: "7371121212120001", noHp: "081312120001" }).f),
+        ajukan("u-slb", formNoo({ ...isi, salesCode: "M-SLB", nik: "7371121212120002", noHp: "081312120002" }).f)]);
+    assert.deepEqual([x.status, y.status].sort(), [201, 409], `${x.teks} | ${y.teks}`);
+    const kalah = x.status === 409 ? x : y;
+    assert.deepEqual([kalah.body.kode, (kalah.body.sama as { ajuan: { namaToko: string }[] }).ajuan.map((a) => a.namaToko)], ["TOKO_SAMA", ["RUMAH KOPI SENJA"]]);
+});
+
+test("Admin mendaftarkan ke Accurate: kode urut yang belum pernah dipakai, masuk divisi pengaju dan jadwalnya; menekan dua kali tetap satu pelanggan; NIK tidak tercatat di mana pun", { skip: pgSkip }, async () => {
+    const nik = "7371131313130001", id = await siapDaftar({ namaToko: "Sinar Kenari", nik, noHp: "081313130001" });
+    // SIN001 ada di data kita, SIN002 hanya di penjualan lama, SIN003 sudah ada di Accurate tetapi belum masuk ke data kita.
+    await pool.query(`INSERT INTO customer (id, "customerNo", name, branch_id, branch_name, suspended) VALUES (41, 'C-SIN001-CBB', 'SINAR LAMA', 202, 'CABANG B', true)`);
+    await pool.query(`INSERT INTO riwayat_lama (cust_code, item_no, principle, faktur) VALUES ('C-SIN002-CBB', 'B1', 'P', '[]')`);
+    acc.pelanggan.push({ id: 92, customerNo: "C-SIN003-CBB", name: "SINAR BARU MASUK {C-SIN003}", mobilePhone: "" });
+    const lihat = await rinci("u-admin", id);
+    assert.deepEqual(lihat.body.divisi, { nama: "CABANG A", akhiran: "CBA", TT: { limit: 300000, umur: 21 }, MT: { limit: 200000, umur: 14 } });
+    for (const u of ["u-spva", "u-tax", "u-mgr", "u-sla"]) assert.equal((await aksi(u, id, ISI_ADMIN)).status, 403, `${u} tidak mendaftarkan`);
+    for (const salah of [{ nama: " " }, { kota: "PARIS" }, { tipe: "NKA" }, { termin: "" }, { golongan: "HOREKA" }]) assert.deepEqual(tolakHalus(await aksi("u-admin", id, { ...ISI_ADMIN, ...salah })), [400, "ISIAN_TIDAK_SAH"]);
+    assert.equal(acc.kiriman.length, 0, "belum ada yang terkirim");
+    const [p, q] = await Promise.all([aksi("u-admin", id, ISI_ADMIN), aksi("u-admin", id, ISI_ADMIN)]);
+    assert.ok([p, q].some((x) => x.status === 200), `${p.teks} | ${q.teks}`);
+    assert.equal(diAccurate("C-SIN004").length, 1, "satu pelanggan walau ditekan dua kali");
+    const ok = p.status === 200 ? p : q, c = diAccurate("C-SIN004")[0], k = acc.kiriman[0];
+    assert.deepEqual([(ok.body.row as Record<string, unknown>).status, (ok.body.row as Record<string, unknown>).customerNo, ok.body.beda], ["terdaftar", "C-SIN004-CBA", []]);
+    assert.deepEqual([c.name, k.branchName, k.categoryName, k.priceCategoryName, k.termName, k.customerLimitAmountValue, k.customerLimitAgeValue, k.billStreet, k.npwpNo, k.wpName, k.taxStreet, k.nitku, k.mobilePhone, k.charField1],
+        ["SINAR KENARI {C-SIN004}", "CABANG A", "TT", "TT", "net 10", 300000, 21, "JL. KENARI 5", nik, "PEMILIK A", "JL. KTP 1", `${nik}000000`, "081313130001", "C-SIN004"]);
+    // Salinan pelanggan langsung ada, jadi Sales langsung bisa order.
+    assert.deepEqual(await satuBaris(`SELECT "customerNo" AS no, branch_id::int AS cabang, suspended FROM customer WHERE id = $1`, [c.id]), { no: "C-SIN004-CBA", cabang: 201, suspended: false });
+    const j = await satuBaris(`SELECT sales_code, principle, visit_frequency, minggu_pattern, kategori, is_active FROM jks_master WHERE cust_code = 'C-SIN004'`);
+    assert.deepEqual([j.sales_code, j.principle, j.visit_frequency, j.kategori, j.is_active, ["ganjil", "genap"].includes(String(j.minggu_pattern))], ["M-SLA", "PRINCIPLE A", 2, "OUTLET BARU", true, true], JSON.stringify(j));
+    assert.equal((await satuBaris<{ status: string }>(`SELECT status FROM toko_koordinat WHERE cust_code = 'C-SIN004'`)).status, "fix");
+    assert.deepEqual([await nAudit("daftarkan", id), (await pool.query(`SELECT count(*)::int n FROM jks_master WHERE cust_code = 'C-SIN004'`)).rows[0].n], [1, 1]);
+    for (const t of ["kontrol_audit_log", "accurate_write_attempt"]) assert.equal((await satuBaris<{ n: number }>(`SELECT count(*)::int n FROM ${t} x WHERE x::text LIKE '%${nik}%' OR x::text LIKE '%081313130001%'`)).n, 0, `${t} tanpa NIK dan nomor HP`);
+    assert.deepEqual(tolakHalus(await aksi("u-admin", id, ISI_ADMIN)), [409, "BELUM_SIAP_DIDAFTARKAN"]);
+});
+
+test("Accurate bermasalah saat pendaftaran: ditolak, terputus sebelum masuk, dan terputus sesudah masuk tidak pernah menghasilkan pelanggan ganda", { skip: pgSkip }, async () => {
+    const isi = { ...ISI_ADMIN, nama: "Bintang Laut", alamat: "Jl. Karang 1" }, id = await siapDaftar({ namaToko: "Bintang Laut", nik: "7371141414140001", noHp: "081314140001" });
+    acc.ulah = "mati";
+    assert.deepEqual(tolakHalus(await aksi("u-admin", id, isi)), [503, "ACCURATE_TIDAK_TERBACA"]);
+    assert.equal(diAccurate("C-BIN").length, 0);
+    acc.ulah = "tolak";
+    const t = await aksi("u-admin", id, isi);
+    assert.deepEqual(tolakHalus(t), [502, "ACCURATE_BELUM_MENERIMA"]);
+    assert.match(String(t.body.error), /Termin tidak ditemukan/);
+    acc.ulah = "putus";
+    await tua();
+    assert.deepEqual(tolakHalus(await aksi("u-admin", id, isi)), [502, "ACCURATE_BELUM_MENERIMA"]);
+    acc.ulah = "normal";
+    assert.deepEqual(tolakHalus(await aksi("u-admin", id, isi)), [409, "MASIH_DIPROSES"], "tunggu 2 menit: Accurate mungkin masih memproses");
+    assert.deepEqual(tolakHalus(await aksi("u-admin", id, { aksi: "tolak_admin", alasan: "Tidak jadi didaftarkan." })), [409, "MASIH_DIPROSES"], "kiriman terakhir belum tentu gagal");
+    await tua();
+    const ok = await aksi("u-admin", id, isi);
+    assert.equal(ok.status, 200, ok.teks);
+    assert.deepEqual(diAccurate("C-BIN").map((c) => c.customerNo), ["C-BIN001-CBA"], "kode yang sudah dipesan dipakai lagi");
+    // Tersimpan di Accurate tetapi jawabannya tidak sampai: dicari dulu, tidak dikirim ulang.
+    const lain = await siapDaftar({ namaToko: "Bintang Timur", nik: "7371141414140002", noHp: "081314140002" }), n = acc.kiriman.length;
+    acc.ulah = "masuk-putus";
+    const s = await aksi("u-admin", lain, { ...isi, nama: "Bintang Timur" });
+    acc.ulah = "normal";
+    assert.deepEqual([s.status, (s.body.row as Record<string, unknown>).customerNo, acc.kiriman.length - n], [200, "C-BIN002-CBA", 1], s.teks);
+    // Admin menolak sebelum apa pun dikirim.
+    const batal = await siapDaftar({ namaToko: "Bintang Barat", nik: "7371141414140003", noHp: "081314140003" });
+    assert.equal((await aksi("u-admin", batal, { aksi: "tolak_admin", alasan: "Tokonya sudah tutup." })).status, 200);
+    process.env.DAFTAR_PELANGGAN = "mati";
+    const saklar = await siapDaftar({ namaToko: "Bintang Selatan", nik: "7371141414140004", noHp: "081314140004" });
+    assert.deepEqual(tolakHalus(await aksi("u-admin", saklar, isi)), [503, "PENDAFTARAN_DIMATIKAN"]);
+    delete process.env.DAFTAR_PELANGGAN;
+});
+
+/** Accurate tiruan berhenti di `jalur` sampai dilepas; `sampai` = permintaannya sudah masuk. */
+function tahanDi(jalur: string) {
+    let lepas = () => {}, sudah = () => {};
+    const buka = new Promise<void>((r) => { lepas = r; }), sampai = new Promise<void>((r) => { sudah = r; });
+    let sekali = true;
+    acc.sebelum = async (j) => { if (j === jalur && sekali) { sekali = false; sudah(); await buka; } };
+    return { sampai, lepas: () => { acc.sebelum = null; lepas(); } };
+}
+const TOLAK_ADMIN = { aksi: "tolak_admin", alasan: "Toko ini batal didaftarkan." };
+
+test("kode yang ternyata dipakai toko lain di Accurate tidak pernah diakui sebagai milik pengajuan ini", { skip: pgSkip }, async () => {
+    const isi = { ...ISI_ADMIN, nama: "Zamrud Asli" }, id = await siapDaftar({ namaToko: "Zamrud Asli", nik: "7371151515150011", noHp: "081315150011" });
+    acc.ulah = "putus";
+    assert.deepEqual(tolakHalus(await aksi("u-admin", id, isi)), [502, "ACCURATE_BELUM_MENERIMA"]);
+    acc.ulah = "normal";
+    acc.pelanggan.push({ id: 7001, customerNo: "C-ZAM001-CBA", name: "ZAITUN LAIN {C-ZAM001}", mobilePhone: "", npwpNo: "7371999999990009" });
+    assert.deepEqual(tolakHalus(await aksi("u-admin", id, isi)), [409, "MASIH_DIPROSES"], "kiriman kita belum tentu gagal: kode lain belum boleh dipakai");
+    await tua();
+    const ok = await aksi("u-admin", id, isi), baris = await satuBaris<{ customer_id: string; kode_outlet: string }>(`SELECT customer_id, kode_outlet FROM noo_toko WHERE id = $1`, [id]);
+    assert.deepEqual([ok.status, (ok.body.row as Record<string, unknown>).customerNo, baris.kode_outlet], [200, "C-ZAM002-CBA", "C-ZAM002"], ok.teks);
+    assert.equal(Number(baris.customer_id), diAccurate("C-ZAM002")[0].id);
+    assert.deepEqual(diAccurate("C-ZAM").map((c) => c.customerNo), ["C-ZAM001-CBA", "C-ZAM002-CBA"]);
+});
+
+test("Admin menolak atau menghubungkan sesudah kiriman tidak pasti: Accurate ditanya dulu, dan toko yang ternyata sudah terdaftar tidak bisa ditolak", { skip: pgSkip }, async () => {
+    const isi = { ...ISI_ADMIN, nama: "Yakut Permai" }, id = await siapDaftar({ namaToko: "Yakut Permai", nik: "7371161616160001", noHp: "081316160001" });
+    acc.ulah = "tolak";
+    assert.deepEqual(tolakHalus(await aksi("u-admin", id, isi)), [502, "ACCURATE_BELUM_MENERIMA"]);
+    acc.ulah = "mati";
+    await tua();
+    assert.deepEqual(tolakHalus(await aksi("u-admin", id, TOLAK_ADMIN)), [503, "ACCURATE_TIDAK_TERBACA"]);
+    acc.ulah = "normal";
+    const t = await aksi("u-admin", id, TOLAK_ADMIN);
+    assert.deepEqual([t.status, (t.body.row as Record<string, unknown>).status], [200, "ditolak"], t.teks);
+    // Tersimpan di Accurate, tetapi jawabannya dan pencarian sesudahnya sama-sama gagal.
+    const masuk = await siapDaftar({ namaToko: "Yakut Timur", nik: "7371161616160002", noHp: "081316160002" }), n = acc.kiriman.length;
+    acc.ulah = "masuk-putus";
+    acc.sebelum = (j) => { if (j === "customer/list.do" && acc.kiriman.length > n) acc.ulah = "mati"; };
+    assert.deepEqual(tolakHalus(await aksi("u-admin", masuk, { ...isi, nama: "Yakut Timur" })), [502, "ACCURATE_BELUM_MENERIMA"]);
+    acc.sebelum = null;
+    acc.ulah = "normal";
+    assert.deepEqual(tolakHalus(await aksi("u-admin", masuk, { aksi: "tautkan", customerId: 1 })), [409, "SUDAH_DIKIRIM"], "sudah punya pelanggan sendiri");
+    assert.deepEqual(tolakHalus(await aksi("u-admin", masuk, TOLAK_ADMIN)), [409, "SUDAH_DIKIRIM"]);
+    assert.equal((await aksi("u-admin", masuk, { ...isi, nama: "Yakut Timur" })).status, 200);
+    assert.deepEqual([acc.kiriman.length - n, diAccurate("C-YAK").length], [1, 1], "satu kiriman, satu pelanggan");
+});
+
+test("toko yang sudah didaftarkan manual di Accurate sesudah diperiksa Tax: diminta dihubungkan, bukan didaftarkan lagi; pelanggan yang hilang tidak membuat pengajuan buntu", { skip: pgSkip }, async () => {
+    const nik = "7371191919190001", isi = { ...ISI_ADMIN, nama: "Topaz Indah" }, id = await siapDaftar({ namaToko: "Topaz Indah", nik, noHp: "081319190001" }), n = acc.kiriman.length;
+    acc.pelanggan.push({ id: 9001, customerNo: "C-TOP001-CBA", name: "TOPAZ INDAH {C-TOP001}", mobilePhone: "", npwpNo: nik });
+    const r = await aksi("u-admin", id, isi);
+    assert.deepEqual(tolakHalus(r), [409, "SUDAH_DI_ACCURATE"]);
+    assert.match(String(r.body.error), /C-TOP001-CBA/);
+    acc.pelanggan.at(-1)!.npwpNo = "";
+    acc.pelanggan.at(-1)!.mobilePhone = "081319190001";
+    assert.deepEqual(tolakHalus(await aksi("u-admin", id, isi)), [409, "SUDAH_DI_ACCURATE"], "tanpa NIK pun dikenali dari nomor HP");
+    assert.equal(acc.kiriman.length, n);
+    // Nomor isian (dipakai lebih dari lima toko) tidak menahan: toko itu tidak pernah ditunjukkan ke Sales. Angka yang sama di isian lain juga bukan tanda.
+    const isian = await siapDaftar({ namaToko: "Kristal Rahma", nik: "7371191919190009", noHp: "081319190009" });
+    acc.pelanggan.push(...["Kristal Rahmat", "Dolomit", "Feldspar", "Gipsum", "Hematit", "Kalsit"].map((x, i) => ({ id: 9100 + i, customerNo: `C-ISI00${i}-CBA`, name: x.toUpperCase(), mobilePhone: "081319190009", npwpNo: "" })),
+        { id: 9110, customerNo: "C-ISI010-CBA", name: "KRISTAL RAHMA 19190009", mobilePhone: "", npwpNo: "" });
+    const lolos = await aksi("u-admin", isian, { ...isi, nama: "Kristal Rahma" });
+    assert.equal(lolos.status, 200, lolos.teks);
+    // Dua toko satu pemilik yang sudah dinyatakan Sales, namanya mirip: keduanya tetap bisa didaftarkan, juga bila yang diajukan belakangan didaftarkan lebih dulu.
+    const satu = await siapDaftar({ namaToko: "Opal Raya 1", nik: "7371191919190002", noHp: "081319190002" }), kode = String((await satuBaris<{ kode: string }>(`SELECT kode FROM noo_toko WHERE id = $1`, [satu])).kode);
+    const { f, id: dua } = formNoo({ namaToko: "Opal Raya 2", nik: "7371191919190002", noHp: "081319190003", pemilikSama: "ya", alasanDuplikat: "Toko kedua pemilik ini." });
+    const a = await ajukan("u-sla", f);
+    assert.equal(a.status, 201, a.teks);
+    assert.deepEqual((await satuBaris<{ pemilik_sama: string[] }>(`SELECT pemilik_sama FROM noo_toko WHERE id = $1`, [dua])).pemilik_sama, [kode]);
+    assert.deepEqual([(await setujui("u-spva", dua, { konfirmasiPemilikSama: true })).status, (await setujuiTax(dua)).status], [200, 200]);
+    for (const [x, nama] of [[dua, "Opal Raya 2"], [satu, "Opal Raya 1"]]) { const h = await aksi("u-admin", x, { ...isi, nama }); assert.equal(h.status, 200, h.teks); }
+    assert.equal(diAccurate("C-OPA").length, 2);
+    // Tercatat terkirim, server mati sebelum statusnya tersimpan, lalu pelanggannya dihapus di Accurate.
+    await pool.query(`UPDATE noo_toko SET status = 'disetujui', customer_id = NULL, customer_no = NULL, ditautkan_oleh = NULL, ditautkan_oleh_nama = NULL, ditautkan_pada = NULL WHERE id = $1`, [dua]);
+    assert.deepEqual(tolakHalus(await aksi("u-admin", dua, TOLAK_ADMIN)), [409, "SUDAH_DIKIRIM"]);
+    acc.pelanggan.splice(acc.pelanggan.indexOf(diAccurate("C-OPA001")[0]), 1);
+    assert.equal((await aksi("u-admin", dua, TOLAK_ADMIN)).status, 200);
+});
+
+test("dua Admin bersamaan: menolak atau menghubungkan tidak pernah berselisih dengan pendaftaran yang sedang berjalan", { skip: pgSkip }, async () => {
+    const isi = { ...ISI_ADMIN, nama: "Safir Jaya" }, id = await siapDaftar({ namaToko: "Safir Jaya", nik: "7371171717170011", noHp: "081317170011" });
+    // Sedang dikirim: yang lain diminta menunggu.
+    const kirim = tahanDi("customer/save.do"), jalan = aksi("u-admin", id, isi);
+    await kirim.sampai;
+    assert.deepEqual(tolakHalus(await aksi("u-admin", id, TOLAK_ADMIN)), [409, "MASIH_DIPROSES"]);
+    assert.deepEqual(tolakHalus(await aksi("u-admin", id, { aksi: "tautkan", customerId: 1 })), [409, "MASIH_DIPROSES"]);
+    kirim.lepas();
+    assert.equal((await jalan).status, 200);
+    // Ditolak saat pendaftaran masih mencari kodenya: tidak jadi dikirim.
+    const batal = await siapDaftar({ namaToko: "Safir Barat", nik: "7371171717170012", noHp: "081317170012" }), n = acc.kiriman.length, cari = tahanDi("customer/list.do"), terlambat = aksi("u-admin", batal, { ...isi, nama: "Safir Barat" });
+    await cari.sampai;
+    assert.equal((await aksi("u-admin", batal, TOLAK_ADMIN)).status, 200);
+    cari.lepas();
+    assert.deepEqual(tolakHalus(await terlambat), [409, "SUDAH_DIPUTUSKAN"]);
+    assert.deepEqual([acc.kiriman.length - n, (await satuBaris<{ status: string }>(`SELECT status FROM noo_toko WHERE id = $1`, [batal])).status], [0, "ditolak"]);
+});
+
+test("pernyataan pemilik sama hanya berlaku untuk toko yang ditunjukkan ke Sales: Tax tidak bisa menggantinya dengan KTP toko lain", { skip: pgSkip }, async () => {
+    acc.pelanggan.push({ id: 8001, customerNo: "C-ORG001-CBB", name: "ORANG LAIN {C-ORG001}", npwpNo: "7371999999990001" });
+    const x = formNoo({ namaToko: "Intan Satu", nik: "7371181818180001", noHp: "081318180001" }), kx = String(((await ajukan("u-sla", x.f)).body.row as Record<string, unknown>).kode);
+    const y = formNoo({ namaToko: "Mutiara Dua", nik: "7371181818180002", noHp: "081318180001", pemilikSama: "ya", alasanDuplikat: "Nomor HP sama, toko kedua pemilik ini.", beda: kx, alasanBeda: "Toko lain milik orang yang sama." });
+    assert.equal((await ajukan("u-sla", y.f)).status, 201);
+    assert.equal((await setujui("u-spva", y.id, { konfirmasiPemilikSama: true })).status, 200);
+    assert.deepEqual(tolakHalus(await setujuiTax(y.id, { nik: "7371999999990001" })), [409, "KTP_DIPAKAI_TOKO_LAIN"]);
+    const ok = await setujuiTax(y.id, { nik: "7371181818180001" });
+    assert.equal(ok.status, 200, `KTP milik toko yang dinyatakan Sales boleh dipakai: ${ok.teks}`);
+});
+
+test("toko divisi lain: ketik kodenya, langsung dikunjungi, dan terdaftar di divisi Sales sesudah hasilnya Order; sekali saja, tanpa menyalin toko khusus", { skip: pgSkip }, async () => {
+    const lihat = async (kode: string, u = "u-sla") => jawab(await sebagai(u, () => m.toko.GET(req(`/api/form-kontrol/luar-rute/toko?kode=${encodeURIComponent(kode)}`))));
+    const tambah = async (customerNo: string) => jawab(await sebagai("u-sla", () => m.luar.POST(req("/api/form-kontrol/luar-rute", "POST", { salesCode: "M-SLA", principle: "PRINCIPLE A", date: HARI_INI, customerNo, divisiLain: true, alasan: "TOKO_MINTA" }))));
+    const daftarkan = async (custCode: string, o: Record<string, unknown> = {}, u = "u-sla") => jawab(await sebagai(u, () => m.daftarkan.POST(req("/api/form-kontrol/luar-rute/daftar", "POST", { salesCode: "M-SLA", custCode, principle: "PRINCIPLE A", date: HARI_INI, ...o }))));
+    await pool.query(`INSERT INTO customer (id, "customerNo", name, alamat, branch_id, branch_name, category_name, suspended) VALUES
+        (51, 'C-RAM010-CBB', 'RAMAI SELALU {C-RAM010}', 'JL. MAWAR 2', 202, 'CABANG B', 'TT', false), (52, 'C-NKA011-CBB', 'SWALAYAN BESAR {C-NKA011}', NULL, 202, 'CABANG B', 'NKA', false),
+        (53, 'C-TID012-CBB', 'TIDUR {C-TID012}', NULL, 202, 'CABANG B', 'TT', false), (54, 'C-TID012-CBA', 'TIDUR {C-TID012}', NULL, 201, 'CABANG A', 'TT', true)`);
+    acc.pelanggan.push({ id: 51, customerNo: "C-RAM010-CBB", name: "RAMAI SELALU {C-RAM010}", category: { name: "TT" }, term: { name: "net 15" }, billStreet: "JL. MAWAR 2", billCity: "MAKASSAR", billProvince: "SULAWESI SELATAN",
+        npwpNo: "7371151515150001", wpName: "PEMILIK RAMAI", taxStreet: "JL. KTP 9", mobilePhone: "081315150001", detailContact: [{ name: "PEMILIK RAMAI" }], charField3: "HOREKA_UTARA KOTA" });
+    assert.deepEqual((await lihat("c-ram010")).body.toko, { kode: "C-RAM010", nama: "RAMAI SELALU", alamat: "JL. MAWAR 2", divisi: ["CABANG B"], disini: null, sebab: null });
+    assert.deepEqual((await lihat("C-RAM010-CBB")).body.toko, (await lihat("C-RAM010")).body.toko, "kode dengan akhiran divisi lain juga dikenal");
+    assert.deepEqual([tolakHalus(await lihat("C-XXX999")), tolakHalus(await lihat("RAMAI"))], [[404, "TOKO_TIDAK_DITEMUKAN"], [400, "KODE_TIDAK_SAH"]]);
+    assert.match(String(((await lihat("C-NKA011")).body.toko as { sebab: string }).sebab), /aturan khusus/);
+    assert.match(String(((await lihat("C-TID012")).body.toko as { sebab: string }).sebab), /tidak aktif/);
+    // Ditahan di semua divisinya = tidak disalin. Ditahan di satu divisi saja = disalin dari divisi yang masih melayaninya, dengan termin aslinya.
+    await pool.query(`INSERT INTO customer (id, "customerNo", name, branch_id, branch_name, category_name, suspended, credit_limit_enabled, credit_limit_amount, credit_age_limit_enabled, credit_age_limit_days) VALUES
+        (55, 'C-TAH013-CBB', 'TERTAHAN {C-TAH013}', 202, 'CABANG B', 'TT', false, true, 1, true, 1), (56, 'C-SEB014-CBB', 'SEBAGIAN {C-SEB014}', 202, 'CABANG B', 'TT', false, true, 1, true, 1),
+        (57, 'C-SEB014-CBC', 'SEBAGIAN {C-SEB014}', 203, 'CABANG C', 'TT', false, true, 500000, true, 14)`);
+    acc.pelanggan.push({ id: 56, customerNo: "C-SEB014-CBB", name: "SEBAGIAN {C-SEB014}", category: { name: "TT" }, term: { name: "net 30" } }, { id: 57, customerNo: "C-SEB014-CBC", name: "SEBAGIAN {C-SEB014}", category: { name: "TT" }, term: { name: "C.B.D" }, billStreet: "JL. MELATI 3" });
+    assert.match(String(((await lihat("C-TAH013")).body.toko as { sebab: string }).sebab), /ditahan di semua divisinya/);
+    assert.deepEqual([tolakHalus(await tambah("C-TAH013")), (await tambah("C-SEB014")).status], [[409, "TOKO_KHUSUS"], 201]);
+    await pool.query(`INSERT INTO ao_control_daily (id, date, period_month, period_year, sales_code, cust_code, principle, status, checkin_at, created_at, updated_at) SELECT 'ao-' || k, $1, 12, 2026, 'M-SLA', k, 'PRINCIPLE A', 'ordered', now(), now(), now() FROM unnest(ARRAY['C-TAH013', 'C-SEB014']) k`, [HARI_INI]);
+    assert.deepEqual([tolakHalus(await daftarkan("C-TAH013")), (await daftarkan("C-SEB014")).status], [[409, "TOKO_KHUSUS"], 201]);
+    assert.deepEqual([acc.kiriman.at(-1)!.customerNo, acc.kiriman.at(-1)!.termName, acc.kiriman.at(-1)!.billStreet], ["C-SEB014-CBA", "C.B.D", "JL. MELATI 3"], "bayar di muka tetap bayar di muka");
+    assert.deepEqual([tolakHalus(await tambah("C-NKA011")), tolakHalus(await tambah("C-100001"))], [[409, "TOKO_KHUSUS"], [409, "SUDAH_DI_DIVISI"]]);
+    const t = await tambah("C-RAM010");
+    assert.equal(t.status, 201, t.teks);
+    // Belum dikunjungi, atau hasilnya bukan Order = belum didaftarkan.
+    assert.deepEqual(tolakHalus(await daftarkan("C-RAM010")), [409, "BELUM_ORDER"]);
+    await pool.query(`INSERT INTO ao_control_daily (id, date, period_month, period_year, sales_code, cust_code, principle, status, checkin_at, created_at, updated_at) VALUES ('ao-ram', $1, 12, 2026, 'M-SLA', 'C-RAM010', 'PRINCIPLE A', 'not_order', now(), now(), now())`, [HARI_INI]);
+    assert.deepEqual(tolakHalus(await daftarkan("C-RAM010")), [409, "BELUM_ORDER"]);
+    await pool.query(`UPDATE ao_control_daily SET status = 'ordered' WHERE id = 'ao-ram'`);
+    assert.deepEqual(tolakHalus(await daftarkan("C-RAM010", {}, "u-slb")), [403, "BUKAN_PEMILIK"]);
+    assert.deepEqual(tolakHalus(await daftarkan("C-RAM010", { date: "2026-01-05" })), [400, "TANGGAL_BUKAN_HARI_INI"]);
+    const n = acc.kiriman.length, [x, y] = await Promise.all([daftarkan("C-RAM010"), daftarkan("C-RAM010")]);
+    assert.ok([x, y].some((r) => r.status === 201 && r.body.customerNo === "C-RAM010-CBA"), `${x.teks} | ${y.teks}`);
+    assert.deepEqual([diAccurate("C-RAM010-CBA").length, acc.kiriman.length - n], [1, 1], "satu pelanggan walau dikirim dua kali");
+    const k = acc.kiriman.at(-1)!;
+    assert.deepEqual([k.name, k.branchName, k.termName, k.npwpNo, k.wpName, k.taxStreet, k.billStreet, k.customerLimitAmountValue, k.customerLimitAgeValue, k.charField3],
+        ["RAMAI SELALU {C-RAM010}", "CABANG A", "net 15", "7371151515150001", "PEMILIK RAMAI", "JL. KTP 9", "JL. MAWAR 2", 300000, 21, "HOREKA_UTARA KOTA"]);
+    const ulang = await daftarkan("C-RAM010");
+    assert.deepEqual([ulang.status, ulang.body.customerNo, ulang.body.baru, acc.kiriman.length - n], [200, "C-RAM010-CBA", false, 1]);
+    const c = diAccurate("C-RAM010-CBA")[0];
+    assert.equal(Number((await satuBaris<{ id: string }>(`SELECT customer_id AS id FROM kunjungan_luar_rute WHERE cust_code = 'C-RAM010'`)).id), c.id, "kunjungannya terhubung ke pelanggan barunya");
+    assert.equal((await satuBaris<{ n: number }>(`SELECT count(*)::int n FROM kontrol_audit_log x WHERE action = 'daftarkan_divisi' AND x::text LIKE '%7371151515150001%'`)).n, 0, "catatan tanpa NIK");
+});
+
 // =========================================================================== DDL / migrasi / RBAC
 
 type Cek = { cek: string; ok: boolean | null };
@@ -701,7 +1051,8 @@ test("PG NOO: DDL_NOO dua kali idempoten + VERIFIKASI (+ sabotase hak/CHECK/inde
     const { migrations } = await import(new URL("../../scripts/migrate-pg.mjs", import.meta.url).href) as { migrations: { nama: string; sudahAda: string; sql: string }[] };
     const entri = migrations.find((x) => x.nama === "noo_toko (NOO)");
     assert.ok(entri, "entri migrate-pg");
-    const migrasi = async (p: Pool) => ((await p.query(entri.sudahAda)).rowCount ? "SKIP" : (await p.query(entri.sql), "OK"));
+    const migrasi = async (p: Pool, e = entri) => ((await p.query(e.sudahAda)).rowCount ? "SKIP" : (await p.query(e.sql), "OK"));
+    const alur = migrations.find((x) => x.nama === "alur toko baru")!;
 
     const a = await skemaBaru(false);
     assert.equal(await migrasi(a.pool), "OK");
@@ -715,10 +1066,13 @@ test("PG NOO: DDL_NOO dua kali idempoten + VERIFIKASI (+ sabotase hak/CHECK/inde
     assert.equal(await migrasi(b.pool), "SKIP", "DDL manual sebelum image -> migrate-pg SKIP");
     const c = await skemaBaru(false);
     await c.pool.query(await berkas("../../db/migrations/0035_noo_toko.sql"));
+    // 0098 (tahap Tax, kode outlet) menyusul di atas ketiganya; jalan kedua dilewati.
+    for (const x of [a, b]) assert.deepEqual([await migrasi(x.pool, alur), await migrasi(x.pool, alur)], ["OK", "SKIP"]);
+    for (let i = 0; i < 2; i++) await c.pool.query(await berkas("../../db/migrations/0098_alur_noo.sql"));
     const [ka, kb, kc] = [await katalog(a.pool), await katalog(b.pool), await katalog(c.pool)];
-    assert.equal(ka.kol.length, 35);
+    assert.equal(ka.kol.length, 47);
     assert.equal(ka.cek.length, 8, "PK + 7 CHECK");
-    assert.equal(ka.idx.length, 7, "PK + 6 indeks");
+    assert.equal(ka.idx.length, 8, "PK + 7 indeks");
     assert.deepEqual(kb, ka, "DDL = migrate-pg");
     assert.deepEqual(kc, ka, "0035 = migrate-pg");
     const cfg = getTableConfig(nooToko);
@@ -726,21 +1080,24 @@ test("PG NOO: DDL_NOO dua kali idempoten + VERIFIKASI (+ sabotase hak/CHECK/inde
         ka.kol.map((x) => ({ c: x.c, tipe: String(x.tipe).replace("timestamp with time zone", "timestamptz"), wajib: x.wajib, bawaan: x.bawaan !== null })));
     assert.deepEqual(cfg.checks.map((x) => x.name).sort(), ka.cek.map((x) => x.conname).filter((n) => !n.endsWith("_pkey")).sort());
     assert.deepEqual(cfg.indexes.map((x) => x.config.name).sort(), ka.idx.map((x) => x.indexname).filter((n) => !n.endsWith("_pkey")).sort());
-    for (const n of ["idx_noo_customer", "idx_noo_nik", "idx_noo_hp"]) assert.ok(cfg.indexes.find((x) => x.config.name === n)?.config.where, `${n} parsial juga di Drizzle`);
+    for (const n of ["idx_noo_customer", "idx_noo_nik", "idx_noo_hp", "idx_noo_kode_outlet"]) assert.ok(cfg.indexes.find((x) => x.config.name === n)?.config.where, `${n} parsial juga di Drizzle`);
 
     // Sebagian: tabel ada tanpa indeks unik pelanggan -> sudahAda false -> entri melengkapi.
     const d = await skemaBaru(false);
     await d.pool.query(entri.sql);
     await d.pool.query("DROP INDEX idx_noo_customer");
     assert.equal(await migrasi(d.pool), "OK");
+    assert.equal(await migrasi(d.pool, alur), "OK");
     assert.deepEqual(await katalog(d.pool), ka);
 
     const verif = ddl.slice(ddl.lastIndexOf("COMMIT;") + "COMMIT;".length);
-    const k = await b.pool.connect();
+    const e = await skemaBaru(true); // tanpa 0098: berkas serah terima ini mendahuluinya
+    await e.pool.query(ddl);
+    const k = await e.pool.connect();
     try {
         await k.query("BEGIN");
         await k.query(`CREATE ROLE ${PERAN_UJI} NOLOGIN`);
-        await k.query(`GRANT USAGE ON SCHEMA ${b.skema} TO ${PERAN_UJI}`);
+        await k.query(`GRANT USAGE ON SCHEMA ${e.skema} TO ${PERAN_UJI}`);
         await k.query(`GRANT SELECT, INSERT ON kunjungan_luar_rute TO ${PERAN_UJI}`);
         await k.query(`GRANT SELECT ON customer, branch, accurate_employee, sales_profile, jks_master TO ${PERAN_UJI}`);
         await k.query(`GRANT INSERT ON kontrol_audit_log TO ${PERAN_UJI}`);
@@ -763,7 +1120,7 @@ test("PG NOO: DDL_NOO dua kali idempoten + VERIFIKASI (+ sabotase hak/CHECK/inde
         await k.query("ROLLBACK");
         k.release();
     }
-    for (const x of [a, b, c, d]) await x.pool.end();
+    for (const x of [a, b, c, d, e]) await x.pool.end();
 });
 
 test("RBAC_PRESET_NOO: SPV/SM noo_setujui, Admin + noo_ktp + noo_tautkan; Admin Sales/Manager tidak; idempoten (jalan kedua 0/0); audit per grup", { skip: pgSkip }, async () => {
@@ -771,16 +1128,16 @@ test("RBAC_PRESET_NOO: SPV/SM noo_setujui, Admin + noo_ktp + noo_tautkan; Admin 
     const k = await pool.connect();
     try {
         await k.query("BEGIN");
-        await k.query(`DELETE FROM group_permission WHERE permission_key LIKE 'form_kontrol.noo_%'`);
+        await k.query(`DELETE FROM group_permission WHERE permission_key LIKE 'form_kontrol.noo_%' OR group_id = 'g-tax'`);
         const hasil = (r: unknown) => { const a = (Array.isArray(r) ? r : [r]) as { rows: Record<string, string>[] }[]; return a.find((x) => x.rows?.[0]?.izin_disisipkan !== undefined)!.rows[0]; };
         const satu = hasil(await k.query(sql.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, "")));
-        assert.deepEqual([Number(satu.izin_disisipkan), Number(satu.audit)], [5, 3]);
+        assert.deepEqual([Number(satu.izin_disisipkan), Number(satu.audit)], [7, 4]);
         const dua = hasil(await k.query(sql.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, "")));
         assert.deepEqual([Number(dua.izin_disisipkan), Number(dua.audit)], [0, 0]);
         const kunci = (await k.query(`SELECT g.name, array_agg(p.permission_key ORDER BY p.permission_key) k FROM group_permission p JOIN access_group g ON g.id = p.group_id
             WHERE p.permission_key LIKE 'form_kontrol.noo_%' GROUP BY g.name ORDER BY g.name`)).rows;
         assert.deepEqual(kunci, [{ name: "Admin", k: ["form_kontrol.noo_ktp", "form_kontrol.noo_setujui", "form_kontrol.noo_tautkan"] }, { name: "SM", k: ["form_kontrol.noo_setujui"] },
-            { name: "SPV", k: ["form_kontrol.noo_setujui"] }]);
+            { name: "SPV", k: ["form_kontrol.noo_setujui"] }, { name: "Tax", k: ["form_kontrol.noo_pajak"] }]);
     } finally {
         await k.query("ROLLBACK");
         k.release();

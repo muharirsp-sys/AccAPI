@@ -28,17 +28,19 @@ test("periksaNik: tepat 16 angka (spasi antarkelompok dibuang); samarkanNik 4 + 
 });
 
 const ISIAN: Record<string, string> = { namaToko: " TOKO  BARU A ", namaPemilik: "PEMILIK A", alamat: "JL. CONTOH 1", noHp: "+6281234567890",
-    nik: "7371010101010012", namaKtp: "PEMILIK A", lat: "-5.1477", lng: "119.4327", akurasi: "12" };
+    nik: "7371010101010012", namaKtp: "PEMILIK A", alamatKtp: "JL. KTP 2", kota: "MAKASSAR", lat: "-5.1477", lng: "119.4327", akurasi: "12" };
 const periksa = (lain: Record<string, string> = {}) => periksaIsianNoo((k) => ({ ...ISIAN, ...lain })[k]);
 
 test("periksaIsianNoo: bersih + kanonik; galat berkode TANPA nilai NIK/HP yang diketik; GPS wajib", () => {
     const ok = periksa();
     assert.ok("isian" in ok);
-    assert.deepEqual(ok.isian, { namaToko: "TOKO BARU A", namaPemilik: "PEMILIK A", alamat: "JL. CONTOH 1", namaKtp: "PEMILIK A",
+    assert.deepEqual(ok.isian, { namaToko: "TOKO BARU A", namaPemilik: "PEMILIK A", alamat: "JL. CONTOH 1", namaKtp: "PEMILIK A", alamatKtp: "JL. KTP 2", kota: "MAKASSAR",
         noHp: "081234567890", nik: "7371010101010012", lat: -5.1477, lng: 119.4327, akurasi: 12 });
     const kode = (lain: Record<string, string>) => { const r = periksa(lain); return "galat" in r ? r.galat.kode : "ok"; };
     assert.equal(kode({ namaToko: "  " }), "ISIAN_WAJIB");
     assert.equal(kode({ alamat: "x".repeat(301) }), "ISIAN_TERLALU_PANJANG");
+    assert.equal(kode({ alamatKtp: "" }), "ISIAN_WAJIB");
+    for (const kota of ["", "BUKAN KOTA"]) assert.notEqual(kode({ kota }), "ok", "kota hanya dari daftar");
     assert.equal(kode({ noHp: "0211234567" }), "HP_TIDAK_SAH");
     assert.equal(kode({ nik: "123456789012345" }), "NIK_TIDAK_SAH");
     assert.equal(kode({ lat: "" }), "GPS_WAJIB");
@@ -85,27 +87,37 @@ const ADMIN_SALES = akses("admin_sales", ["view", "submit", "manage"]);
 // Preset produksi Manager (scripts/seed-rbac-presets.ts): view/submit/manage — melihat NOO, tanpa KTP, tanpa menautkan (owner 13 Okt malam).
 const MANAGER = akses("manager", ["view", "submit", "manage"]);
 const MANAGER_LIHAT = akses("manager", ["view"]);
-const noo = (status: string, dibuatOleh = "u-s01") => ({ salesCode: "S-01", dibuatOleh, status });
+const TAX = akses("manager", ["view", "noo_pajak"], { allowed: [] });
+const noo = (status: string, dibuatOleh = "u-s01", ditolakTahap: string | null = null) => ({ salesCode: "S-01", dibuatOleh, status, ditolakTahap });
 
 test("hakNoo: baca/putuskan/ktp/tautkan/kunjungi per peran (SPV tim, SM pengganti, Admin: KTP & setujui; hanya Admin menautkan; Manager/Admin Sales lihat)", () => {
     const h = (a: AksesNoo, status = "menunggu_spv", oleh?: string) => hakNoo(a, noo(status, oleh));
-    assert.deepEqual(h(SALES), { baca: true, putuskan: false, ktp: true, tautkan: false, kunjungi: true }, "pengaju selama menunggu: KTP sendiri");
-    assert.deepEqual(h(SALES, "disetujui"), { baca: true, putuskan: false, ktp: false, tautkan: false, kunjungi: true }, "sesudah disetujui: KTP tertutup");
-    assert.deepEqual(h(SALES, "terdaftar"), { baca: true, putuskan: false, ktp: false, tautkan: false, kunjungi: false });
-    assert.deepEqual(h(SPV_TIM), { baca: true, putuskan: true, ktp: true, tautkan: false, kunjungi: false });
-    assert.deepEqual(h(SPV_TIM, "disetujui"), { baca: true, putuskan: false, ktp: true, tautkan: false, kunjungi: false });
-    assert.deepEqual(h(SPV_LAIN), { baca: false, putuskan: false, ktp: false, tautkan: false, kunjungi: false }, "SPV tim lain: tidak terlihat");
-    assert.deepEqual(h(SM), { baca: true, putuskan: true, ktp: true, tautkan: false, kunjungi: false }, "SM pengganti: setujui + KTP (owner 13 Okt malam)");
-    assert.equal(hakNoo(SM, { salesCode: "S-09", dibuatOleh: "u-x", status: "menunggu_spv" }).ktp, false, "SM: KTP hanya NOO di bawah SPV bawahannya");
-    assert.deepEqual(h(ADMIN), { baca: true, putuskan: true, ktp: true, tautkan: false, kunjungi: false });
-    assert.deepEqual(h(ADMIN, "disetujui"), { baca: true, putuskan: false, ktp: true, tautkan: true, kunjungi: false });
-    assert.deepEqual(h(ADMIN_SALES, "disetujui"), { baca: true, putuskan: false, ktp: false, tautkan: false, kunjungi: false }, "Admin Sales: tanpa KTP, tidak menautkan");
-    assert.deepEqual(h(MANAGER, "disetujui"), { baca: true, putuskan: false, ktp: false, tautkan: false, kunjungi: false }, "Manager: lihat saja (manage bukan tautkan)");
+    assert.deepEqual(h(SALES), { baca: true, putuskan: false, pajak: false, ktp: true, tautkan: false, kunjungi: true }, "pengaju selama menunggu: KTP sendiri");
+    assert.deepEqual(h(SALES, "disetujui"), { baca: true, putuskan: false, pajak: false, ktp: false, tautkan: false, kunjungi: true }, "sesudah disetujui: KTP tertutup");
+    assert.deepEqual(h(SALES, "terdaftar"), { baca: true, putuskan: false, pajak: false, ktp: false, tautkan: false, kunjungi: false });
+    assert.deepEqual(h(SPV_TIM), { baca: true, putuskan: true, pajak: false, ktp: true, tautkan: false, kunjungi: false });
+    assert.deepEqual(h(SPV_TIM, "disetujui"), { baca: true, putuskan: false, pajak: false, ktp: true, tautkan: false, kunjungi: false });
+    assert.deepEqual(h(SPV_LAIN), { baca: false, putuskan: false, pajak: false, ktp: false, tautkan: false, kunjungi: false }, "SPV tim lain: tidak terlihat");
+    assert.deepEqual(h(SM), { baca: true, putuskan: true, pajak: false, ktp: true, tautkan: false, kunjungi: false }, "SM pengganti: setujui + KTP (owner 13 Okt malam)");
+    assert.equal(hakNoo(SM, { salesCode: "S-09", dibuatOleh: "u-x", status: "menunggu_spv", ditolakTahap: null }).ktp, false, "SM: KTP hanya NOO di bawah SPV bawahannya");
+    assert.deepEqual(h(ADMIN), { baca: true, putuskan: true, pajak: false, ktp: true, tautkan: false, kunjungi: false });
+    assert.deepEqual(h(ADMIN, "disetujui"), { baca: true, putuskan: false, pajak: false, ktp: true, tautkan: true, kunjungi: false });
+    assert.deepEqual(h(ADMIN_SALES, "disetujui"), { baca: true, putuskan: false, pajak: false, ktp: false, tautkan: false, kunjungi: false }, "Admin Sales: tanpa KTP, tidak menautkan");
+    assert.deepEqual(h(MANAGER, "disetujui"), { baca: true, putuskan: false, pajak: false, ktp: false, tautkan: false, kunjungi: false }, "Manager: lihat saja (manage bukan tautkan)");
     assert.equal(h(akses("admin", ["view", "noo_tautkan"]), "disetujui").tautkan, true, "kunci noo_tautkan = syarat penautan (bukan manage)");
-    assert.deepEqual(h(MANAGER_LIHAT), { baca: false, putuskan: false, ktp: false, tautkan: false, kunjungi: false }, "form_kontrol.view saja tidak membuka NOO");
+    assert.deepEqual(h(MANAGER_LIHAT), { baca: false, putuskan: false, pajak: false, ktp: false, tautkan: false, kunjungi: false }, "form_kontrol.view saja tidak membuka NOO");
     assert.equal(h(akses("spv", ["view", "noo_setujui"], { allowed: ["S-01"], userId: "u-s01" })).putuskan, false, "pengaju tidak memutuskan sendiri");
     assert.equal(h(akses("salesman", ["view", "noo_setujui"], { allowed: ["S-01"], salesCode: "S-01", userId: "u-x" })).putuskan, false,
         "akun salesman tidak memutuskan walau salah diberi kunci");
+    // Tahap Tax (owner 29 Des 2026): baru terlihat sesudah lolos SPV; hanya Tax yang memutuskan tahap itu; Admin menunggu gilirannya.
+    const tutup = { baca: false, putuskan: false, pajak: false, ktp: false, tautkan: false, kunjungi: false };
+    assert.deepEqual(h(TAX), tutup, "Tax tidak melihat KTP toko yang belum diperiksa SPV");
+    assert.deepEqual(hakNoo(TAX, noo("ditolak", "u-s01", "spv")), tutup, "yang ditolak SPV tidak pernah sampai ke Tax");
+    assert.deepEqual(h(TAX, "menunggu_tax"), { baca: true, putuskan: false, pajak: true, ktp: true, tautkan: false, kunjungi: false });
+    assert.deepEqual(h(TAX, "disetujui"), { baca: true, putuskan: false, pajak: false, ktp: true, tautkan: false, kunjungi: false });
+    assert.deepEqual([h(ADMIN, "menunggu_tax").pajak, h(ADMIN, "menunggu_tax").tautkan], [false, false], "Admin tidak bisa melompati Tax");
+    assert.equal(h(akses("manager", ["view", "noo_pajak"], { allowed: [], userId: "u-s01" }), "menunggu_tax").pajak, false, "pengaju tidak memeriksa KTP sendiri");
+    assert.equal(h(SALES, "menunggu_tax").ktp, false);
 });
 
 test("olahFoto: PNG beralfa → JPEG berlatar PUTIH (bukan hitam), ≤ 1600 px, cap opsional", async () => {

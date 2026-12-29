@@ -25,7 +25,7 @@ const NOTA = {
     ringkas: { jumlah: 1, nilai: 2_000_000, tertagih: 500_000, sisa: 1_500_000, umurMaks: 45, lewatTempo: 1 }, bayar: [],
 };
 
-type Server = { sinyal: boolean; tolakCheckin?: string; /** Server galat 500 saat menerima susulan. */ rusak?: boolean; /** Foto ditolak server (400). */ tolakFoto?: boolean; titik?: unknown; terkirim: { jalur: string; body: unknown }[]; nUnggah: number };
+type Server = { sinyal: boolean; tolakCheckin?: string; /** Server galat 500 saat menerima susulan. */ rusak?: boolean; /** Foto ditolak server (400). */ tolakFoto?: boolean; titik?: unknown; /** Toko yang baru terdaftar di divisi lain. */ divisiLain?: boolean; terkirim: { jalur: string; body: unknown }[]; nUnggah: number };
 
 async function mockFk(page: Page, sv: Server) {
     await page.route("**/api/uploads/form-kontrol/**", (r) => r.fulfill({ status: 200, contentType: "image/png", body: PNG }));
@@ -47,13 +47,14 @@ async function mockFk(page: Page, sv: Server) {
             }
             if (p === "susulan" && sv.rusak) return route.fulfill(json({ error: "Kunjungan susulan belum tersimpan." }, 500));
             sv.terkirim.push({ jalur: p, body: req.postDataJSON() });
+            if (p === "luar-rute/daftar") return route.fulfill(json({ ok: true, customerNo: "C-01-CBA", baru: true }, 201));
             return route.fulfill(json({ success: true, id: "a1", diajukanKeIt: false, wajah: null }));
         }
         if (p === "my-scope") return route.fulfill(json(SCOPE));
         if (p === "reasons") return route.fulfill(json({ rows: [{ id: "R01", reasonCode: "R01", label: "Stok masih cukup", category: "stok" }] }));
         // Nota langsung (Accurate) butuh sinyal; salinan data sinkron (disiapkan di ponsel) selalu ada.
-        if (p === "nota") return u.searchParams.get("sumber") === "sinkron" ? route.fulfill(json({ ok: true, nota: NOTA, diForm: [], susulan: { 11: 250_000 } })) : route.abort("internetdisconnected");
-        if (p === "visit") return route.fulfill(json({ store: STORE, sumberOrder: "accapi", titik: sv.titik ?? null, realisasi: null, limit: null, merch: null, bukanRute: null, ao: null }));
+        if (p === "nota") return u.searchParams.get("sumber") === "sinkron" ? route.fulfill(json({ ok: true, nota: sv.divisiLain ? { ...NOTA, nota: [], ringkas: { jumlah: 0, nilai: 0, tertagih: 0, sisa: 0, umurMaks: 0, lewatTempo: 0 } } : NOTA, diForm: [], susulan: { 11: 250_000 } })) : route.abort("internetdisconnected");
+        if (p === "visit") return route.fulfill(json({ store: STORE, sumberOrder: "accapi", titik: sv.titik ?? null, realisasi: null, limit: null, merch: null, bukanRute: null, ao: null, ...(sv.divisiLain ? { statusPelanggan: { status: "divisi_lain", divisi: ["CABANG B"] } } : {}) }));
         if (p === "item-super/saran") return route.fulfill(json({ wajib: [], lain: [], tersimpan: [], riwayatTerbaca: true, adaDaftar: false }));
         return route.fulfill(json({ success: true }));
     });
@@ -71,6 +72,25 @@ test.use({ permissions: ["geolocation"], geolocation: { latitude: -5.147665, lon
 test.beforeEach(async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
     page.on("dialog", (d) => { throw new Error(`window.${d.type()} masih dipakai: ${d.message()}`); });
+});
+
+test("Tanpa sinyal di toko divisi lain: hasil Order terkirim saat sinyal kembali, lalu tokonya langsung didaftarkan ke divisi Sales", async ({ page }) => {
+    const sv: Server = { sinyal: false, terkirim: [], nUnggah: 0, divisiLain: true };
+    await mockFk(page, sv);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(URL_KUNJUNGAN, NAV);
+    const main = page.locator("main");
+    await foto(page, "Ambil selfie check-in", "Selfie check-in");
+    await lanjutTanpaStok(main);
+    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("Order", { exact: true }).click();
+    await main.getByRole("button", { name: "Simpan & lanjut" }).click();
+    const belum = main.getByRole("status").filter({ hasText: "Toko belum terdaftar di CABANG A." });
+    await expect(belum).toContainText("Didaftarkan otomatis begitu isian di ponsel terkirim.", NAV);
+    await expect(belum.getByRole("button", { name: "Daftarkan ke Accurate" })).toBeDisabled();
+    await sinyalKembali(page, sv);
+    await expect(main.getByRole("status").filter({ hasText: "Toko sudah terdaftar di CABANG A." })).toContainText("Kodenya C-01-CBA.", NAV);
+    expect(sv.terkirim.map((x) => x.jalur)).toEqual(["upload", "checkin", "stok", "ao-control", "luar-rute/daftar"]);
+    expect(sv.terkirim.at(-1)!.body).toEqual({ salesCode: "S-01", custCode: "C-01", principle: "CABANG A", date: HARI_INI });
 });
 
 test("Tanpa sinyal: check-in, tagih per nota + foto, check-out antre di ponsel; sinyal kembali = terkirim berurutan dengan foto terunggah", async ({ page }) => {

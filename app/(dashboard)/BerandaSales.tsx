@@ -69,6 +69,10 @@ export default function BerandaSales() {
         <>
             <DataTersimpan />
             {d.menggantikan.map((g) => <MessageStrip key={g.salesName} tone="info" title={`Anda menggantikan ${namaSaja(g.salesName)}`}>sampai {tanggalPendek(g.sampai)}. Tokonya ikut di angka dan rute di bawah.</MessageStrip>)}
+            {d.tokoBaru.map((t) => (
+                <MessageStrip key={t.id} tone={t.customerNo ? "pos" : "neg"} title={t.customerNo ? `Toko baru ${t.namaToko} sudah terdaftar.` : `Toko baru ${t.namaToko} ditolak.`}>
+                    {t.customerNo ? `Kodenya ${t.customerNo}. Order sudah bisa dibuat.` : t.alasanTolak} <Link className="fi-btn fi-btn--tertiary" href="/form-kontrol?tab=noo" prefetch={false}>Buka Toko Baru</Link>
+                </MessageStrip>))}
             <section className="fi-home-blk" aria-labelledby="beranda-rute">
                 <h2 id="beranda-rute" className="fi-title-3">Rute hari ini</h2>
                 {h.total === 0 ? <EmptyState title="Tidak ada toko terjadwal hari ini" message="Kunjungan luar rute bisa ditambah dari Rute Hari Ini." /> : (

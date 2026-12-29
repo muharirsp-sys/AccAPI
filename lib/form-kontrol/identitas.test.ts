@@ -22,7 +22,7 @@ test("keteranganPelanggan: cocok tanpa keterangan; lainnya menyebut divisi dan P
     assert.equal(keteranganPelanggan({ status: "cocok" }, "CUSSONS"), null);
     const k = keteranganPelanggan({ status: "divisi_lain", divisi: ["GODREJ", "MSM"] }, "cussons");
     assert.equal(k?.label, "Belum di divisi ini");
-    assert.match(k?.kalimat ?? "", /pelanggan CUSSONS \(terdaftar di GODREJ, MSM\).*Admin JKS/);
+    assert.match(k?.kalimat ?? "", /pelanggan CUSSONS \(terdaftar di GODREJ, MSM\).*langsung didaftarkan ke CUSSONS/);
     assert.match(keteranganPelanggan({ status: "ganda" }, "CUSSONS")?.kalimat ?? "", /Admin Master/);
 });
 

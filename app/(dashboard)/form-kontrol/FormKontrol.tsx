@@ -60,10 +60,13 @@ export default function FormKontrol({ permKeys }: { permKeys: string[] }) {
         return r;
     }, []));
     const scope = load.status === "siap" ? load.data : undefined;
-    // Lencana tab Toko Baru = NOO menunggu keputusan akun ini (SPV/SM/Admin pemegang noo_setujui). ponytail: dihitung sekali per buka halaman.
-    const nooMenunggu = useNooMenunggu(Boolean(scope && ["spv", "sm", "admin"].includes(scope.role) && izin.has("form_kontrol.noo_setujui")));
+    // Lencana tab Toko Baru = NOO menunggu tindakan akun ini (SPV/SM/Admin pemegang noo_setujui, Tax). ponytail: dihitung sekali per buka halaman.
+    const pajak = izin.has("form_kontrol.noo_pajak");
+    const nooMenunggu = useNooMenunggu(Boolean(scope && (pajak || (["spv", "sm", "admin"].includes(scope.role) && izin.has("form_kontrol.noo_setujui")))));
 
-    const visibleTabs = scope ? TABS.filter((t) => t.roles.includes(scope.role)) : [];
+    // Tim Tax tidak memegang Sales: hanya memeriksa KTP toko baru, jadi tab lain tidak berisi apa pun untuknya.
+    const hanyaPajak = pajak && scope?.allowedSalesCodes?.length === 0;
+    const visibleTabs = scope ? TABS.filter((t) => (hanyaPajak ? t.key === "noo" : t.roles.includes(scope.role))) : [];
     // Tab yang diminta tidak tersedia untuk peran ini (mis. ?tab=merchandising lama) → tab pertama yang terlihat.
     const requested = sp.get("tab");
     const aktif = visibleTabs.find((t) => t.key === requested) ?? visibleTabs[0];
@@ -120,7 +123,7 @@ export default function FormKontrol({ permKeys }: { permKeys: string[] }) {
             <div className="fi-page">
                 {kepala}
                 <DataTersimpan />
-                {scope.allowedSalesCodes && scope.allowedSalesCodes.length === 0 && (
+                {scope.allowedSalesCodes?.length === 0 && !hanyaPajak && (
                     <MessageStrip tone="warn" title="Akun Anda belum terhubung ke data sales.">
                         Rute, laporan, dan tim baru tampil sesudah admin mengisi profil Anda di tab Struktur Tim.
                     </MessageStrip>
@@ -130,8 +133,8 @@ export default function FormKontrol({ permKeys }: { permKeys: string[] }) {
                         {visibleTabs.map((t) => (
                             <Link key={t.key} href={hrefTab(t.key)} replace scroll={false} data-tab={t.key} aria-current={t.key === aktif?.key ? "page" : undefined}
                                 aria-label={t.key !== "noo" || !nooMenunggu ? undefined
-                                    : nooMenunggu === "galat" ? `${t.label} (jumlah yang menunggu gagal dimuat)` : `${t.label} (${nooMenunggu} menunggu persetujuan)`}
-                                title={t.key === "noo" && nooMenunggu === "galat" ? "Jumlah toko baru yang menunggu persetujuan gagal dimuat. Buka tab ini untuk memeriksa." : undefined}>
+                                    : nooMenunggu === "galat" ? `${t.label} (jumlah yang menunggu gagal dimuat)` : `${t.label} (${nooMenunggu} menunggu Anda)`}
+                                title={t.key === "noo" && nooMenunggu === "galat" ? "Jumlah toko baru yang menunggu Anda gagal dimuat. Buka tab ini untuk memeriksa." : undefined}>
                                 {t.label}
                                 {t.key === "noo" && nooMenunggu ? <span className="fi-count" aria-hidden>{nooMenunggu === "galat" ? "!" : nooMenunggu}</span> : null}
                             </Link>
