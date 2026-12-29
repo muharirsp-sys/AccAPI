@@ -48,6 +48,8 @@ test("terapkanAntrean: check-in, status + tagih, check-out di atas keadaan serve
     const jawab = [{ kodeBarang: "A", ditawarkan: true, dipesan: true, alasan: null, catatan: null }];
     const o = terapkanAntrean({ status: "not_visited" } as { status: string; itemSuperIsi?: unknown; orderDicatatPada?: string | null; invoiceNumber?: string },
         [item("tawaran", { itemSuper: jawab }), item("ao-control", { status: "ordered", nomorOrderPrincipal: "SO-7" })]);
+    const p = terapkanAntrean({ status: "not_visited" } as { status: string; teleponIsi?: unknown }, [item("telepon", { belum: "tidak_mau" }), item("telepon", { nomor: "081234567801" })]);
+    assert.deepEqual(p?.teleponIsi, { nomor: "081234567801", belum: null }, "jawaban telepon terakhir yang dipakai");
     assert.deepEqual([o?.itemSuperIsi, o?.orderDicatatPada, o?.invoiceNumber], [jawab, "2026-12-12T01:00:00.000Z", "SO-7"]);
 });
 

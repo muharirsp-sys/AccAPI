@@ -13,7 +13,7 @@ import type { NotaDibayar } from "./nota";
 /** Kiriman lebih tua dari ini tidak diterima lewat ponsel; dicatat lewat formulir manual F02 dan F17. */
 export const SUSULAN_MAKS_HARI = 31;
 export type JalurKunjungan = ItemLuring["jalur"];
-export const LABEL_JALUR: Record<JalurKunjungan, string> = { checkin: "Check-in", stok: "Stok", tawaran: "Item super", "ao-control": "Hasil kunjungan", checkout: "Check-out" };
+export const LABEL_JALUR: Record<JalurKunjungan, string> = { checkin: "Check-in", stok: "Stok", telepon: "Telepon toko", tawaran: "Item super", "ao-control": "Hasil kunjungan", checkout: "Check-out" };
 /** `tolak` = kalimat penolakan server saat kiriman biasa; `fotoHilang` = foto langkah ini tidak ikut terkirim (hilang dari ponsel, atau Sales memilih mengirim tanpa foto). */
 export type LangkahSusulan = { jalur: JalurKunjungan; body: Record<string, unknown>; dibuatPada: string; tolak?: string; fotoHilang?: boolean };
 /** Langkah kiriman dibanding server: baru = belum ada; ganti = koreksi yang lebih baru dari server; uang_saja = hasil sudah ada, uangnya belum;
@@ -93,7 +93,8 @@ export const samaUang = (l: Pick<LangkahSusulan, "jalur" | "body">, ao: NonNulla
     return ao.tagihStatus === "tertagih" && JSON.stringify(kirim) === JSON.stringify((ao.tagihNota ?? []).map((n) => `${Number(n.fakturId)}:${Number(n.nominal)}`).sort());
 };
 export function nasibLangkah(l: Pick<LangkahSusulan, "jalur" | "body" | "dibuatPada">, ao: AoSekarang, tiba: Date): Nasib {
-    if (!ao) return "baru";
+    // Nomor telepon hanya bertambah dan kuncinya dari ponsel, jadi menulisnya lagi tidak menggandakan apa pun.
+    if (!ao || l.jalur === "telepon") return "baru";
     if (l.jalur === "checkin") return ao.checkinAt ? "sudah_ada" : "baru";
     if (l.jalur === "checkout") return ao.checkoutAt ? "sudah_ada" : "baru";
     if (l.jalur === "stok") return !ao.stokDicatatPada ? "baru" : lebihBaru(l, ao.stokDicatatPada, tiba) ? "ganti" : "sudah_ada";

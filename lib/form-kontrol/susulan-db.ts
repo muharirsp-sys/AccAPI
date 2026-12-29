@@ -20,6 +20,7 @@ import { tambahHari } from "./saran-stok";
 import { simpanStokKunjungan } from "./stok-db";
 import { gabungLangkah, kurangBukti, langkahAkhir, rencanaSusulan, uangLangkah, type FakturSusulan, type HasilLangkah, type IsianSusulan, type LangkahSusulan, type Nasib,
     type PilihanPelunasan, samaUang } from "./susulan";
+import { tulisTelepon } from "./telepon-db";
 import { tulisCheckin, tulisCheckout, tulisItemSuper, tulisStatus, type KonteksTulis } from "./tulis";
 import { sebabGalat } from "../sebab-galat";
 
@@ -212,7 +213,7 @@ async function jalankanPutusan(r: Baris, p: PutusanSusulan, o: Pemeriksa & { har
         // Centang pelunasan hanya melekat pada langkah yang uangnya tertulis; check-in atau stok yang berhasil tidak mengakui pelunasan apa pun.
         const ditulis = { ...(tanpa ? { uang: 0, ...dulu?.ditulis } : { uang, ...(uang > 0 && p.pelunasan ? { pelunasan: p.pelunasan.milik } : {}) }), pada: l.dibuatPada };
         try {
-            const h: Tolak | object = l.jalur === "checkin" ? await tulisCheckin(body, c) : l.jalur === "checkout" ? await tulisCheckout(body, c) : l.jalur === "tawaran" ? await tulisItemSuper(body, c)
+            const h: Tolak | object = l.jalur === "checkin" ? await tulisCheckin(body, c) : l.jalur === "checkout" ? await tulisCheckout(body, c) : l.jalur === "tawaran" ? await tulisItemSuper(body, c) : l.jalur === "telepon" ? await tulisTelepon(body, c)
                 : l.jalur === "ao-control" ? await tulisStatus(body, { ...c, susulan: { ...susulan, hanyaTagih } }, o.oleh) : await tulisStok(l, kunci, r.dibuatOleh, o.hariIni);
             if ("galat" in h) { catat("gagal", (h as Tolak).galat.error.replace(/\.$/, "")); berhenti = true; continue; }
             const asing = (h as { dilewati?: string[] }).dilewati ?? [];

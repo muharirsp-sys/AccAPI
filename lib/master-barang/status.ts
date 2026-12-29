@@ -1,6 +1,6 @@
 /*
  * Tujuan: Mesin status Master Barang — nilai status dan gerbang "nama mirip" di satu tempat (docs/MESIN_STATUS.md).
- * Caller: lib/master-barang/service.ts (appendSource, updateCodebook, finalizeMaster), db/schema.ts (tipe kolom),
+ * Caller: lib/master-barang/service.ts (appendSource, updateCodebook, updateItem, finalizeMaster), db/schema.ts (tipe kolom),
  *         lib/mesin-status.test.ts.
  * Dependensi: Tidak ada. Pure.
  * Main Functions: tolakNamaMirip.
@@ -11,11 +11,12 @@
 export type MasterStatus = "blocked_similarity" | "draft" | "review" | "ready";
 
 /** Aksi yang mengisi atau mengunci master. Aksi baru yang menulis master WAJIB didaftarkan di sini. */
-export type MasterAksi = "upload" | "kamus" | "finalisasi";
+export type MasterAksi = "upload" | "kamus" | "barang" | "finalisasi";
 
 const TOLAK_NAMA_MIRIP: Record<MasterAksi, string> = {
     upload: "Selesaikan 3 konfirmasi nama mirip sebelum upload sumber.",
     kamus: "Selesaikan 3 konfirmasi nama mirip sebelum menyimpan Kamus Kode.",
+    barang: "Selesaikan 3 konfirmasi nama mirip sebelum mengubah barang.",
     finalisasi: "Konfirmasi nama mirip belum selesai 3 tahap.",
 };
 

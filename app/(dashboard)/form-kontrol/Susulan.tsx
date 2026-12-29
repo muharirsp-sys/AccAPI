@@ -15,6 +15,7 @@ import { SUSULAN_COBA_LAGI, type ItemLuring } from "@/lib/form-kontrol/luring";
 import { LABEL_JALUR, bagianDiposting, bolehBuangAntrean, uangLangkah, type FakturSusulan } from "@/lib/form-kontrol/susulan";
 import type { BarisSusulan, LangkahTampil } from "@/lib/form-kontrol/susulan-db";
 import { labelAlasanTagih } from "@/lib/form-kontrol/constants";
+import { labelAlasanTelepon, teksTelepon } from "@/lib/form-kontrol/telepon";
 import { rupiah } from "@/lib/laporan-harian/ui";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { LURING_BERUBAH, buangAntreanKunjungan, kirimSusulan, tanggalKunci } from "./luring";
@@ -84,6 +85,7 @@ function IsiLangkah({ l, menunggu }: { l: LangkahTampil; menunggu: boolean }) {
     const foto = [b.photoUrl, t?.fotoUrl].filter((x): x is string => typeof x === "string" && x.startsWith("/api/uploads/"));
     const tawar = Array.isArray(b.itemSuper) ? b.itemSuper as { dipesan?: unknown }[] : [];
     const isi = l.jalur === "stok" ? (typeof b.lewat === "string" && b.lewat ? `Dilewati: ${b.lewat}` : `${Array.isArray(b.stok) ? b.stok.length : 0} barang`)
+        : l.jalur === "telepon" ? (b.belum ? `Belum dapat: ${labelAlasanTelepon(b.belum)}` : teksTelepon(String(b.nomor ?? "")))
         : l.jalur === "tawaran" ? `${tawar.length} barang ditawarkan, ${tawar.filter((x) => x?.dipesan === true).length} dipesan`
         : l.jalur === "ao-control" ? [b.cekOutlet ? "Cek outlet" : b.status === "ordered" ? "ORDER" : `Tidak order${b.noOrderReasonCode ? ` (${String(b.noOrderReasonCode)})` : ""}`, typeof b.noOrderNote === "string" ? b.noOrderNote : "",
             t?.status === "tertagih" ? `Tertagih ${rupiah(uangLangkah(l))}${t.cara ? `, ${t.cara}` : ""}` : t?.status ? `Tidak tertagih: ${labelAlasanTagih(t.alasan)}` : ""].filter(Boolean).join(". ")

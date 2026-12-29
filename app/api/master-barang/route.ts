@@ -1,7 +1,7 @@
 /*
- * Tujuan: API tunggal Master Barang untuk list/detail, create, upload/extract, input manual, Kamus Kode, konfirmasi 3 tahap, adaptasi legacy, finalisasi, dan export.
+ * Tujuan: API tunggal Master Barang untuk list/detail, create, upload/extract, input manual, ubah atau buang satu barang, Kamus Kode, konfirmasi 3 tahap, adaptasi legacy, finalisasi, dan export.
  * Caller: app/(dashboard)/master-barang/page.tsx dan script/operator migrasi.
- * Dependensi: RBAC resolve, service/legacy Master Barang, FastAPI /master-barang/extract (batas 280 dtk), filesystem runtime.
+ * Dependensi: RBAC resolve, service/legacy Master Barang, bacaFormFix (Form Master Barang dibaca langsung), FastAPI /master-barang/extract untuk berkas lain (batas 280 dtk), filesystem runtime.
  * Main Functions: GET dan POST.
  * Side Effects: DB read/write, file read/write, HTTP call ke FastAPI, dan download XLSX/source.
  */
@@ -9,7 +9,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission } from "@/lib/rbac/resolve";
-import { adaptLegacyDirectory } from "@/lib/master-barang/legacy";
+import { adaptLegacyDirectory, bacaFormFix } from "@/lib/master-barang/legacy";
 import {
     appendSource,
     confirmMasterOverride,
@@ -19,7 +19,11 @@ import {
     getMasterDetail,
     getSourceFile,
     listMasters,
+    ringkasMaster,
     updateCodebook,
+    updateItem,
+    type JenisKonfirmasi,
+    type UbahBarang,
 } from "@/lib/master-barang/service";
 import type { CodebookEntry, SourceItem } from "@/lib/master-barang/engine";
 import { GalatPrincipal, jawabGalat } from "@/lib/principal/tulis";
@@ -37,6 +41,12 @@ function errorResponse(error: unknown, status = 400) {
     const message = error instanceof Error ? error.message : String(error);
     console.error("[MASTER BARANG]", error);
     return NextResponse.json({ ok: false, error: message }, { status });
+}
+
+/** Barang dari berkas selain Form Master Barang yang sudah ada tidak ditambah lagi; jumlahnya disebut supaya tidak dikira hilang. */
+function takDitambah(sebelum: number, dibaca: number, master: Awaited<ReturnType<typeof getMasterDetail>>) {
+    const n = sebelum + dibaca - (master?.sourceItems.length ?? 0);
+    return n > 0 ? `${n} barang tidak ditambahkan karena kode dan isinya, atau nama dan isinya, sama dengan barang yang sudah ada.` : undefined;
 }
 
 export async function GET(request: NextRequest) {
@@ -79,7 +89,18 @@ export async function POST(request: NextRequest) {
             const masterId = String(form.get("masterId") || "").trim();
             const file = form.get("file");
             if (!masterId || !(file instanceof File)) return NextResponse.json({ ok: false, error: "Pilih master dan berkasnya dulu." }, { status: 400 });
-            const forwarded = new FormData();
+            // Form Master Barang sudah berisi kode dan pembagiannya: dibaca apa adanya, bukan ditebak ulang.
+            if (/\.xlsx?$/i.test(file.name)) {
+                const master = await ringkasMaster(masterId), bytes = Buffer.from(await file.arrayBuffer()), form = master ? bacaFormFix(bytes, master.principleCode) : null;
+                if (master && form) {
+                    const lain = Object.entries(form.lain).map(([kode, n]) => `${n} baris berkode ${kode}`).join(", ");
+                    if (!form.items.length) throw new Error(lain ? `Form ini tidak berisi barang berkode principal ${master.principleCode}. Isinya ${lain}.` : "Form ini belum berisi barang.");
+                    const detail = await appendSource({ masterId, fileName: file.name, mimeType: file.type || "application/octet-stream", bytes, sourceKind: "form", extractedItems: form.items, extraction: { engine: "form", sheetName: form.sheetName, headerRow: form.headerRow, lain: form.lain } }, gate.session!.user.id);
+                    const diganti = master.jumlah + form.items.length - (detail?.sourceItems.length ?? 0);
+                    return NextResponse.json({ ok: true, master: detail, extracted: form.items.length, catatan: [form.kembar ? `${form.kembar} baris kembar dihitung satu kali.` : "", diganti > 0 ? `${diganti} barang yang sudah ada memakai isian dari form ini.` : "", lain ? `Dilewati karena milik principal lain: ${lain}.` : ""].filter(Boolean).join(" ") || undefined });
+                }
+            }
+            const sebelum = (await ringkasMaster(masterId))?.jumlah ?? 0, forwarded = new FormData();
             forwarded.append("file", file, file.name || "source");
             const response = await fetch(`${fastapiBase()}/master-barang/extract`, {
                 method: "POST", body: forwarded,
@@ -90,7 +111,7 @@ export async function POST(request: NextRequest) {
             if (!response.ok || !extracted.ok) return NextResponse.json({ ok: false, error: extracted.error || "Berkas gagal dibaca. Coba lagi.", detail: extracted.detail || null }, { status: response.status >= 400 && response.status < 500 ? response.status : 502 });
             const bytes = Buffer.from(await file.arrayBuffer());
             const detail = await appendSource({ masterId, fileName: file.name, mimeType: file.type || "application/octet-stream", bytes, sourceKind: extracted.sourceKind || "upload", extractedItems: Array.isArray(extracted.items) ? extracted.items : [], extraction: extracted.extraction || {} }, gate.session!.user.id);
-            return NextResponse.json({ ok: true, master: detail, extracted: extracted.items?.length || 0 });
+            return NextResponse.json({ ok: true, master: detail, extracted: extracted.items?.length || 0, catatan: takDitambah(sebelum, extracted.items?.length ?? 0, detail) });
         } catch (error) {
             if ((error as Error)?.name === "TimeoutError") {
                 return NextResponse.json({ ok: false, error: "Berkas belum selesai dibaca setelah hampir 5 menit, jadi dihentikan. Belum ada yang tersimpan. Coba lagi, atau pecah berkasnya menjadi lebih kecil." }, { status: 504 });
@@ -108,7 +129,7 @@ export async function POST(request: NextRequest) {
     const action = String(body.action || "");
     const permission = action === "create" || action === "confirm_similarity" ? "master_barang.create"
         : action === "adapt_legacy" ? "master_barang.manage"
-            : action === "update_codebook" ? "master_barang.edit"
+            : action === "update_codebook" || action === "update_item" ? "master_barang.edit"
                 : action === "manual_items" ? "master_barang.upload"
                     : "master_barang.generate";
     const gate = await requirePermission(request, permission);
@@ -116,7 +137,7 @@ export async function POST(request: NextRequest) {
     const actorId = gate.session!.user.id;
     try {
         if (action === "create") {
-            const master = await createMaster({ principleName: String(body.principleName || ""), principleCode: String(body.principleCode || "") || undefined }, actorId);
+            const master = await createMaster({ principleName: String(body.principleName || ""), principleCode: String(body.principleCode || "") || undefined, awalan: String(body.awalan ?? "") }, actorId);
             return NextResponse.json({ ok: true, master });
         }
         const masterId = String(body.masterId || "").trim();
@@ -124,15 +145,21 @@ export async function POST(request: NextRequest) {
             const items = Array.isArray(body.items) ? body.items as SourceItem[] : [];
             if (!masterId || !items.length || items.some((item) => !String(item.namaBarang || "").trim())) throw new Error("Isi minimal satu nama barang.");
             const bytes = Buffer.from(JSON.stringify({ createdAt: new Date().toISOString(), items }, null, 2), "utf8");
+            const sebelum = (await ringkasMaster(masterId))?.jumlah ?? 0;
             const master = await appendSource({ masterId, fileName: `manual-input-${Date.now()}.json`, mimeType: "application/json", bytes, sourceKind: "manual", extractedItems: items, extraction: { engine: "manual", rows: items.length } }, actorId);
-            return NextResponse.json({ ok: true, master });
+            return NextResponse.json({ ok: true, master, catatan: takDitambah(sebelum, items.length, master) });
         }
         if (action === "update_codebook") {
             const codebook = Array.isArray(body.codebook) ? body.codebook as CodebookEntry[] : [];
-            return NextResponse.json({ ok: true, master: await updateCodebook(masterId, codebook, actorId) });
+            return NextResponse.json({ ok: true, master: await updateCodebook(masterId, codebook, actorId, typeof body.awalan === "string" ? body.awalan : undefined) });
         }
-        if (action === "confirm_similarity" || action === "confirm_len50" || action === "confirm_gramasi") {
-            const kind = action === "confirm_similarity" ? "similarity" : action === "confirm_len50" ? "len50" : "gramasi";
+        if (action === "update_item") {
+            const ubah = body.ubah && typeof body.ubah === "object" && !Array.isArray(body.ubah) ? body.ubah as UbahBarang : null;
+            if (!ubah && body.buang !== true) throw new Error("Isian barang tidak terbaca. Muat ulang halaman.");
+            return NextResponse.json({ ok: true, master: await updateItem(masterId, { revision: Number(body.revision), no: Number(body.no), ubah }, actorId) });
+        }
+        const kind = ({ confirm_similarity: "similarity", confirm_len50: "len50", confirm_gramasi: "gramasi", confirm_nama: "nama" } as Record<string, JenisKonfirmasi>)[action];
+        if (kind) {
             return NextResponse.json({ ok: true, confirmation: await confirmMasterOverride(masterId, kind, actorId) });
         }
         if (action === "finalize") return NextResponse.json({ ok: true, master: await finalizeMaster(masterId, actorId) });

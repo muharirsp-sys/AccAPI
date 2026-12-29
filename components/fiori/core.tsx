@@ -175,10 +175,11 @@ export function DaftarNilai({ items, label }: { items: BarisNilai[]; label?: str
 export type FlowStep = { label: string; state: "done" | "current" | "late" | "stop" | "todo" };
 const STEP_SR: Record<FlowStep["state"], string> = { done: "selesai", current: "", late: "terlambat", stop: "berhenti", todo: "belum" };
 
-/** Langkah status dokumen; langkah aktif memakai aria-current="step". Satu baris di wadah lebar, angka di atas label di wadah sempit. Bisa difokus: alur panjang digulir menyamping. */
-export function Flow({ steps, label = "Tahap dokumen" }: { steps: FlowStep[]; label?: string }) {
+/** Langkah status dokumen; langkah aktif memakai aria-current="step". Satu baris di wadah lebar, angka di atas label di wadah sempit. Bisa difokus: alur panjang digulir menyamping.
+ *  `muat` = semua langkah terlihat di ponsel tanpa digulir; hanya untuk label dari kata pendek (paling panjang seukuran "Telepon"). */
+export function Flow({ steps, label = "Tahap dokumen", muat }: { steps: FlowStep[]; label?: string; muat?: boolean }) {
     return (
-        <div className="fi-flowbox"><ol className="fi-flow" aria-label={label} tabIndex={0}>
+        <div className="fi-flowbox"><ol className="fi-flow" data-muat={muat || undefined} aria-label={label} tabIndex={0}>
             {steps.map((step, index) => (
                 <li key={step.label} data-state={step.state} aria-current={step.state === "current" || step.state === "late" ? "step" : undefined}>
                     <span className="fi-step" aria-hidden>{step.state === "done" ? <Check size={12} /> : index + 1}</span>
