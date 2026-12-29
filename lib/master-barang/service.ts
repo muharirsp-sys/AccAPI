@@ -1,9 +1,9 @@
 /*
- * Tujuan: Orkestrasi persistence Master Barang, source upload, perubahan per barang, pemeriksaan terhadap Accurate dan master lain, konfirmasi 3 tahap, finalisasi, audit, dan export workbook 4-sheet.
+ * Tujuan: Orkestrasi persistence Master Barang, source upload, barang baru dari namanya saja, perubahan per barang, pemeriksaan terhadap Accurate dan master lain, konfirmasi 3 tahap, finalisasi, audit, dan export workbook 4-sheet.
  * Caller: app/api/master-barang/route.ts dan scripts/adapt-master-barang.mjs.
- * Dependensi: Drizzle PostgreSQL, db/schema, domain engine, ./banding, lib/pusat-barang/db (barangAccurate), xlsx, filesystem runtime, lib/principal/pemakai (S7-2b).
- * Main Functions: listMasters, ringkasMaster, getMasterDetail, principalMasterBarang, createMaster, appendSource, updateCodebook, updateItem, confirmMasterOverride, finalizeMaster, buildMasterWorkbook, exportMasterWorkbook.
- * Side Effects: DB read/write, file I/O sumber upload, dan pembuatan buffer XLSX.
+ * Dependensi: Drizzle PostgreSQL, db/schema, domain engine, ./banding, ./struktur dan ./uraikan (kode barang baru), lib/pusat-barang/db (barangAccurate), xlsx, filesystem runtime, lib/principal/pemakai (S7-2b).
+ * Main Functions: listMasters, ringkasMaster, getMasterDetail, principalMasterBarang, createMaster, appendSource, uraiBarangBaru, updateCodebook, updateItem, confirmMasterOverride, finalizeMaster, buildMasterWorkbook, exportMasterWorkbook.
+ * Side Effects: DB read/write, file I/O sumber upload, pembuatan buffer XLSX, dan layanan AI lewat ./uraikan (nama barang saja).
  *
  * S7-2b: principal Master Barang = principal resmi (Data Principal, lewat alias); kode 2 karakter = alias kode_master_barang principal
  * itu — tidak lagi ditebak. Galat GalatPrincipal (PRINCIPAL_TIDAK_DIKENAL / PRINCIPAL_NONAKTIF / KODE_MB_TIDAK_COCOK).
@@ -11,13 +11,14 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { and, desc, eq, ne, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, ne, sql } from "drizzle-orm";
 import * as XLSX from "xlsx";
 import { db } from "@/lib/db";
-import { masterBarang, masterBarangAudit, masterBarangSource } from "@/db/schema";
+import { masterBarang, masterBarangAudit, masterBarangSource, principalMapping } from "@/db/schema";
 import {
     FORM_FIX_COLUMNS,
     NAMA_WIN_MAX,
+    codebookKey,
     findSimilarPrinciples,
     generateMasterBarang,
     normalizePrincipleName,
@@ -30,6 +31,10 @@ import {
 } from "@/lib/master-barang/engine";
 import { kodeMasterBarang, muatDataResmi, wajibPrincipal } from "@/lib/principal/pemakai";
 import { bandingAccurate } from "@/lib/master-barang/banding";
+import { perjelas } from "@/lib/master-barang/nama";
+import { pelajariStruktur } from "@/lib/master-barang/struktur";
+import { bedaNama, jadikanBarang, uraikan, type BarangMasuk } from "@/lib/master-barang/uraikan";
+import type { Layanan, Pemakai } from "@/lib/super-ai/penyedia";
 import { tolakNamaMirip, type MasterStatus } from "@/lib/master-barang/status";
 import { barangAccurate } from "@/lib/pusat-barang/db";
 
@@ -51,7 +56,7 @@ export type ConfirmationState = {
 };
 export type JenisKonfirmasi = keyof ConfirmationState;
 /** Bukan kesalahan pasti, tetapi inilah asal master ganda dan nama yang keliru: finalisasi menunggu sampai dipastikan. */
-const PERLU_PASTI = new Set(["NAMA_BEDA", "FORM_BEDA", "DARI_NAMA", "MIRIP_ACCURATE", "KODE_PRINCIPAL_SAMA", "KODE_PCPL_GANDA"]);
+const PERLU_PASTI = new Set(["NAMA_BEDA", "FORM_BEDA", "DARI_NAMA", "URAIAN", "BARCODE_SAMA", "MIRIP_ACCURATE", "KODE_PRINCIPAL_SAMA", "KODE_PCPL_GANDA", "KODE_MAPPING"]);
 
 export type MasterRecord = {
     id: string;
@@ -134,11 +139,12 @@ export async function listMasters() {
 }
 
 /** Dibaca SEBELUM transaksi dibuka: transaksi yang meminta koneksi kedua bisa saling menunggu saat semua koneksi terpakai. */
-const pembanding = (master: Pick<MasterRecord, "id" | "principleName">) => Promise.all([barangAccurate(master.principleName),
-    db.select({ principal: masterBarang.principleName, rows: masterBarang.formRows }).from(masterBarang).where(ne(masterBarang.id, master.id))]);
+const pembanding = (master: Pick<MasterRecord, "id" | "principleName" | "principleCode">) => Promise.all([barangAccurate(master.principleName),
+    db.select({ principal: masterBarang.principleName, rows: masterBarang.formRows }).from(masterBarang).where(ne(masterBarang.id, master.id)),
+    db.selectDistinct({ no: principalMapping.targetCode, sumber: principalMapping.sourceCode }).from(principalMapping).where(and(eq(principalMapping.kind, "item"), ilike(principalMapping.targetCode, `${master.principleCode}%`)))]);
 type Pembanding = Awaited<ReturnType<typeof pembanding>>;
 async function pembandingUntuk(masterId: string) {
-    const [m] = await db.select({ id: masterBarang.id, principleName: masterBarang.principleName }).from(masterBarang).where(eq(masterBarang.id, masterId)).limit(1);
+    const [m] = await db.select({ id: masterBarang.id, principleName: masterBarang.principleName, principleCode: masterBarang.principleCode }).from(masterBarang).where(eq(masterBarang.id, masterId)).limit(1);
     if (!m) throw new Error("Master Barang tidak ditemukan.");
     return pembanding(m);
 }
@@ -152,9 +158,9 @@ export async function ringkasMaster(id: string) {
  * Temuan terhadap Accurate dan master lain dihitung saat dibuka dan saat finalisasi, tidak disimpan: barang Accurate bertambah setiap saat, dan hasil
  * pemeriksaan kemarin tidak menjamin apa pun hari ini.
  */
-async function denganAccurate(master: MasterRecord, [semua, masterLain]: Pembanding): Promise<MasterRecord> {
+async function denganAccurate(master: MasterRecord, [semua, masterLain, petaKode]: Pembanding): Promise<MasterRecord> {
     if (!master.formRows.length) return master;
-    const issues = [...master.qc.issues, ...await bandingAccurate(master.formRows, semua, masterLain.flatMap((m) => asRows(m.rows).map((r) => ({ kode: r.kodeBarangWin2, nama: r.namaWin, principal: m.principal }))))];
+    const issues = [...master.qc.issues, ...await bandingAccurate(master.formRows, semua, masterLain.flatMap((m) => asRows(m.rows).map((r) => ({ kode: r.kodeBarangWin2, nama: r.namaWin, principal: m.principal }))), petaKode)];
     // Sidiknya memuat barang yang dipastikan; temuan tanpa nomor baris berlaku untuk semua barang.
     // KODE_PCPL_GANDA hanya menunjuk baris pertama, jadi semua barang berkode principal sama ikut.
     const kodeSama = (no: number) => master.formRows.filter((r) => r.kodePcpl.toUpperCase() === master.formRows[no - 1].kodePcpl.toUpperCase());
@@ -213,6 +219,7 @@ export async function createMaster(input: { principleName: string; principleCode
 export async function appendSource(input: {
     masterId: string; fileName: string; mimeType: string; bytes: Buffer; sourceKind: string;
     extractedItems: SourceItem[]; extraction: Record<string, unknown>;
+    /** Revisi yang dipakai menghitung kode barangnya; bila master sudah berubah, kode itu mungkin sudah dipakai barang lain. */ revision?: number;
 }, actorId: string) {
     const sizeLimit = maxUploadBytes();
     if (!input.bytes.length || input.bytes.length > sizeLimit) throw new Error(`Ukuran file harus 1 byte sampai ${Math.floor(sizeLimit / 1024 / 1024)} MB.`);
@@ -221,6 +228,7 @@ export async function appendSource(input: {
     const current = toRecord(row);
     const tolak = tolakNamaMirip(current.status, "upload");
     if (tolak) throw new Error(tolak);
+    if (input.revision !== undefined && input.revision !== current.revision) throw new Error("Master ini baru saja diubah orang lain. Muat ulang halaman, lalu ulangi.");
     const sha256 = createHash("sha256").update(input.bytes).digest("hex");
     const [duplicate] = await db.select({ id: masterBarangSource.id }).from(masterBarangSource)
         .where(and(eq(masterBarangSource.masterId, input.masterId), eq(masterBarangSource.sha256, sha256))).limit(1);
@@ -263,6 +271,44 @@ export async function appendSource(input: {
     return getMasterDetail(input.masterId);
 }
 
+/**
+ * Struktur kode principal ini dari barang Accurate (aktif dan nonaktif), semua master, dan isi Form Fix master ini. Kode tujuan di Mapping Principal ikut dianggap terpakai walaupun
+ * barangnya sudah tidak ada di Accurate: pesanan berkode lama itu akan masuk ke barang baru bila nomornya dipakai lagi. `luar` = kode yang terpakai di luar master ini.
+ */
+async function strukturMaster(master: MasterRecord, form: FormFixRow[]) {
+    const [accurate, lain, petaKode] = await pembanding(master);
+    const semua = [...accurate, ...lain.flatMap((m) => asRows(m.rows).map((r) => ({ no: r.kodeBarangWin2, nama: r.namaWin })))], s = pelajariStruktur(semua, master.principleCode, form);
+    const luar = new Set([...semua, ...petaKode].map((x) => x.no.trim().toUpperCase()));
+    for (const no of luar) s.terpakai.add(no);
+    return { s, luar };
+}
+
+/** Nama yang ejaannya sudah diganti di Kamus Kode, atau yang ditulis disingkat di form master ini, dikembalikan ke nama asalnya, supaya barangnya memakai baris kamus yang sama dan nomor ganda di dalamnya tetap ketahuan. */
+function namaAsal({ codebook, principleCode }: MasterRecord, x: SourceItem): SourceItem {
+    const utuh = (nama: string) => perjelas(nama, principleCode);
+    const asal = (level: "klp" | "sub_klp" | "sub_klp2" | "aroma", nama = "", scope?: string) => {
+        const ada = codebook.filter((e) => e.level === level && utuh(e.name) === utuh(nama) && (scope === undefined || codebookKey(level, e.scope, "") === codebookKey(level, scope, "")));
+        return (ada.find((e) => e.name === nama) ?? ada.find((e) => e.code === x.kode?.[level]) ?? ada[0])?.sourceName ?? nama;
+    };
+    const klp = asal("klp", x.klp), subKlp = asal("sub_klp", x.subKlp, klp), subKlp2 = asal("sub_klp2", x.subKlp2, `${klp}|${subKlp}`);
+    return { ...x, klp, subKlp, subKlp2, aroma: asal("aroma", x.aroma, `${klp}|${subKlp}|${subKlp2}`) };
+}
+
+const kunciNama = (x: { kodePcpl?: string; namaBarang: string }) => [x.kodePcpl, x.namaBarang].map((v) => String(v ?? "").replace(/"/g, "").replace(/\s+/g, " ").trim().toUpperCase()).join("|");
+/** Barang baru dari kode principal, barcode, dan nama saja (owner 29 Des 2026). Hasilnya masuk Form Fix sebagai draf dan tetap harus dipastikan orang. `ai` = barang yang namanya dibagi SuPer AI. */
+export async function uraiBarangBaru(masterId: string, masuk: readonly BarangMasuk[], pemakai: Pemakai, layanan?: Layanan) {
+    const [row] = await db.select().from(masterBarang).where(eq(masterBarang.id, masterId)).limit(1);
+    if (!row) throw new Error("Master Barang tidak ditemukan.");
+    const current = toRecord(row), tolak = tolakNamaMirip(current.status, "upload"), ada = new Set(current.sourceItems.map(kunciNama));
+    if (tolak) throw new Error(tolak);
+    const baru = masuk.filter((x) => { const k = kunciNama(x); return !ada.has(k) && ada.add(k); });
+    if (!baru.length) throw new Error("Semua barang ini sudah ada di master ini.");
+    const { items, ai } = await uraikan((await strukturMaster(current, current.formRows)).s, baru, pemakai, current.awalan, layanan);
+    const bytes = Buffer.from(JSON.stringify({ createdAt: new Date().toISOString(), items: baru }, null, 2), "utf8");
+    const master = await appendSource({ masterId, fileName: `barang-baru-${Date.now()}.json`, mimeType: "application/json", bytes, sourceKind: "manual", extractedItems: items.map((x) => namaAsal(current, x)), extraction: { engine: "super_ai", rows: items.length, ai }, revision: current.revision }, pemakai.id);
+    return { master, ditambah: items.length, ai, dilewati: masuk.length - baru.length };
+}
+
 /** Menyimpan hasil hitung ulang Form Fix; ditolak bila master sudah diubah orang lain sejak dibaca. */
 async function simpanUlang(current: MasterRecord, generated: ReturnType<typeof generateMasterBarang>, awalan: string, actorId: string, action: string, detail: Record<string, unknown>) {
     const revision = current.revision + 1, now = new Date();
@@ -276,6 +322,8 @@ async function simpanUlang(current: MasterRecord, generated: ReturnType<typeof g
 }
 
 const BAGIAN_BARANG = { klp: "klp", subKlp: "sub_klp", subKlp2: "sub_klp2", aroma: "aroma", gramasi: "gramasi", kemasan: "kemasan", promo: "promo", isiCtn: null, ketTambahan: null, revisi: null } as const;
+/** Awal catatan "perlu dipastikan" dari ./uraikan dan bagian yang menjawabnya. */
+const TENTANG: readonly (readonly [string, readonly (keyof typeof BAGIAN_BARANG)[]])[] = [["Isi per karton", ["isiCtn"]], ["Kemasan", ["kemasan"]], ["Nama principal memuat angka", ["gramasi", "isiCtn"]], ["Singkatan", ["klp", "subKlp", "subKlp2", "aroma"]], ["", ["klp", "subKlp", "subKlp2"]]];
 export type UbahBarang = Partial<Record<keyof typeof BAGIAN_BARANG, string>>;
 /**
  * Mengubah pembagian satu barang, atau membuangnya (`ubah` null). `no` = nomor baris di Form Fix pada revisi yang dilihat pengguna. Kode bagian dari form
@@ -288,7 +336,7 @@ export async function updateItem(masterId: string, input: { revision: number; no
     if (tolak) throw new Error(tolak);
     if (current.revision !== input.revision) throw new Error("Master ini baru saja diubah orang lain. Muat ulang halaman, lalu ulangi.");
     if (!item) throw new Error("Barang tidak ditemukan. Muat ulang halaman.");
-    const baru: SourceItem = { ...item, ...(item.kode ? { kode: { ...item.kode } } : {}), dariNama: false, hasilForm: undefined }, diganti: string[] = [];
+    const baru: SourceItem = { ...item, ...(item.kode ? { kode: { ...item.kode } } : {}), dariNama: false, hasilForm: undefined, dibagi: undefined }, diganti: string[] = [], baris = current.formRows[input.no - 1];
     for (const [bagian, tingkat] of Object.entries(BAGIAN_BARANG) as [keyof typeof BAGIAN_BARANG, CodebookLevel | null][]) {
         const nilai = input.ubah?.[bagian];
         if (typeof nilai !== "string") continue;
@@ -300,7 +348,30 @@ export async function updateItem(masterId: string, input: { revision: number; no
         if (tingkat) delete baru.kode?.[tingkat];
     }
     if (input.ubah && !String(baru.klp ?? "").trim() && !String(baru.kelompokPcpl ?? "").trim()) throw new Error("Nama KLP wajib diisi.");
-    const items = current.sourceItems.flatMap((x, i) => (i !== input.no - 1 ? [x] : input.ubah ? [baru] : []));
+    // Barang yang kodenya dihitung dari Accurate dihitung lagi seluruhnya. Selama merek, jenis, dan variannya tetap, nomornya juga tetap: hanya kode barang ini sendiri yang boleh dipakai lagi.
+    // Catatan "perlu dipastikan" hanya hilang untuk bagian yang memang diganti.
+    let jadi = baru;
+    if (input.ubah && item.pola && diganti.length) {
+        const ganti = (...k: string[]) => k.some((x) => diganti.includes(x)), jalurTetap = !ganti("klp", "subKlp", "subKlp2"), namaTetap = jalurTetap && !ganti("aroma"), kode = baris.kodeBarangWin2;
+        const perluPasti = item.perluPasti?.filter((x) => !ganti(...TENTANG.find(([awal]) => x.startsWith(awal))![1]));
+        if (diganti.every((x) => x === "ketTambahan")) jadi = { ...baru, dariNama: item.dariNama, dibagi: item.dibagi, perluPasti };
+        else {
+            const { s, luar } = await strukturMaster(current, current.formRows.filter((r) => namaTetap || r.no !== input.no));
+            const milikSendiri = !luar.has(kode) && !current.formRows.some((r) => r.no !== input.no && r.kodeBarangWin2 === kode);
+            if (namaTetap && milikSendiri) s.terpakai.delete(kode);
+            // Merek dan jenis yang tetap memakai nomornya yang sekarang, walaupun barang ini satu-satunya yang memakainya.
+            const jalur = `${baris.kodeKlp}${baris.kodeSubKlp}${baris.kodeSubKlp2}`, utuh = (x: string) => perjelas(x, current.principleCode), label = { klp: utuh(baris.namaKlp), sub: utuh(baris.namaSubKlp), sub2: utuh(baris.namaSubKlp2) };
+            if (jalurTetap && !s.jalur.has(jalur)) s.jalur.set(jalur, { kode: jalur, label, kata: Object.values(label).join(" ").split(/\s+/).filter(Boolean), varian: new Map(), isi: [] });
+            // Nama yang tidak diganti dibaca dari Form Fix: di situ tulisannya sudah mengikuti Kamus Kode.
+            const isi = (k: keyof typeof BAGIAN_BARANG) => String(baru[k] ?? ""), nama = (k: keyof typeof BAGIAN_BARANG, tertulis: string) => (ganti(k) ? isi(k) : tertulis);
+            const bagian = { klp: nama("klp", baris.namaKlp), sub: nama("subKlp", baris.namaSubKlp), sub2: nama("subKlp2", baris.namaSubKlp2), varian: nama("aroma", baris.namaAroma), ukuran: isi("gramasi"), isi: isi("isiCtn"), kemasan: isi("kemasan"), promo: isi("promo"), revisi: isi("revisi") };
+            // Kode singkat milik kelompoknya, jadi tetap selama kelompoknya tetap; yang disalin dari barang lain tidak ikut ke barang baru.
+            const ekorNama = jalurTetap && milikSendiri ? item.ekorNama : undefined, asal = namaAsal(current, { ...baru, klp: bagian.klp, subKlp: bagian.sub, subKlp2: bagian.sub2, aroma: bagian.varian });
+            jadi = jadikanBarang(s, { ...baru, ekorNama, perluPasti }, { ...bagian, beda: bedaNama(s, { kodePcpl: baru.kodePcpl ?? "", barcode: baru.ketTambahan ?? "", namaBarang: baru.namaBarang }, { ...bagian, klp: asal.klp ?? "", sub: asal.subKlp ?? "", sub2: asal.subKlp2 ?? "", varian: asal.aroma ?? "" }) }, current.awalan);
+            jadi = namaAsal(current, jadi);
+        }
+    }
+    const items = current.sourceItems.flatMap((x, i) => (i !== input.no - 1 ? [x] : input.ubah ? [jadi] : []));
     return simpanUlang(current, generateMasterBarang(current.principleName, current.principleCode, items, current.codebook, current.awalan, items.length), current.awalan, actorId, input.ubah ? "item.update" : "item.delete",
         { no: input.no, namaBarang: item.namaBarang, kode: current.formRows[input.no - 1]?.kodeBarangWin2, ...(input.ubah ? { diganti } : {}) });
 }
@@ -319,7 +390,10 @@ export async function updateCodebook(masterId: string, codebook: CodebookEntry[]
     const depan = awalan === undefined ? current.awalan : rapiAwalan(awalan), semula = new Map(current.codebook.map((entry) => [entry.key, entry]));
     const isi = codebook.map((entry) => {
         const name = String(entry.name || "").trim().toUpperCase(), code = String(entry.code ?? ""), lama = semula.get(entry.key);
-        return { ...entry, name, code, generated: Boolean(lama?.generated && lama.name === name && lama.code === code) }; // yang diubah orang tidak ditimpa kode dari form
+        // Yang diubah orang tidak ditimpa kode dari form. Kode dari Accurate tetap ikut barangnya bila hanya ejaannya yang diganti: satu merek bisa punya dua nomor.
+        // Kode yang diketik orang bukan lagi kode Accurate, jadi tetap diperiksa agar satu nomor tidak dipakai dua nama.
+        const generated = Boolean(lama?.generated && lama.code === code && (lama.name === name || lama.ikutAccurate));
+        return { ...entry, name, code, generated, ikutAccurate: generated ? lama?.ikutAccurate : undefined };
     });
     const generated = generateMasterBarang(current.principleName, current.principleCode, current.sourceItems, isi, depan, current.sourceItems.length);
     return simpanUlang(current, generated, depan, actorId, "codebook.update", { entries: generated.codebook.length, awalan: depan });

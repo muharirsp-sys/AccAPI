@@ -2,19 +2,20 @@
  * Tujuan: Master Barang per principal (Fiori): satu ruang kerja dengan bagian Form Fix, Sumber, Kamus Kode, dan Pemeriksaan.
  *   Finalisasi, adaptasi master lama, dan simpan Kamus Kode lewat dialog konfirmasi yang menyebut jumlah dan akibatnya.
  *   Owner 29 Des 2026: Form Master Barang diunggah langsung, tiap barang bisa diubah atau dibuang, dan temuan nama serta kode terhadap Accurate dipastikan dulu sebelum Siap.
+ *   Barang baru cukup kode principal, barcode, dan nama: SuPer AI membagi namanya, sistem memberi kode yang belum terpakai, dan hasilnya tampil untuk diperiksa.
  * Caller: Route dashboard /master-barang melalui SidebarLayout/RBAC.
  * Dependensi: /api/master-barang (GET daftar/detail/ekspor/sumber, POST aksi + unggah), komponen Fiori, lib/tampil, lucide-react.
- * Main Functions: MasterBarangPage, IsianBarang.
+ * Main Functions: MasterBarangPage, BarangBaru, HasilBaru, IsianBarang.
  * Side Effects: Fetch API, unggah/unduh berkas, adaptasi master lama (menulis ulang banyak berkas), update Kamus Kode, konfirmasi 3 tahap.
  */
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type ClipboardEvent } from "react";
 import Link from "next/link";
 import { Download, PackagePlus, RefreshCcw, Save, TriangleAlert, Upload, CircleCheck } from "lucide-react";
 import { FioriScope } from "@/components/fiori/Scope";
 import {
-    Button, EmptyState, ErrorState, ListItem, MessageStrip, ObjectPageHeader, Section, Skeleton, StatusBadge, type Tone,
+    Button, EmptyState, ErrorState, ListItem, MessageStrip, ObjectPageHeader, ResponsiveTable, Section, Skeleton, StatusBadge, type Tone,
 } from "@/components/fiori/core";
 import { ConfirmDialog, FormField } from "@/components/fiori/interactive";
 import { sebabHttp } from "@/lib/tampil";
@@ -43,10 +44,16 @@ type IsiBarang = Record<BagianBarang, string>;
 const isiBarangAwal = (item: SourceItem | undefined, row: Record<string, string | number> | undefined) =>
     Object.fromEntries(BAGIAN.map(([key, , kolom]) => [key, String(item?.[key] || row?.[kolom] || "").toUpperCase()])) as IsiBarang;
 type Pesan = { tone: "pos" | "warn" | "neg"; teks: string };
+/** Barang baru cukup tiga isian ini, urutannya sama dengan kolom yang ditempel dari Excel. */
+const ISIAN_BARU = [["kodePcpl", "Kode Barang Principal"], ["barcode", "Barcode"], ["namaBarang", "Nama Barang"]] as const;
+type BarisBaru = Record<(typeof ISIAN_BARU)[number][0], string>;
+const BARIS_KOSONG: BarisBaru = { kodePcpl: "", barcode: "", namaBarang: "" };
+// Samakan dengan MAKS_BARANG di lib/master-barang/uraikan.ts (modul server).
+const MAKS_BARANG = 60;
 
 // Samakan dengan NAMA_WIN_MAX di lib/master-barang/engine.ts (engine tidak diimpor ke
 // client karena memakai node:crypto).
-const NAMA_WIN_MAX = 55;
+const NAMA_WIN_MAX = 70;
 
 const FORM_COLUMNS: Array<[string, string]> = [
     ["no", "NO"], ["kodePcpl", "Kode Pcpl"], ["kelompokPcpl", "Klp Brg Pcpl"], ["namaBarangPrinciple", "Nama Barang Principle"],
@@ -107,16 +114,18 @@ export default function MasterBarangPage() {
     /** Barang yang sedang diubah: nomor barisnya di Form Fix, isian awal, dan isian sekarang. */
     const [barang, setBarang] = useState<{ no: number; awal: IsiBarang; isi: IsiBarang } | null>(null);
     const [codebookDraft, setCodebookDraft] = useState<CodebookEntry[]>([]);
-    const [manual, setManual] = useState({ namaBarang: "", kodePcpl: "", kelompokPcpl: "", isiCtn: "", gramasi: "", kemasan: "" });
+    const [baru, setBaru] = useState<BarisBaru[]>([BARIS_KOSONG]);
+    /** Banyaknya barang sebelum penambahan terakhir di master ini; barang sesudahnya ditampilkan sebagai hasil. */
+    const [sebelumBaru, setSebelumBaru] = useState<number | null>(null);
     const [galatMuat, setGalatMuat] = useState<string | null>(null);
     const [galatDetail, setGalatDetail] = useState<string | null>(null);
     const [galatBuat, setGalatBuat] = useState<string | null>(null);
-    const [galatManual, setGalatManual] = useState<string | null>(null);
+    const [galatBaru, setGalatBaru] = useState<string | null>(null);
     const [pesan, setPesan] = useState<Pesan | null>(null);
     const [dialog, setDialog] = useState<Dialog>(null);
 
     const pilih = (id: string) => {
-        if (id !== pilihan.current) setGalatDetail(null);
+        if (id !== pilihan.current) { setGalatDetail(null); setBaru([BARIS_KOSONG]); setSebelumBaru(null); setGalatBaru(null); }
         pilihan.current = id;
         setSelectedId(id);
     };
@@ -174,20 +183,24 @@ export default function MasterBarangPage() {
         const form = new FormData(); form.append("masterId", detail.id); form.append("file", file);
         try {
             const data = await jsonFetch("/api/master-barang", { method: "POST", body: form });
-            pakaiDetail(data.master); await loadList();
+            pakaiDetail(data.master); setSebelumBaru(null); await loadList();
             setPesan({ tone: "pos", teks: [`${detail.principleName}: ${data.extracted} barang terbaca.`, data.catatan, "Lihat bagian Pemeriksaan sebelum master dipakai."].filter(Boolean).join(" ") });
         } catch (error) { setPesan({ tone: "neg", teks: `${detail.principleName}: berkas belum terunggah. ${error instanceof Error ? error.message : sebabHttp(0)}` }); }
         finally { setBusy(""); }
     };
 
-    const addManual = async () => {
-        setGalatManual(null);
-        if (!detail || !manual.namaBarang.trim()) { setGalatManual("Nama barang wajib diisi."); return; }
+    const tambahBaru = async () => {
+        if (!detail) return;
+        const items = baru.filter((x) => Object.values(x).some((v) => v.trim())), sebelum = detail.formRows.length;
+        setGalatBaru(null); setPesan(null);
+        if (!items.length) { setGalatBaru("Isi minimal satu nama barang."); return; }
         try {
-            const data = await post("manual_items", { masterId: detail.id, items: [{ ...manual, confidence: 1 }] });
-            setManual({ namaBarang: "", kodePcpl: "", kelompokPcpl: "", isiCtn: "", gramasi: "", kemasan: "" });
-            setPesan(data.catatan ? { tone: "warn", teks: data.catatan } : { tone: "pos", teks: "Item manual ditambahkan." });
-        } catch (error) { setGalatManual(error instanceof Error ? error.message : "Item belum tertambah."); }
+            const { ditambah, ai, dilewati } = await post("manual_items", { masterId: detail.id, items });
+            setBaru([BARIS_KOSONG]); setSebelumBaru(sebelum);
+            setPesan({ tone: ai === ditambah ? "pos" : "warn", teks: [`${ditambah} barang ditambahkan.`,
+                ai === ditambah ? "Namanya dibagi SuPer AI." : ai ? `${ai} dibagi SuPer AI, ${ditambah - ai} dibagi memakai aturan nama.` : "Kali ini namanya dibagi memakai aturan, tanpa SuPer AI. Periksa lebih teliti.",
+                dilewati ? `${dilewati} dilewati karena sudah ada di master ini.` : "", "Yang keliru diperbaiki lewat tombol Ubah, kodenya dihitung ulang."].filter(Boolean).join(" ") });
+        } catch (error) { setGalatBaru(error instanceof Error ? error.message : "Barang belum tertambah."); }
     };
 
     const catatKonfirmasi = async (kind: JenisKonfirmasi) => {
@@ -218,6 +231,7 @@ export default function MasterBarangPage() {
         if (!detail || !barang) return;
         await post("update_item", { masterId: detail.id, revision: detail.revision, no: barang.no, buang: true });
         setDialog(null);
+        setSebelumBaru((n) => (n !== null && barang.no <= n ? n - 1 : n));
         setPesan({ tone: "pos", teks: `Baris ${barang.no} dibuang dari master ini.` });
     };
 
@@ -236,6 +250,12 @@ export default function MasterBarangPage() {
             setPesan({ tone: data.report.failed > 0 ? "warn" : "pos", teks: `Penyesuaian selesai: ${data.report.adapted} file disesuaikan, ${data.report.unchanged} tetap, ${data.report.failed} gagal.` });
             await refresh();
         } finally { setBusy(""); }
+    };
+
+    const ubahBaris = (no: number) => {
+        if (!detail) return;
+        const awal = isiBarangAwal(detail.sourceItems[no - 1], detail.formRows[no - 1]);
+        setBarang({ no, awal, isi: awal }); setDialog("barang");
     };
 
     const similarity = detail?.confirmationState.similarity;
@@ -349,16 +369,18 @@ export default function MasterBarangPage() {
                                             ))}
                                         </div>
 
-                                        {tab === "form" && (
+                                        {tab === "form" && (<>
+                                            <BarangBaru baris={baru} ubah={(x) => { setBaru(x); setGalatBaru(null); }} galat={galatBaru} sibuk={busy === "manual_items"} tertahan={detail.status === "blocked_similarity" ? "Selesaikan 3 konfirmasi nama mirip dulu" : busy ? "Tunggu proses yang sedang berjalan" : undefined} kirim={() => void tambahBaru()} />
+                                            {sebelumBaru !== null && detail.formRows.length > sebelumBaru && <HasilBaru detail={detail} dari={sebelumBaru} sibuk={Boolean(busy)} ubah={ubahBaris} />}
                                             <Section title="Form Fix" subtitle="Satu barang diubah lewat tombol Ubah. Nama atau kode yang dipakai banyak barang diubah di Kamus Kode.">
-                                                {detail.formRows.length === 0 ? <EmptyState title="Form Fix masih kosong" message="Unggah Form Master Barang lewat tombol Unggah sumber, atau tambah barang satu per satu di bagian Sumber." /> : (
+                                                {detail.formRows.length === 0 ? <EmptyState title="Form Fix masih kosong" message="Unggah Form Master Barang lewat tombol Unggah sumber, atau isi barangnya di atas." /> : (
                                                     <div className="fi-tablescroll" tabIndex={0} role="group" aria-label="Form Fix" style={GULIR_TABEL}>
                                                         <table className="fi-table">
                                                             <caption className="sr-only">Form Fix</caption>
                                                             <thead><tr><th scope="col"><span className="sr-only">Ubah barang</span></th>{FORM_COLUMNS.map(([key, label]) => <th key={key} scope="col" className={KOLOM_ANGKA.has(key) ? "fi-end" : undefined}>{label}</th>)}</tr></thead>
                                                             <tbody>{detail.formRows.map((row, index) => (
                                                                 <tr key={`${row.kodeBarangWin2 || index}-${index}`}>
-                                                                    <td><Button variant="tertiary" disabled={Boolean(busy)} onClick={() => { const awal = isiBarangAwal(detail.sourceItems[index], row); setBarang({ no: index + 1, awal, isi: awal }); setDialog("barang"); }}>Ubah<span className="sr-only"> baris {index + 1}</span></Button></td>
+                                                                    <td><Button variant="tertiary" disabled={Boolean(busy)} onClick={() => ubahBaris(index + 1)}>Ubah<span className="sr-only"> baris {index + 1}</span></Button></td>
                                                                     {FORM_COLUMNS.map(([key]) => {
                                                                         const nilai = String(row[key] ?? "");
                                                                         const lewat = key === "len50" && Number(row[key]) > NAMA_WIN_MAX;
@@ -376,7 +398,7 @@ export default function MasterBarangPage() {
                                                     </div>
                                                 )}
                                             </Section>
-                                        )}
+                                        </>)}
 
                                         {tab === "source" && (
                                             <>
@@ -393,22 +415,8 @@ export default function MasterBarangPage() {
                                                     )}
                                                 </Section>
 
-                                                <Section title="Tambah item manual" subtitle="untuk barang yang tidak ada di sumber">
-                                                    <div className="fi-sect-in">
-                                                        {galatManual && <MessageStrip tone="neg" title={galatManual} onClose={() => setGalatManual(null)} />}
-                                                        <div className="fi-formgrid">
-                                                            {([["namaBarang", "Nama barang", true], ["kodePcpl", "Kode principal", false], ["kelompokPcpl", "Kelompok principal", false], ["isiCtn", "ISI per karton", false], ["gramasi", "Gramasi", false], ["kemasan", "Kemasan", false]] as const).map(([key, label, wajib]) => (
-                                                                <FormField key={key} label={label} required={wajib} help={key === "kodePcpl" ? "Opsional." : undefined}>
-                                                                    {(a11y) => <input {...a11y} className="fi-input" value={manual[key]} onChange={(event) => setManual((current) => ({ ...current, [key]: event.target.value }))} />}
-                                                                </FormField>
-                                                            ))}
-                                                        </div>
-                                                        <div className="fi-btnrow"><Button variant="primary" icon={<PackagePlus className="fi-icon" aria-hidden />} busy={busy === "manual_items"} onClick={addManual}>Tambahkan</Button></div>
-                                                    </div>
-                                                </Section>
-
                                                 <Section title="Item dari sumber" subtitle={`${detail.sourceItems.length} item`}>
-                                                    {detail.sourceItems.length === 0 ? <EmptyState title="Belum ada item dari sumber" message="Item muncul setelah sumber diunggah atau item manual ditambahkan." /> : (
+                                                    {detail.sourceItems.length === 0 ? <EmptyState title="Belum ada item dari sumber" message="Item muncul setelah sumber diunggah atau barang baru ditambahkan di Form Fix." /> : (
                                                         <div className="fi-tablescroll" tabIndex={0} role="group" aria-label="Item dari sumber" style={GULIR_TABEL}>
                                                             <table className="fi-table">
                                                                 <caption className="sr-only">Item dari sumber</caption>
@@ -527,6 +535,70 @@ export default function MasterBarangPage() {
                     factsAlign="start" onConfirm={buangBarang} />
             </div>
         </FioriScope>
+    );
+}
+
+/** Barang baru: cukup tiga isian per barang, atau tempel tiga kolomnya sekaligus dari Excel. */
+function BarangBaru({ baris, ubah, galat, sibuk, tertahan, kirim }: { baris: BarisBaru[]; ubah: (baris: BarisBaru[]) => void; galat: string | null; sibuk: boolean; tertahan?: string; kirim: () => void }) {
+    const tempel = (event: ClipboardEvent, no: number, kolom: number) => {
+        const teks = event.clipboardData.getData("text/plain").replace(/[\r\n]+$/, "");
+        if (!/[\t\n]/.test(teks)) return; // satu isian: tempel biasa
+        event.preventDefault();
+        const isi = teks.split(/\r?\n/).map((x) => x.split("\t").map((v) => v.replace(/^"|"$/g, "").trim())).filter((x) => x.some(Boolean)), jadi = [...baris];
+        isi.forEach((x, i) => { const y = { ...(jadi[no + i] ?? BARIS_KOSONG) }; x.forEach((v, k) => { const key = ISIAN_BARU[kolom + k]?.[0]; if (key) y[key] = v; }); jadi[no + i] = y; });
+        ubah(jadi);
+    };
+    const lebih = baris.length > MAKS_BARANG;
+    return (
+        <Section title="Tambah barang baru" subtitle="SuPer AI membagi nama barangnya, lalu sistem memberi kode yang belum terpakai">
+            <div className="fi-sect-in">
+                {galat && <MessageStrip tone="neg" title={galat} />}
+                <p className="fi-small fi-muted" style={{ margin: 0 }}>Isi satu per satu, atau salin ketiga kolomnya dari Excel lalu tempel di isian pertama. Paling banyak {MAKS_BARANG} barang sekali tambah.</p>
+                <div className="grid gap-4 md:gap-2" style={{ maxHeight: "60vh", overflowY: "auto", padding: 2 }}>
+                    {baris.map((x, no) => (
+                        <div key={no} role="group" aria-label={`Barang ${no + 1}`} className={`grid items-end gap-2 md:grid-cols-[minmax(0,2fr)_minmax(0,2fr)_minmax(0,5fr)_auto] ${no ? "md:[&_.fi-label]:sr-only" : ""}`}>
+                            {ISIAN_BARU.map(([key, label], kolom) => (
+                                <FormField key={key} label={label} required={key === "namaBarang"}>
+                                    {(a11y) => <input {...a11y} className="fi-input" value={x[key]} disabled={sibuk} inputMode={key === "barcode" ? "numeric" : undefined} maxLength={key === "namaBarang" ? 160 : 40} autoComplete="off"
+                                        onPaste={(event) => tempel(event, no, kolom)} onChange={(event) => ubah(baris.map((y, i) => (i === no ? { ...y, [key]: event.target.value } : y)))} />}
+                                </FormField>
+                            ))}
+                            <Button variant="tertiary" disabled={sibuk || baris.length === 1} aria-label={`Hapus barang ${no + 1}`} onClick={() => ubah(baris.filter((_, i) => i !== no))}>Hapus</Button>
+                        </div>
+                    ))}
+                </div>
+                <div className="fi-btnrow">
+                    <Button variant="primary" icon={<PackagePlus className="fi-icon" aria-hidden />} busy={sibuk} disabled={Boolean(tertahan) || lebih} disabledReason={lebih ? `Paling banyak ${MAKS_BARANG} barang. Sekarang ${baris.length}.` : tertahan} onClick={kirim}>Buat kode dan nama</Button>
+                    <Button disabled={sibuk || baris.length >= MAKS_BARANG} onClick={() => ubah([...baris, BARIS_KOSONG])}>Tambah baris</Button>
+                    <span role="status" className="fi-small fi-muted">{sibuk ? "SuPer AI sedang membagi nama barangnya. Biasanya beberapa detik, paling lama sekitar dua menit untuk 60 barang." : lebih ? `${baris.length} barang, paling banyak ${MAKS_BARANG}.` : ""}</span>
+                </div>
+            </div>
+        </Section>
+    );
+}
+
+/** Hasil penambahan terakhir: bagian-bagian nama, kode, dan nama jadinya, bersama hal yang masih harus dipastikan orang. */
+function HasilBaru({ detail, dari, sibuk, ubah }: { detail: MasterDetail; dari: number; sibuk: boolean; ubah: (no: number) => void }) {
+    type Baris = Record<string, string | number>;
+    const teks = (r: Baris, ...key: string[]) => key.map((k) => String(r[k] ?? "")).filter(Boolean).join(" ");
+    const bagian = (r: Baris) => ([["Merek", teks(r, "namaKlp")], ["Jenis", teks(r, "namaSubKlp", "namaSubKlp2")], ["Varian", teks(r, "namaAroma")], ["Ukuran", teks(r, "namaGramasi")], ["Isi", teks(r, "isiCtn")], ["Kemasan", teks(r, "namaKemasan")], ["Promo", teks(r, "namaPromo")]] as const).filter(([, v]) => v);
+    const temuan = (r: Baris) => { const x = detail.qc.issues.filter((i) => i.row === r.no); return x.length ? <ul className="fi-small" style={{ margin: 0, paddingLeft: "1.1em", listStyle: "disc" }}>{x.map((i, n) => <li key={n}>{i.message}</li>)}</ul> : <span className="fi-small fi-muted">Tidak ada</span>; };
+    const tombol = (r: Baris) => <Button variant="tertiary" disabled={sibuk} aria-label={`Ubah baris ${r.no}`} onClick={() => ubah(Number(r.no))}>Ubah</Button>;
+    const rows = detail.formRows.slice(dari);
+    return (
+        <ResponsiveTable<Baris> title="Hasil barang baru" count={rows.length} rows={rows} rowKey={(r) => String(r.no)} empty={{ title: "Belum ada barang baru" }}
+            columns={[
+                { key: "nama", header: "Nama Barang", cell: (r) => <><b>{teks(r, "namaWin")}</b><br /><span className="fi-mono fi-small">{teks(r, "kodeBarangWin2")}</span></> },
+                { key: "bagian", header: "Pembagian", cell: (r) => <dl className="fi-small" style={{ margin: 0, display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 8 }}>{bagian(r).map(([k, v]) => <Fragment key={k}><dt className="fi-muted">{k}</dt><dd style={{ margin: 0 }}>{v}</dd></Fragment>)}</dl> },
+                { key: "temuan", header: "Perlu dipastikan", cell: temuan }, { key: "aksi", header: "Tindakan", cell: tombol },
+            ]}
+            mobileItem={(r) => (
+                <div className="grid gap-1 px-4 py-3">
+                    <b>{teks(r, "namaWin")}</b><span className="fi-mono fi-small">{teks(r, "kodeBarangWin2")}</span>
+                    <span className="fi-small fi-muted">{bagian(r).map((x) => x.join(" ")).join(", ")}</span>
+                    {temuan(r)}<div>{tombol(r)}</div>
+                </div>
+            )} />
     );
 }
 

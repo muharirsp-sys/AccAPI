@@ -32,6 +32,8 @@ before(async () => {
     pool = new Pool({ connectionString: u.toString(), max: 3 });
     const ddl = await readFile(new URL("../../db/migrations/0063_super_ai.sql", import.meta.url), "utf8");
     await pool.query(ddl); await pool.query(ddl); // idempoten
+    const fitur = await readFile(new URL("../../db/migrations/0097_ai_master_barang.sql", import.meta.url), "utf8");
+    await pool.query(fitur); await pool.query(fitur);
     for (const x of (await readFile(new URL("../../db/migrations/0086_kinerja_rekrutmen_pelatihan.sql", import.meta.url), "utf8")).match(/^ALTER TABLE super_ai_panduan .+;/gm)!) await pool.query(x); // keterangan SOP
     Object.assign(process.env, { DATABASE_URL: u.toString(), NODE_ENV: "development", LOCAL_AUTH_BYPASS: "true" });
     delete process.env.ARIASETA_API_KEY; // uji ini tidak pernah memanggil layanan berbayar

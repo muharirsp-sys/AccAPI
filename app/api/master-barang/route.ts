@@ -1,7 +1,7 @@
 /*
- * Tujuan: API tunggal Master Barang untuk list/detail, create, upload/extract, input manual, ubah atau buang satu barang, Kamus Kode, konfirmasi 3 tahap, adaptasi legacy, finalisasi, dan export.
+ * Tujuan: API tunggal Master Barang untuk list/detail, create, upload/extract, barang baru dari nama (SuPer AI membagi, kode dihitung sistem), ubah atau buang satu barang, Kamus Kode, konfirmasi 3 tahap, adaptasi legacy, finalisasi, dan export.
  * Caller: app/(dashboard)/master-barang/page.tsx dan script/operator migrasi.
- * Dependensi: RBAC resolve, service/legacy Master Barang, bacaFormFix (Form Master Barang dibaca langsung), FastAPI /master-barang/extract untuk berkas lain (batas 280 dtk), filesystem runtime.
+ * Dependensi: RBAC resolve, service/legacy Master Barang, lib/super-ai/akun (peran untuk catatan pemakaian AI), bacaFormFix (Form Master Barang dibaca langsung), FastAPI /master-barang/extract untuk berkas lain (batas 280 dtk), filesystem runtime.
  * Main Functions: GET dan POST.
  * Side Effects: DB read/write, file read/write, HTTP call ke FastAPI, dan download XLSX/source.
  */
@@ -22,10 +22,14 @@ import {
     ringkasMaster,
     updateCodebook,
     updateItem,
+    uraiBarangBaru,
     type JenisKonfirmasi,
     type UbahBarang,
 } from "@/lib/master-barang/service";
 import type { CodebookEntry, SourceItem } from "@/lib/master-barang/engine";
+import { MAKS_BARANG, type BarangMasuk } from "@/lib/master-barang/uraikan";
+import { rapiBarcode } from "@/lib/pusat-barang/aturan";
+import { peranAkun } from "@/lib/super-ai/akun";
 import { GalatPrincipal, jawabGalat } from "@/lib/principal/tulis";
 
 export const runtime = "nodejs";
@@ -47,6 +51,19 @@ function errorResponse(error: unknown, status = 400) {
 function takDitambah(sebelum: number, dibaca: number, master: Awaited<ReturnType<typeof getMasterDetail>>) {
     const n = sebelum + dibaca - (master?.sourceItems.length ?? 0);
     return n > 0 ? `${n} barang tidak ditambahkan karena kode dan isinya, atau nama dan isinya, sama dengan barang yang sudah ada.` : undefined;
+}
+
+/** Tiga isian per barang; kesalahannya menyebut nomor baris supaya mudah dicari pada tempelan dari Excel. */
+function bacaBarangBaru(isi: unknown): BarangMasuk[] {
+    const teks = (v: unknown, maks: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, maks);
+    const masuk = (Array.isArray(isi) ? isi as Record<string, unknown>[] : []).map((x) => ({ kodePcpl: teks(x?.kodePcpl, 40), barcode: teks(x?.barcode, 40), namaBarang: teks(x?.namaBarang, 160) }));
+    if (!masuk.length) throw new Error("Isi minimal satu nama barang.");
+    if (masuk.length > MAKS_BARANG) throw new Error(`Paling banyak ${MAKS_BARANG} barang sekali tambah. Sekarang ${masuk.length}.`);
+    masuk.forEach((x, i) => {
+        if (!/[A-Z]{2}/i.test(x.namaBarang)) throw new Error(`Nama barang baris ${i + 1} masih kosong atau tidak terbaca.`);
+        if (x.barcode && !(/^[\d\s]+$/.test(x.barcode) && rapiBarcode(x.barcode))) throw new Error(`Barcode baris ${i + 1} harus 8 sampai 14 angka.`);
+    });
+    return masuk.map((x) => ({ ...x, barcode: rapiBarcode(x.barcode) }));
 }
 
 export async function GET(request: NextRequest) {
@@ -142,12 +159,10 @@ export async function POST(request: NextRequest) {
         }
         const masterId = String(body.masterId || "").trim();
         if (action === "manual_items") {
-            const items = Array.isArray(body.items) ? body.items as SourceItem[] : [];
-            if (!masterId || !items.length || items.some((item) => !String(item.namaBarang || "").trim())) throw new Error("Isi minimal satu nama barang.");
-            const bytes = Buffer.from(JSON.stringify({ createdAt: new Date().toISOString(), items }, null, 2), "utf8");
-            const sebelum = (await ringkasMaster(masterId))?.jumlah ?? 0;
-            const master = await appendSource({ masterId, fileName: `manual-input-${Date.now()}.json`, mimeType: "application/json", bytes, sourceKind: "manual", extractedItems: items, extraction: { engine: "manual", rows: items.length } }, actorId);
-            return NextResponse.json({ ok: true, master, catatan: takDitambah(sebelum, items.length, master) });
+            const masuk = bacaBarangBaru(body.items);
+            if (!masterId) throw new Error("Pilih masternya dulu.");
+            const user = gate.session!.user;
+            return NextResponse.json({ ok: true, ...await uraiBarangBaru(masterId, masuk, { id: user.id, peran: await peranAkun(user) }) });
         }
         if (action === "update_codebook") {
             const codebook = Array.isArray(body.codebook) ? body.codebook as CodebookEntry[] : [];

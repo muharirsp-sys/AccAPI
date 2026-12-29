@@ -6705,6 +6705,16 @@ DO $pt$ BEGIN
       RESET lock_timeout;
     `,
   },
+  {
+    nama: "0097 super_ai_pemakaian: fitur master_barang",
+    sudahAda: `SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('super_ai_pemakaian') AND conname = 'super_ai_pemakaian_isi' AND pg_get_constraintdef(oid) LIKE '%master_barang%'`,
+    sql: `
+      SET lock_timeout = '5s';
+      ALTER TABLE super_ai_pemakaian DROP CONSTRAINT IF EXISTS super_ai_pemakaian_isi, ADD CONSTRAINT super_ai_pemakaian_isi CHECK (masuk >= 0 AND keluar >= 0 AND ms >= 0 AND fitur IN ('saran', 'asisten', 'diagnosis', 'master_barang')
+          AND hasil IN ('ai', 'ditolak', 'gagal', 'ditahan', 'sibuk', 'mati', 'kuota', 'batas_akun'));
+      RESET lock_timeout;
+    `,
+  },
 ];
 
 async function main() {

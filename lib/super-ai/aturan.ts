@@ -153,10 +153,11 @@ export const FITUR = {
     saran: { nama: "Penjelasan saran order Sales", prioritas: 1, bawaan: true },
     asisten: { nama: "Tanya jawab SuPer AI", prioritas: 2, bawaan: false },
     diagnosis: { nama: "Penjelasan pencapaian untuk SPV", prioritas: 3, bawaan: true },
+    master_barang: { nama: "Pembagian nama barang baru", prioritas: 2, bawaan: true },
 } as const;
 export type Fitur = keyof typeof FITUR;
 export type Setelan = { total: number; hari: number; mulai: string | null; saldo: { nilai: number; pada: string } | null; batasAkun: number; fitur: Record<Fitur, boolean> };
-export const SETELAN_BAWAAN: Setelan = { total: 1_500_000_000, hari: 365, mulai: null, saldo: null, batasAkun: 60, fitur: { saran: FITUR.saran.bawaan, asisten: FITUR.asisten.bawaan, diagnosis: FITUR.diagnosis.bawaan } };
+export const SETELAN_BAWAAN: Setelan = { total: 1_500_000_000, hari: 365, mulai: null, saldo: null, batasAkun: 60, fitur: { saran: FITUR.saran.bawaan, asisten: FITUR.asisten.bawaan, diagnosis: FITUR.diagnosis.bawaan, master_barang: FITUR.master_barang.bawaan } };
 export const TANDA_KUOTA = [70, 85, 95] as const;
 /** `terpakai` = token tercatat sejak saldo terakhir diisi, atau sejak paket mulai. Summary Promo memakai paket yang sama tetapi tidak tercatat di sini, jadi saldo dari panel penyedia yang menentukan. */
 export function kuota(s: Setelan, terpakai: number) {
