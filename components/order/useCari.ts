@@ -51,7 +51,9 @@ export function useLapisanCari() {
     const ref = useRef<HTMLDivElement>(null);
     useEffect(() => {
         if (!buka) return;
-        const keluar = (e: FocusEvent) => { if (!ref.current?.contains(e.target as Node)) setBuka(false); };
+        // Safari (iPhone) tidak memfokuskan tombol yang diketuk: fokus naik ke leluhur yang bisa difokus (<main tabindex="-1">). Itu bukan pindah keluar;
+        // dulu lapisan tertutup sebelum ketukannya selesai, jadi toko dan barang tidak pernah terpilih.
+        const keluar = (e: FocusEvent) => { const t = e.target as Node, l = ref.current; if (!l?.contains(t) && !t.contains(l)) setBuka(false); };
         document.addEventListener("focusin", keluar);
         return () => document.removeEventListener("focusin", keluar);
     }, [buka]);

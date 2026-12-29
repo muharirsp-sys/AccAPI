@@ -7,12 +7,13 @@
  *   (UserScope, kodeJksUntuk).
  * Main Functions: muatSupervisorReview, ringkasanKoordinat, simpanKoordinat. Side Effects: simpanKoordinat menulis toko_koordinat (upsert).
  */
-import { and, eq, inArray, isNull, like, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { accurateEmployee, aoControlDaily, branch, customer, jksMaster, kunjunganLuarRute, nooToko, pengajuanLokasi, salesInvoiceCache, salesProfile,
     tokoKoordinat } from "@/db/schema";
 import { muatPetaOrang } from "@/lib/kasir/hari";
 import { orangDariSalesmanId } from "@/lib/kasir/rekonsiliasi";
+import { kodeJksUntuk } from "@/lib/form-kontrol/constants";
 import type { UserScope } from "@/lib/form-kontrol/scope";
 import type { JawabanSupervisorReview, JawabanUnggahKoordinat, RingkasanKoordinat } from "./kontrak";
 import { hitungRingkasan, periksaKoordinat, type MasukanRingkasan } from "./ringkasan";
@@ -39,24 +40,27 @@ export async function muatSupervisorReview(scope: UserScope, opsi: { tanggal: st
     }
 
     const [y, m, d] = tanggal.split("-");
-    const [profil, pegawai, { peta, namaKode }, fakturDb] = await Promise.all([
+    const [profil, pegawai, { peta, namaKode }] = await Promise.all([
         db.select({ salesCode: salesProfile.salesCode, nama: salesProfile.salesName, principle: salesProfile.principle, branch: salesProfile.branch,
             noHp: salesProfile.noHp }).from(salesProfile).where(global ? undefined : inArray(salesProfile.salesCode, scope.allowedSalesCodes!)),
         db.select({ number: accurateEmployee.number, cabang: branch.name }).from(accurateEmployee).leftJoin(branch, eq(branch.id, accurateEmployee.branchId)),
         muatPetaOrang(db, tanggal),
-        // Faktur dihitung: nomor INV… dan trans_date (teks dd/MM/yyyy, berindeks) = tanggal tampilan (spec §2).
-        db.select({ customerNo: salesInvoiceCache.customerNo, customerName: salesInvoiceCache.customerName, salesmanId: salesInvoiceCache.salesmanId,
-            qty: salesInvoiceCache.qtyTotal, item: salesInvoiceCache.jumlahItem, dpp: salesInvoiceCache.dpp }).from(salesInvoiceCache)
-            .where(and(eq(salesInvoiceCache.transDate, `${d}/${m}/${y}`), like(salesInvoiceCache.number, "INV%"))),
     ]);
+    // Satu salesman per kode: profil Hierarki dulu; cakupan global juga salesman berfaktur hari itu yang belum punya profil.
+    const kodeProfil = new Map(profil.map((p) => [besar(p.salesCode), p.salesCode]));
+    // Sales, SPV, dan SM hanya membaca faktur miliknya + yang rinciannya belum terbaca (kartu pencapaian dibuka 105 Sales bersamaan sore hari); faktur orang lain
+    // toh dibuang di bawah. Faktur dihitung: nomor INV… dan trans_date (teks dd/MM/yyyy, berindeks) = tanggal tampilan (spec §2).
+    const idMilik = global ? null : [...peta.kodeSalesman.keys()].filter((id) => kodeProfil.has(besar(orangDariSalesmanId(id, tanggal, peta).orang)));
+    const fakturDb = await db.select({ customerNo: salesInvoiceCache.customerNo, customerName: salesInvoiceCache.customerName, salesmanId: salesInvoiceCache.salesmanId,
+        qty: salesInvoiceCache.qtyTotal, item: salesInvoiceCache.jumlahItem, dpp: salesInvoiceCache.dpp }).from(salesInvoiceCache)
+        .where(and(eq(salesInvoiceCache.transDate, `${d}/${m}/${y}`), like(salesInvoiceCache.number, "INV%"),
+            idMilik ? or(isNull(salesInvoiceCache.qtyTotal), inArray(salesInvoiceCache.salesmanId, idMilik)) : undefined));
     const nomorPelanggan = unik(fakturDb.map((f) => f.customerNo));
     const cabangPelanggan = new Map((nomorPelanggan.length ? await db.select({ no: customer.customerNo, cabang: customer.branchName }).from(customer)
         .where(inArray(customer.customerNo, nomorPelanggan)) : []).map((c) => [c.no, c.cabang]));
     const cabangPegawai = new Map<string, string>();
     for (const p of pegawai) if (p.cabang && !cabangPegawai.has(besar(p.number))) cabangPegawai.set(besar(p.number), p.cabang);
 
-    // Satu salesman per kode: profil Hierarki dulu; cakupan global juga salesman berfaktur hari itu yang belum punya profil.
-    const kodeProfil = new Map(profil.map((p) => [besar(p.salesCode), p.salesCode]));
     const faktur: MasukanRingkasan["faktur"] = fakturDb.map((f) => {
         const { orang } = orangDariSalesmanId(f.salesmanId, tanggal, peta);
         return { salesCode: f.qty === null ? null : kodeProfil.get(besar(orang)) ?? orang, cabang: cabangPelanggan.get(f.customerNo ?? "") || TANPA_CABANG,
@@ -78,7 +82,7 @@ export async function muatSupervisorReview(scope: UserScope, opsi: { tanggal: st
 
     const daftarKode = [...kode];
     const ada = daftarKode.length > 0;
-    const [jks, ao, luarRute, noo, koordinat, ajuan] = await Promise.all([
+    const [jks, ao, luarRute, noo, ajuan] = await Promise.all([
         ada ? db.select({ salesCode: jksMaster.salesCode, custCode: jksMaster.custCode, custName: jksMaster.custName, hariKunjungan: jksMaster.hariKunjungan,
             mingguPattern: jksMaster.mingguPattern }).from(jksMaster).where(and(eq(jksMaster.isActive, true), inArray(jksMaster.salesCode, daftarKode))) : [],
         ada ? db.select({ salesCode: aoControlDaily.salesCode, custCode: aoControlDaily.custCode, status: aoControlDaily.status,
@@ -89,12 +93,15 @@ export async function muatSupervisorReview(scope: UserScope, opsi: { tanggal: st
             .from(kunjunganLuarRute).where(and(eq(kunjunganLuarRute.tanggal, tanggal), isNull(kunjunganLuarRute.dibatalkanPada),
                 inArray(kunjunganLuarRute.salesCode, daftarKode))) : [],
         ada ? db.select({ salesCode: nooToko.salesCode }).from(nooToko).where(and(eq(nooToko.tanggal, tanggal), inArray(nooToko.salesCode, daftarKode))) : [],
-        // ponytail: seluruh toko_koordinat (≤ jumlah toko JKS, 3 kolom) — lebih murah daripada ribuan parameter kode; saring bila tabel membengkak.
-        db.select({ custCode: tokoKoordinat.custCode, lat: tokoKoordinat.lat, lng: tokoKoordinat.lng }).from(tokoKoordinat),
         // Pengajuan lokasi ke IT tanggal itu (owner 14 Nov 2026).
         ada ? db.select({ salesCode: pengajuanLokasi.salesCode, custCode: pengajuanLokasi.custCode, status: pengajuanLokasi.status }).from(pengajuanLokasi)
             .where(and(eq(pengajuanLokasi.tanggal, tanggal), inArray(pengajuanLokasi.salesCode, daftarKode))) : [],
     ]);
+
+    // Titik toko yang mungkin dicari hitungRingkasan (kode apa adanya dan tanpa akhiran cabang), sebagai SATU parameter larik. Global = semuanya.
+    const kodeToko = global ? null : [...new Set([...jks, ...ao, ...luarRute].map((x) => x.custCode).concat(fakturTampil.map((f) => f.customerNo)).flatMap((k) => [k, ...kodeJksUntuk(k)]))];
+    const koordinat = await db.select({ custCode: tokoKoordinat.custCode, lat: tokoKoordinat.lat, lng: tokoKoordinat.lng }).from(tokoKoordinat)
+        .where(kodeToko ? sql`${tokoKoordinat.custCode} = ANY(${sql.param(kodeToko)}::text[])` : undefined);
 
     const hasil = hitungRingkasan({ tanggal, salesman: terpilih, jks, ao, luarRute, noo, faktur: fakturTampil, ajuan,
         koordinat: new Map(koordinat.map((k) => [k.custCode, { lat: k.lat, lng: k.lng }])) });

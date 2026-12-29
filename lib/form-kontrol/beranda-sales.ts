@@ -1,8 +1,8 @@
 /*
  * Tujuan: Isi Beranda Sales (owner 22 Des 2026; Q1046, Q1109, Q1110): rute hari ini, tagihan, target bulan ini, toko berikutnya, dan persiapan rute hari kerja
  *   berikutnya. Semua dari cache (jks_master, ao_control_daily, sales_invoice, omzet_barang_hari); tidak memanggil Accurate.
- * Caller: app/api/form-kontrol/beranda/route.ts. Dependensi: ./db (getTodayRoute), ./nota-db (ringkasNotaRute), ./item-super-db, lib/program-toko/db (perluProgram), lib/kpi-sales-db, lib/kalender-kerja.
- * Main Functions: muatBeranda. Side Effects: hanya SELECT (+ History Penjualan untuk satu toko berikutnya).
+ * Caller: app/api/form-kontrol/beranda/route.ts, ./pencapaian (targetBulan). Dependensi: ./db (getTodayRoute), ./nota-db (ringkasNotaRute), ./item-super-db, lib/program-toko/db (perluProgram), lib/kpi-sales-db, lib/kalender-kerja.
+ * Main Functions: muatBeranda, targetBulan. Side Effects: hanya SELECT (+ History Penjualan untuk satu toko berikutnya).
  */
 import { getJksPrinciples, getTodayRoute } from "./db";
 import { ringkasNotaRute } from "./nota-db";
@@ -25,8 +25,14 @@ export type BerandaSales = {
     hariIni: { total: number; dikunjungi: number; order: number; tidakOrder: number; cekOutlet: number; nota: number; sisa: number; lewatTempo: number; notaTerbaca: boolean };
     berikutnya: TokoHariIni[];
     besok: { tanggal: string; toko: TokoRute[] };
-    target: Pick<BarisKinerja, "nyata" | "target" | "targetJks" | "laju" | "status"> & Pick<Kinerja, "sampai" | "jam" | "tuntas" | "hari"> | null;
+    target: TargetBulan | null;
 };
+export type TargetBulan = Pick<BarisKinerja, "nyata" | "target" | "targetJks" | "laju" | "status"> & Pick<Kinerja, "sampai" | "jam" | "tuntas" | "hari">;
+/** Target satu Sales dari hasil kinerjaSales; dipakai Beranda dan Laporan Kunjungan supaya angkanya sama. */
+export function targetBulan(kinerja: Kinerja | null): TargetBulan | null {
+    const k = kinerja?.baris[0];
+    return k && kinerja ? { nyata: k.nyata, target: k.target, targetJks: k.targetJks, laju: k.laju, status: k.status, sampai: kinerja.sampai, jam: kinerja.jam, tuntas: kinerja.tuntas, hari: kinerja.hari } : null;
+}
 
 async function rute(kode: string, principle: string, tanggal: string, hariIni: string) {
     const baris = await getTodayRoute(kode, principle, tanggal);
@@ -53,7 +59,7 @@ export async function muatBeranda(sales: { salesCode: string; salesName: string;
     // Toko yang sudah check-in tetapi belum selesai didahulukan; urutan JKS dipakai bila ada. Jarak dihitung di ponsel.
     const urut = sisa.sort((a, z) => Number(Boolean(z.b.checkinAt)) - Number(Boolean(a.b.checkinAt)) || (a.b.urutan ?? 9999) - (z.b.urutan ?? 9999));
     const itemSuper = urut[0] ? await muatSaranKunjungan({ salesCode: urut[0].toko.salesCode, custCode: urut[0].toko.custCode, principle: urut[0].toko.principle, tanggal: hariIni }).then((s) => s.wajib.length).catch(() => null) : null;
-    const jumlah = (f: (t: TokoRute) => number | null) => kini.reduce((n, x) => n + (f(x.toko) ?? 0), 0), k = kinerja?.baris[0];
+    const jumlah = (f: (t: TokoRute) => number | null) => kini.reduce((n, x) => n + (f(x.toko) ?? 0), 0);
     return {
         tanggal: hariIni, salesCode: sales.salesCode, salesName: sales.salesName, menggantikan: sales.menggantikan.map((g) => ({ salesName: g.salesName, sampai: g.sampai })),
         hariIni: { total: kini.length, dikunjungi: dikunjungi.length, order: kini.filter((x) => ["ordered", "active"].includes(x.b.aoStatus ?? "")).length,
@@ -61,6 +67,6 @@ export async function muatBeranda(sales: { salesCode: string; salesName: string;
             nota: jumlah((t) => t.nota), sisa: jumlah((t) => t.sisa), lewatTempo: jumlah((t) => t.lewatTempo), notaTerbaca: kini.length === 0 || kini.some((x) => x.toko.nota !== null) },
         berikutnya: urut.map((x, i) => ({ ...x.toko, selesai: false, itemSuper: i === 0 ? itemSuper : null })),
         besok: { tanggal: besok, toko: nanti.map((x) => x.toko) },
-        target: k && kinerja ? { nyata: k.nyata, target: k.target, targetJks: k.targetJks, laju: k.laju, status: k.status, sampai: kinerja.sampai, jam: kinerja.jam, tuntas: kinerja.tuntas, hari: kinerja.hari } : null,
+        target: targetBulan(kinerja),
     };
 }

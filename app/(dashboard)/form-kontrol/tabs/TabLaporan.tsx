@@ -2,6 +2,7 @@
  * Tujuan: "Laporan kunjungan" salesman (Fiori S5, it05): lima angka otomatis dari Form AO (WITA) + tindak lanjut, dikirim ke SPV lewat
  *   dialog; status dibaca SPV. Tanggal = Hari ini atau Kemarin (laporan yang terlewat), tanpa pemilih tanggal bebas. Galat muat ≠ nol.
  *   Owner 16 Nov 2026 (tidak ada input mundur tanggal): laporan Kemarin hanya DILIHAT; Kirim terkunci, server menolak 409 TANGGAL_BUKAN_HARI_INI.
+ * Owner 29 Des 2026: kartu ../Pencapaian (angka Supervisor Review dari faktur Accurate) tampil paling atas dan tinggal di-screenshot; dimuat terpisah dari laporan.
  * Caller: form-kontrol/FormKontrol.tsx (shell tab, default export `({ scope })`). Bukan modul Laporan Harian (email ekspor Accurate).
  * Dependensi: GET/POST /api/form-kontrol/reports; ../shared (Scope, useIzinFk); ../lapangan (bacaFk, kirimFk, useHariBeku,
  *   kemarinDari); components/fiori/*; lib/rekapan-nota/ui (tanggalPanjang); lib/tampil (KOSONG, waktuWita).
@@ -25,6 +26,7 @@ import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { KOSONG, waktuWita } from "@/lib/tampil";
 import { type Scope, useIzinFk } from "../shared";
 import { bacaFk, kemarinDari, kirimFk, useHariBeku } from "../lapangan";
+import { Pencapaian } from "../Pencapaian";
 import { KonfirmasiLuarRute } from "./LuarRute";
 import { namaSaja } from "@/lib/nama";
 
@@ -128,6 +130,7 @@ export default function TabLaporan({ scope }: { scope: Scope }) {
                         {lap.spvAck ? `Sudah dibaca SPV${lap.spvAckAt ? ` ${waktuWita(lap.spvAckAt)} WITA` : ""}.` : "Menunggu dibaca SPV."}
                     </MessageStrip>
                 )}
+                <h3 className="fi-title-3">Kunjungan yang dilaporkan ke SPV</h3>
                 {/* Dua kolom di ponsel dengan angka sedang: enam kartu satu kolom menumpuk jauh sebelum Tindak lanjut. */}
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     {([["Total toko JKS", lap.totalJks], ["Luar rute dikunjungi", luarDikunjungi ?? KOSONG], ["Order", lap.order], ["Aktif", lap.aktif],
@@ -185,6 +188,7 @@ export default function TabLaporan({ scope }: { scope: Scope }) {
                     <button type="button" className="fi-btn fi-btn--tertiary" onClick={() => setPilih("kemarin")}>Lihat laporan kemarin</button>
                 </MessageStrip>
             )}
+            {salesCode && <Pencapaian key={`${salesCode}|${tanggal}`} salesCode={salesCode} tanggal={tanggal} judul={pilih === "hari" ? "Pencapaian hari ini" : "Pencapaian kemarin"} />}
             {isi}
             <VariantNote bl="BL-28">Tanggal laporan (hari ini atau kemarin) mengikuti jam ponsel, WITA.</VariantNote>
             {lap && (
