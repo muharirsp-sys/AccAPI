@@ -201,8 +201,8 @@ const detailMaster = (over: Record<string, unknown> = {}) => ({
     id: "mb1", principleCode: "PA", principleName: "PRINCIPLE A", principleNameNorm: "PRINCIPLE A", awalan: "", status: "review", revision: 3, itemCount: 2, updatedAt: "2026-10-05T01:30:00Z",
     revisionHash: "h", sourceItems: [{ sourcePage: 1, namaBarang: "PRODUK A 250ML", isiCtn: 24, gramasi: "250 ML", kemasan: "BTL", confidence: 0.92 }, { namaBarang: "PRODUK B", confidence: 1 }],
     codebook: [{ key: "k1", level: "KLP", scope: "", sourceName: "KELOMPOK A", name: "KELOMPOK A", code: "01", generated: true }],
-    formRows: [{ no: 1, kodePcpl: "A-1", namaBarangPrinciple: "PRODUK A 250ML", isiCtn: 24, kodeBarangWin2: "PA010000000001", len15: 14, namaWin: "PRODUK A 250ML NAMA PANJANG SEKALI MELEBIHI BATAS", len50: 58 }, { no: 2, kodePcpl: "A-2", namaBarangPrinciple: "PRODUK B", isiCtn: 12, kodeBarangWin2: "PA010000000002", len15: 14, namaWin: "PRODUK B", len50: 8 }],
-    qc: { errors: 0, warnings: 1, over50: 1, invalidCodeLength: 0, lowConfidence: 0, duplicateCodes: 0, gramasiNearDup: 0, perluPasti: 1, issues: [{ severity: "warning", code: "LEN_LEBIH", row: 1, message: "Nama barang baris 1 lebih dari 55 karakter." }] },
+    formRows: [{ no: 1, kodePcpl: "A-1", namaBarangPrinciple: "PRODUK A 250ML", isiCtn: 24, kodeBarangWin2: "PA010000000001", len15: 14, namaWin: "PRODUK A 250ML NAMA PANJANG SEKALI MELEBIHI BATAS", len50: 78 }, { no: 2, kodePcpl: "A-2", namaBarangPrinciple: "PRODUK B", isiCtn: 12, kodeBarangWin2: "PA010000000002", len15: 14, namaWin: "PRODUK B", len50: 8 }],
+    qc: { errors: 0, warnings: 1, over50: 1, invalidCodeLength: 0, lowConfidence: 0, duplicateCodes: 0, gramasiNearDup: 0, perluPasti: 1, issues: [{ severity: "warning", code: "LEN_LEBIH", row: 1, message: "Nama barang baris 1 lebih dari 70 karakter." }] },
     confirmationState: { len50: { count: 1, complete: false }, nama: { count: 0, complete: false } },
     sources: [{ id: "s1", fileName: "sumber-a.pdf", mimeType: "application/pdf", fileSize: 20480, sha256: "x", sourceKind: "pdf", extraction: { engine: "adapter" }, createdAt: "2026-10-05T01:00:00Z" }], audits: [],
     ...over,
@@ -236,7 +236,7 @@ test("Master Barang: galat bukan kosong, kosong, memuat; Finalisasi, Kamus Kode,
     // Form Fix: wadah gulir bisa difokus dan berlabel; sel yang melewati batas ditandai teks, bukan warna saja.
     const wadah = main.locator(".fi-tablescroll").first();
     await expect(wadah).toHaveAttribute("tabindex", "0");
-    await expect(wadah).toContainText("melebihi 55 karakter");
+    await expect(wadah).toContainText("melebihi 70 karakter");
     // Unggah sumber: input berkas bisa dijangkau kibor dan labelnya bercincin fokus (bukan hidden / tanpa gaya fokus).
     const unggah = main.getByLabel("Unggah sumber");
     await unggah.focus();
@@ -383,6 +383,44 @@ test.describe("Master Barang untuk principal baru, layar sentuh", () => {
         await main.getByRole("textbox", { name: "Awalan nama barang" }).last().fill("PAX"); await expect(simpan).toBeEnabled(); await muat("kamus");
         await simpan.tap(); await dlg.getByRole("button", { name: "Simpan kamus" }).tap(); await expect(dlg).toBeHidden();
         expect(kirim.at(-1)).toMatchObject({ action: "update_codebook", masterId: "mb1", awalan: "PAX" });
+    });
+});
+
+/** Barang baru cukup tiga isian: hasilnya tampil di tempat yang sama, penolakan server tidak menghilangkan isian, dan tempelan dari Excel mengisi baris-barisnya. */
+for (const sentuh of [true, false]) test.describe(`Master Barang, barang baru ${sentuh ? "di ponsel" : "di komputer"}`, () => {
+    test.use(sentuh ? { hasTouch: true, isMobile: true, viewport: { width: 390, height: 780 } } : { viewport: { width: 1366, height: 800 } });
+    test("tiga isian per barang, tempel dari Excel, hasil pembagian, dan ubah", async ({ page }) => {
+        const kirim: Array<Record<string, unknown>> = []; let tolak = false, jumlah = 2;
+        const baris = (no: number, nama: string) => ({ no, kodePcpl: `B-${no}`, namaBarangPrinciple: nama, isiCtn: 24, kodeBarangWin2: `PA01000000000${no}`, len15: 14, namaWin: nama, len50: nama.length, namaKlp: "PRODUK", namaSubKlp: "SABUN", namaSubKlp2: "", namaAroma: "MELATI", namaGramasi: "100ML", namaKemasan: "BTL" });
+        const isi = () => { const d = detailMaster(); return { ...d, formRows: [...d.formRows, baris(3, "PRODUK SABUN MELATI 100ML X 24 BTL"), baris(4, "PRODUK SABUN KENANGA BERNAMA CUKUP PANJANG 100ML X 24 BTL")].slice(0, jumlah),
+            qc: { ...d.qc, issues: [...d.qc.issues, { severity: "warning", code: "URAIAN", row: 3, message: "Isi per karton tidak tertulis di nama principal, diisi 24 seperti barang sejenis." }] } }; };
+        await page.route(path("/api/master-barang"), async (r) => {
+            if (r.request().method() === "GET") return r.fulfill(json(new URL(r.request().url()).searchParams.get("id") ? { ok: true, master: isi() } : { ok: true, masters: [LIST_MB] }));
+            kirim.push(r.request().postDataJSON());
+            if (tolak) return r.fulfill(json({ ok: false, error: "Barcode baris 1 harus 8 sampai 14 angka." }, 400));
+            jumlah = 4; return r.fulfill(json({ ok: true, master: isi(), ditambah: 2, ai: 1, dilewati: 1 }));
+        });
+        await page.goto("/master-barang", NAV);
+        const main = page.locator("main"), satu = main.getByRole("group", { name: "Barang 1", exact: true }), buat = main.getByRole("button", { name: "Buat kode dan nama" });
+        await expect(satu.getByLabel("Nama Barang")).toBeVisible(NAV);
+        await buat.click(); await expect(main.getByText("Isi minimal satu nama barang.")).toBeVisible(); expect(kirim).toEqual([]);
+        await satu.getByLabel("Kode Barang Principal").evaluate((el) => { const d = new DataTransfer(); d.setData("text/plain", "B-3\t899\tProduk Sabun Melati 100ml\r\nB-4\t\tProduk Sabun Kenanga 100ml\r\n"); el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); });
+        const dua = main.getByRole("group", { name: "Barang 2", exact: true });
+        await expect(main.getByText("Isi minimal satu nama barang.")).toHaveCount(0); await expect(satu.getByLabel("Nama Barang")).toHaveValue("Produk Sabun Melati 100ml"); await expect(dua.getByLabel("Kode Barang Principal")).toHaveValue("B-4"); await expect(main.getByRole("group", { name: /^Barang \d+$/ })).toHaveCount(2);
+        await main.getByRole("button", { name: "Tambah baris" }).click(); await main.getByRole("button", { name: "Hapus barang 3" }).click(); await expect(main.getByRole("group", { name: /^Barang \d+$/ })).toHaveCount(2);
+        const potret = async (nama: string) => { for (const lebar of sentuh ? [320, 344, 390] : [1366, 900]) { await page.setViewportSize({ width: lebar, height: 780 }); await tanpaGulirSamping(page);
+            for (const b of await main.getByRole("group", { name: /^Barang \d+$/ }).locator("button, input").all()) { const k = (await b.boundingBox())!; expect(k.x >= 0 && k.x + k.width <= lebar + 0.5, `${nama} ${lebar}: melewati layar`).toBe(true); if (sentuh) expect(k.height).toBeGreaterThanOrEqual(43.5); }
+            await page.screenshot({ path: `test-results/master-barang/${nama}-${lebar}.png`, fullPage: true }); } };
+        await potret("baru-isi");
+        tolak = true; await buat.click(); await expect(main.getByText("Barcode baris 1 harus 8 sampai 14 angka.")).toBeVisible(); await expect(dua.getByLabel("Nama Barang")).toHaveValue("Produk Sabun Kenanga 100ml");
+        tolak = false; await satu.getByLabel("Barcode").fill("8990001112223"); await buat.click();
+        await expect(main.getByRole("status").filter({ hasText: "2 barang ditambahkan. 1 dibagi SuPer AI, 1 dibagi memakai aturan nama. 1 dilewati karena sudah ada di master ini." })).toBeVisible();
+        expect(kirim.at(-1)).toEqual({ action: "manual_items", masterId: "mb1", items: [{ kodePcpl: "B-3", barcode: "8990001112223", namaBarang: "Produk Sabun Melati 100ml" }, { kodePcpl: "B-4", barcode: "", namaBarang: "Produk Sabun Kenanga 100ml" }] });
+        await expect(satu.getByLabel("Nama Barang")).toHaveValue(""); await expect(main.getByRole("heading", { name: /^Hasil barang baru/ })).toBeVisible();
+        await expect(main.getByText("PA010000000003").locator("visible=true").first()).toBeVisible(); await expect(main.getByText("Isi per karton tidak tertulis di nama principal, diisi 24 seperti barang sejenis.").locator("visible=true").first()).toBeVisible();
+        await potret("baru-hasil");
+        await main.getByRole("button", { name: "Ubah baris 3" }).locator("visible=true").first().click(); await expect(page.getByRole("dialog").getByRole("heading", { name: "Ubah baris 3" })).toBeVisible();
+        await expect(page.getByRole("dialog").getByLabel("Aroma, rasa, atau varian")).toHaveValue("MELATI");
     });
 });
 

@@ -9,8 +9,13 @@ export const HARI = 45;
 export const NAMA_BERKAS = ["delivery.csv", "sku.csv", "stocks.csv", "ta.csv", "ttoptions.csv"] as const; // urutan kirim sales_sync.exe
 
 const SATUAN_KG: Record<string, number> = { KG: 1, KGS: 1, GR: 0.001, GRM: 0.001, G: 0.001, ML: 0.001, L: 1, LT: 1, LTR: 1 };
-// (?<![\d.,]) bukan \b: nama nyata 'WIPCREAM VANILA12 PCSX400GR' menempelkan angka ke huruf.
-const GRAMASI = /(?<![\d.,])(\d+)\s*([A-Z]+?)\s*X\s*(\d+(?:[.,]\d+)?)\s*(KGS|KG|GRM|GR|G|ML|LTR|LT|L)\b/;
+// (?<![\d.,]) bukan \b: nama nyata 'WIPCREAM VANILA12 PCSX400GR' menempelkan angka ke huruf. Sejak 29 Des 2026 nama baru menulis ukuran dulu ('400GR X 12 PCS'); keduanya dibaca.
+const UKURAN = "(\\d+(?:[.,]\\d+)?)\\s*(KGS|KG|GRM|GR|G|ML|LTR|LT|L)";
+const ISI_DULU = new RegExp(`(?<![\\d.,])(\\d+)\\s*([A-Z]+?)\\s*X\\s*${UKURAN}\\b`), UKURAN_DULU = new RegExp(`(?<![\\d.,])${UKURAN}\\s*X\\s*(\\d+)\\s*[A-Z]+`);
+function bacaIsi(nama: string): { isi: number; kg: number } | undefined {
+    const n = nama.toUpperCase(), a = ISI_DULU.exec(n), b = a ? null : UKURAN_DULU.exec(n), [isi, ukuran, satuan] = a ? [a[1], a[3], a[4]] : b ? [b[3], b[1], b[2]] : ["", "", ""];
+    return isi ? { isi: Number(isi), kg: Number(ukuran.replace(",", ".")) * SATUAN_KG[satuan] } : undefined;
+}
 const KARTON = new Set(["KRT", "CTN", "KARTON", "DUS", "DOS", "BOX", "BAL"]);
 const KODE7 = /(?<!\d)\d{7}(?!\d)/g;
 
@@ -35,16 +40,14 @@ export function kodePuratos(nama: string): string | undefined {
     return k?.at(-1);
 }
 
-/** kg per pcs dari pola '<n> PCS|PCH|BAG.. X <angka><satuan>': 20 PCSX500GR → 0.5; liter dianggap kg. */
+/** kg per pcs: '20 PCSX500GR' dan '500GR X 20 PCS' → 0.5; liter dianggap kg. */
 export function gramasi(nama: string): number | undefined {
-    const m = GRAMASI.exec(nama.toUpperCase());
-    return m ? Number(m[3].replace(",", ".")) * SATUAN_KG[m[4]] : undefined;
+    return bacaIsi(nama)?.kg;
 }
 
 /** Qty satuan dasar Accurate → pcs: satuan dasar karton (KRT dst.) berisi n pcs menurut nama; PCS/PCH/BAG = 1. */
 export function pcsPerSatuanDasar(nama: string, satuanDasar: string | undefined): number {
-    const m = GRAMASI.exec(nama.toUpperCase());
-    return m && KARTON.has(String(satuanDasar ?? "").toUpperCase()) ? Number(m[1]) : 1;
+    return (KARTON.has(String(satuanDasar ?? "").toUpperCase()) && bacaIsi(nama)?.isi) || 1;
 }
 
 /** Teks CSV: , ; → titik, _ → spasi, buang kutip ganda, rapikan spasi & titik ganda ('TOKO A , TK' → 'TOKO A. TK'). */

@@ -177,6 +177,7 @@ Satu asisten, empat pintu (panel samping, halaman `/super-ai`, Cari menu Ctrl K,
 - Satu-satunya pintu keluar ke AI: `penyedia.ts` `panggil` (Ariaseta/DeepSeek, `ARIASETA_API_KEY`). Sebelum keluar: sakelar fitur, kuota, batas per akun, lalu `samar.ts` `periksaKeluar` (nama, kontak, nominal = tidak dikirim). Jawaban yang memuat angka di luar fakta dibuang; layanan putus = jawaban aturan. Tanya jawab AI bawaannya mati.
 - Data (`0063_super_ai.sql`): `super_ai_percakapan`/`_pesan` (milik akun, dihapus pemiliknya; jawaban lama dinilai ulang izin dan cakupannya), `_preferensi` (per akun dan peran, sesudah dikonfirmasi), `_pemakaian` (token, hanya bertambah, tanpa isi), `_umpan`, `_panduan` (SOP per versi). Kuota dan sakelar: `app_setting` `super_ai`.
 - `/api/super-ai/{ingatan,umpan}` cukup sesi (milik sendiri); `/kelola` = `super_ai.kelola`; `/panduan` tulis dan pemeriksaan laporan = `super_ai.panduan` (isi jawaban yang dilaporkan tertutup bila pemeriksa tidak punya izin datanya). Pencapaian: Sales mendapat angkanya sendiri, temuan dan sebabnya hanya SPV ke atas.
+- Fitur `master_barang` (0097): `lib/master-barang/uraikan.ts` membagi nama barang baru. Yang dikirim hanya nama barang, merek, jenis, dan varian; tanpa kode, barcode, dan harga.
 - Summary Promo (`python_backend/summary_ai.py`) memakai paket token yang sama tetapi tidak tercatat di pusat pemakaian; sisa token dicocokkan manual.
 - Uji: `lib/super-ai/*.test.ts` (kasus acuan per peran di `acuan.json`, samaran, penyedia, alur, Postgres evaluasi), `tests/super-ai.spec.ts`.
 
@@ -1877,6 +1878,18 @@ principal_log [append-only (trigger + REVOKE di DDL_S7_2): satu baris per buat/a
   3 tahap (`nama`) yang batal bila temuannya berubah; kesalahan pasti menahan finalisasi. Unggah ulang form mengganti barang
   yang kode, nama principal, dan isinya sama; barang lain tetap ada dan kode principal yang terpakai ganda disebut (`KODE_PCPL_GANDA`).
   Satu barang diubah atau dibuang lewat aksi `update_item`; `master_barang.awalan` (0096) = singkatan di depan nama. Barang tidak ditulis ke Accurate.
+  Barang baru dari tiga isian (kode principal, barcode, nama; aksi `manual_items`, paling banyak 60): `service.ts` `uraiBarangBaru` -> `struktur.ts` `pelajariStruktur`
+  membaca merek, jenis, varian, letak angka, dan cara menulis nama principal itu dari barang Accurate (aktif dan nonaktif), semua master, dan Form Fix ini -> `uraikan.ts` membagi
+  nama lewat SuPer AI (fitur `master_barang`, 12 nama per panggilan; tanpa AI memakai aturan) -> `beriKode` memberi nomor sesudah yang terbesar. Kode tidak pernah dari AI, dan kode
+  yang masih dipakai Mapping Principal tidak diberikan lagi. Kata atau angka karangan AI membatalkan jawaban barang itu saja. Isian yang tidak tertulis di nama serta merek dan jenis
+  baru dicatat sebagai temuan `URAIAN`; barcode yang sudah dipakai `BARCODE_SAMA`; kode yang tinggal ditunjuk Mapping Principal `KODE_MAPPING` (juga bila diketik di Kamus Kode).
+  Isi kiriman ke AI dikecilkan bertahap sampai muat `BATAS.isi`. Uji: `struktur.test.ts`, `uraikan.test.ts`.
+  Aturan nama (`nama.ts`, owner 29 Des 2026): merek, jenis, varian, ukuran, lalu isi per karton dan kemasan ("100GR X 24 PCS"), dengan kata utuh. `perjelas` mengganti singkatan
+  yang artinya terbukti (umum dan per principal), `rapikanNama` menulis ulang nama yang sudah ada untuk dibandingkan, jadi "SHMP" di Accurate dan "SHAMPOO" di master baru dianggap sama.
+  Nomor merek, jenis, dan varian yang sudah ada hanya dipakai bila katanya persis sama (`samaNama`); kata yang mirip (ROSE dan ROSEMARY) mendapat nomor sendiri dan
+  memunculkan `MIRIP_ACCURATE` atau `NAMA_BEDA`. Angka, huruf tunggal, dan "+" ikut dibedakan (`kataNomor`, `tandaHilang`): VITAMIN C bukan VITAMIN E, PA+ bukan PA+++,
+  juga bila AI yang memilihnya dan di kunci Kamus Kode. Kode barang yang sudah ada hanya dipakai kembali bila semua kata namanya sama (`Bagian.beda`);
+  selain itu barang mendapat kode baru dan `NAMA_KEMBAR` menahannya bila namanya sudah ada. `updateItem` memakai aturan yang sama lewat `bedaNama`. Pola lama: kode singkat di ujung nama ikut dipakai kembali. Barang dari Form Fix tetap memakai nama di formnya. Singkatan yang dipanjangkan AI minta dipastikan. Batas tinjauan panjang nama 70 huruf. Uji: `nama.test.ts`.
   Uji: `form.test.ts`, `banding.test.ts`, `master-pg.test.ts`, `tests/fiori-master-lama.spec.ts`.
 
 # Kasir ↔ Incaso (K1a BL-59; skema + lib murni lib/kasir/rekonsiliasi.ts; pembaca K1b, UI K2; DDL manual docs/handover/DDL_K1A.sql SEBELUM image; kontrak docs/handover/KASIR-KONTRAK.md)
@@ -2382,7 +2395,7 @@ cron VPS 10.00/11.00/12.00 WITA -> GET /api/cron/puratos-harian (CRON_SECRET; ta
   -> lib/puratos/jalankan.ts kumpulkan: Accurate BACA-SAJA (sesi sinkron) cabang PURATOS (601), 45 hari D-44..D:
      faktur + retur (RSJ ikut) list+detail; master barang charField1/2 "PURATOS"; pelanggan & salesman sepanjang masa dari
      list.do (customer, masterSalesman) + customer/detail.do; stok item/list-stock.do asOfDate × GD01+GDLJ (hanya halaman kode Puratos)
-  -> lib/puratos/laporan.ts susun: 5 CSV (sku, delivery+DUMMY, stocks, ttoptions, ta), kg = quantityDefault × pcs/satuan dasar × kg/pcs
+  -> lib/puratos/laporan.ts susun: 5 CSV (sku, delivery+DUMMY, stocks, ttoptions, ta), kg = quantityDefault × pcs/satuan dasar × kg/pcs (nama dibaca dalam dua urutan: "20 PCSX500GR" dan "500GR X 20 PCS")
      dari nama barang; barang lama + koreksi gramasi di lib/puratos/lama.json, pelanggan lama di volume data/puratos/pelanggan-lama.json
      (data pribadi, repo publik); validasi silang (gagal = tidak dikirim)
   -> arsip data/puratos/<YYYY-MM-DD>/*.csv + status.json; POST multipart satu per satu {__login, __password, ufile} ke

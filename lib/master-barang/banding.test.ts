@@ -19,6 +19,10 @@ test("barang yang memang sudah ada hanya diberitahukan; yang mirip atau berkode 
     assert.deepEqual(await cek([a("X1", "MELATIKU FW NIACINAMIDA BRIGHT 7ML X 144 SCH")]), ["warning:MIRIP_ACCURATE"]);
     assert.deepEqual(await cek([a("X2", "SABUN LAMA 80 GR X 72 PCS", { kodeResmi: ["77001"] })]), ["warning:KODE_PRINCIPAL_SAMA"]);
 });
+test("kode yang tinggal dipakai Mapping Principal minta dipastikan, kecuali kode principalnya memang barang ini", async () => {
+    const peta = [{ no: KODE, sumber: "55009" }], temuan = async (ada: ReturnType<typeof a>[], sumber = "55009") => (await bandingAccurate([r(KODE, NAMA, "77001")], ada, [], [{ ...peta[0], sumber }])).map((x) => x.code);
+    assert.deepEqual([await temuan([]), await temuan([], "77001"), await temuan([a(KODE, NAMA)])], [["KODE_MAPPING"], [], ["SUDAH_ADA"]]);
+});
 test("tiap kata mencari pasangannya sendiri, urutan kata di nama tidak menentukan", async () => {
     const pasangan = [["MELATIKU FRSH FRES WHITENING", "MELATIKU FRSH FRESH WHITENING"], ["MELATIKU WHITE WHITENING", "MELATIKU WHTNG WHITENING"], ["MELATIKU WHITENING WHTNG", "MELATIKU WHTNG WHITENING"]];
     for (const [x, y] of pasangan) for (const [p, q] of [[x, y], [y, x]]) assert.deepEqual(await cek([a("X4", `${p} 7 ML X 144 SCH`)], [], r(KODE, `${q} 7 ML X 144 SCH`)), ["warning:MIRIP_ACCURATE"], `${p} / ${q}`);
@@ -33,4 +37,10 @@ test("varian, ukuran, dan isi yang berbeda bukan barang mirip", async () => {
 test("urutan barang dari database tidak mengubah temuan", async () => {
     const ada = ["A1", "A2", "A3", "A4"].map((no, i) => a(no, `MELATIKU FW NIACINAMID${"ABCD"[i]} BRIGHT 7ML X 144 SCH`)), baris = [r(KODE, NAMA)];
     assert.deepEqual(await bandingAccurate(baris, [...ada].reverse()), await bandingAccurate(baris, ada));
+});
+test("nama lama yang disingkat dan nama baru yang utuh adalah barang yang sama; isi yang berbeda tetap barang lain", async () => {
+    const baru = r(KODE, "MELATIKU SHAMPOO MAWAR 100GR X 24 PCS"), lama = "MELATIKU SHMP MAWAR 24 PCS X 100G", pesan = (await bandingAccurate([baru], [a(KODE, lama)], [])).map((x) => `${x.code}: ${x.message}`);
+    assert.equal(pesan.length, 1); assert.match(pesan[0], /^SUDAH_ADA: .*di sana tertulis "MELATIKU SHMP MAWAR 24 PCS X 100G"/);
+    assert.deepEqual(await cek([a("Z1099001010010", lama)], [], baru), ["error:NAMA_KEMBAR"]);
+    assert.deepEqual(await cek([a(KODE, lama.replace("24", "48"))], [], baru), ["error:KODE_DIPAKAI"]);
 });

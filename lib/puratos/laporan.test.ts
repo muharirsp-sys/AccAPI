@@ -14,6 +14,8 @@ test("gramasi kg/pcs dari nama barang", () => {
     assert.equal(gramasi("A 24 BTL X 250 ML"), 0.25);
     assert.equal(gramasi("A 4 BAGX2,5KG"), 2.5);
     assert.equal(gramasi('B> PRTS TEG. HI WIPCREAM VANILA12 PCSX400GR "4027223"'), 0.4); // angka menempel huruf (data nyata)
+    // Nama yang sudah ditulis ulang: ukuran dulu, lalu isi per karton.
+    for (const [nama, kg] of [['TOPFIL DARK CHERRY 5KG X 1 PCS "4025476"T01', 5], ["PURATOS SOFT'R 500GR X 20 PCS", 0.5], ["PURATOS AMBIANTE 12L X 1 PCS", 12], ["A 2,5KG X 4 BAG", 2.5]] as const) assert.equal(gramasi(nama), kg, nama);
     assert.equal(gramasi("PURATOS TANPA KEMASAN"), undefined);
     assert.equal(pcsPerSatuanDasar("ARISTO CROISSANT 10 PCSX1KG", "PCS"), 1);
     assert.equal(pcsPerSatuanDasar("X 4 PCSX5KG", "KRT"), 4);

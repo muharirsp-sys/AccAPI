@@ -1,7 +1,7 @@
 /*
  * Tujuan: SATU pintu ke penyedia AI (owner Q15, Q24, Q697, Q874): sakelar per fitur, kuota paket, batas per akun, batas bersamaan, batas waktu dan token, pemeriksaan isi keluar,
  *   dan pencatatan token. Tertahan atau gagal = null; pemanggil selalu punya jawaban tanpa AI. Summary Promo tetap memakai jalurnya sendiri (Q7).
- * Caller: ./jelaskan (saran, diagnosis), ./asisten. Dependensi: ./aturan, ./samar (periksaKeluar), ./db (pintu bawaan), env ARIASETA_API_KEY, router.ariaseta.com
+ * Caller: ./jelaskan (saran, diagnosis), ./asisten, lib/master-barang/uraikan (pembagian nama barang baru). Dependensi: ./aturan, ./samar (periksaKeluar), ./db (pintu bawaan), env ARIASETA_API_KEY, router.ariaseta.com
  *   (DeepSeek saja, keputusan owner 14 Des 2026). Main Functions: panggil. Uji: ./penyedia.test.ts.
  * Side Effects: HTTPS berbayar ke Ariaseta; satu baris super_ai_pemakaian per percobaan (angka saja). Tidak me-log pertanyaan, jawaban, maupun kunci.
  */
@@ -24,7 +24,7 @@ let berjalan = 0;
 // ponytail: simpanan di memori proses (satu kontainer web), 200 jawaban terakhir. Isinya jawaban tersamar, jadi tidak membawa data akun lain.
 const simpanan = new Map<string, unknown>();
 
-export async function panggil<T>(p: { fitur: Fitur; keahlian: string; pemakai: Pemakai; sistem: string; isi: string; rahasia: readonly string[]; /** null = jawaban menyimpang, dibuang. */ baca: (teks: string) => T | null; /** Isi yang sama tidak dibayar dua kali. */ simpan?: string }, l: Layanan = {}): Promise<T | null> {
+export async function panggil<T>(p: { fitur: Fitur; keahlian: string; pemakai: Pemakai; sistem: string; isi: string; rahasia: readonly string[]; /** "none" untuk pekerjaan memilah: berpikir menghabiskan jatah token sebelum jawabannya ditulis. */ pikir?: "none"; /** null = jawaban menyimpang, dibuang. */ baca: (teks: string) => T | null; /** Isi yang sama tidak dibayar dua kali. */ simpan?: string }, l: Layanan = {}): Promise<T | null> {
     const kunci = l.kunci ?? process.env.ARIASETA_API_KEY, ambil = l.ambil ?? fetch, pintu = l.pintu ?? pintuBawaan, mulai = Date.now();
     if (!kunci) return null;
     let masuk = 0, keluar = 0;
@@ -42,7 +42,7 @@ export async function panggil<T>(p: { fitur: Fitur; keahlian: string; pemakai: P
     berjalan++;
     try {
         const r = await ambil(URL_AI, { method: "POST", headers: { Authorization: `Bearer ${kunci}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(BATAS.waktuMs),
-            body: JSON.stringify({ model: MODEL, messages: [{ role: "system", content: p.sistem }, { role: "user", content: p.isi }], response_format: { type: "json_object" }, reasoning_effort: "low", max_tokens: BATAS.token }) });
+            body: JSON.stringify({ model: MODEL, messages: [{ role: "system", content: p.sistem }, { role: "user", content: p.isi }], response_format: { type: "json_object" }, reasoning_effort: p.pikir ?? "low", ...(p.pikir ? { temperature: 0 } : {}), max_tokens: BATAS.token }) });
         if (!r.ok) { console.warn(`[super-ai] layanan menjawab ${r.status}`); return await tutup("gagal"); }
         const d = (await r.json()) as { choices?: { message?: { content?: unknown } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
         const teks = String(d.choices?.[0]?.message?.content ?? ""), bulat = (x: unknown, cadangan: number) => (Number.isFinite(x) && Number(x) >= 0 ? Math.round(Number(x)) : cadangan);
