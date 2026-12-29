@@ -497,7 +497,10 @@ li:is(.fi-list > *, :has(> .fi-li)):not(:last-child) { border-bottom:1px solid v
 .fi-scheme { display:grid; grid-template-columns:auto minmax(0,1fr); gap:8px 12px; align-items:center; justify-items:start; }
 
 /* ===== Halaman modul (S2+): kepala halaman, kartu ringkas, bagian, riwayat, catatan varian ===== */
-.fi-page { padding:20px 24px 28px; display:grid; gap:16px; align-content:start; }
+/* Kolom minmax(0,1fr), bukan auto: di WebKit (iPhone) baris tab ikut menentukan lebar kolom auto sehingga seluruh halaman melebar melewati layar.
+   Aturan :has di bawah berlaku untuk wadah grid mana pun yang langsung memuat baris tab (kepala halaman, panel rincian). */
+:has(> :is(.fi-subnav, .fi-anchors)) { grid-template-columns:minmax(0,1fr); }
+.fi-page { padding:20px 24px 28px; display:grid; grid-template-columns:minmax(0,1fr); gap:16px; align-content:start; }
 .fi-page > * { min-width:0; }
 /* Kepala objek dan footer aksi yang duduk di luar .fi-page (kunjungan, order) memakai tepi yang sama dengan isi halaman. */
 :has(> .fi-page) > .fi-oph { margin:16px 24px 0; }

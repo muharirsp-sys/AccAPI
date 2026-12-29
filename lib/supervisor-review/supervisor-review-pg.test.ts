@@ -50,6 +50,7 @@ async function muat() {
         cabang: await import("../../scripts/backfill-cabang-faktur.mjs") as { backfill: (p: Pool, o: object) => Promise<Record<string, number>> },
         sr: await r("../../app/api/supervisor-review/route.ts"),
         koord: await r("../../app/api/supervisor-review/koordinat/route.ts"),
+        capai: await r("../../app/api/form-kontrol/pencapaian/route.ts"),
         profil: await r("../../app/api/form-kontrol/sales-profiles/route.ts"),
     };
 }
@@ -350,6 +351,24 @@ test("PG GET /api/supervisor-review: cakupan SPV / SM (tidak 403) / global, chec
     assert.equal((await ringkas("u-admin", "?tanggal=2026-13-01")).body.kode, "TANGGAL_TIDAK_SAH");
     const bawaan = await ringkas("u-admin", "");
     assert.equal(bawaan.body.tanggal, new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(new Date()), "bawaan = hari ini WITA");
+});
+
+test("PG GET /api/form-kontrol/pencapaian: angka Sales = baris Supervisor Review-nya, tanpa tautan WhatsApp; kode di luar cakupan 403; isian salah 400", { skip: pgSkip }, async () => {
+    const capai = async (u: string, kode: string, date = TGL) => jawab(await sebagai(u, () => m.capai.GET(new Request(`http://app.test/api/form-kontrol/pencapaian?salesCode=${kode}&date=${date}`))));
+    assert.equal((await capai("u-spva", "M-SLA")).status, 403, "tanpa form_kontrol.view");
+    await pool.query(`INSERT INTO group_permission (group_id, permission_key) VALUES ('g-spv', 'form_kontrol.view'), ('g-admin', 'form_kontrol.view')`);
+    try {
+        const { waUrl, ...sr } = ((await ringkas("u-spva")).body.salesman as Baris[])[0];
+        assert.ok(waUrl);
+        const a = await capai("u-spva", "M-SLA");
+        assert.equal(a.status, 200, JSON.stringify(a.body));
+        assert.deepEqual(a.body.baris, sr, "angka yang dilihat Sales = yang dilihat SPV");
+        assert.equal((a.body.kunjungan as unknown[]).length, 3);
+        assert.deepEqual([a.body.tanggal, a.body.belumTerbaca], [TGL, 0]);
+        assert.equal((await capai("u-spva", "M-SLC")).status, 403, "kode Sales tim lain");
+        assert.deepEqual([(await capai("u-admin", "M-TIDAKADA")).body.baris, (await capai("u-admin", "M-SLC")).body.belumTerbaca], [null, 1], "di luar Struktur Tim; faktur cabang B belum terbaca");
+        for (const [kode, tgl] of [["", TGL], ["M-SLA", "2026-02-30"], ["M-SLA", ""]]) assert.equal((await capai("u-admin", kode, tgl)).status, 400, `${kode}|${tgl}`);
+    } finally { await pool.query(`DELETE FROM group_permission WHERE permission_key = 'form_kontrol.view' AND group_id IN ('g-spv', 'g-admin')`); }
 });
 
 // =========================================================================== DDL / migrasi / RBAC
