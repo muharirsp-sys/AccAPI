@@ -1,8 +1,8 @@
 /*
- * Tujuan: Adaptasi idempoten workbook Master Barang lama (Form Fix, Fix Mapping, dan tabel generik) ke model Master Barang AccAPI.
- * Caller: app/api/master-barang/route.ts action adapt_legacy dan script migrasi operasional.
+ * Tujuan: Membaca Form Master Barang yang diisi principal atau Admin (bacaFormFix), dan adaptasi idempoten workbook Master Barang lama (Form Fix, Fix Mapping, dan tabel generik) ke model Master Barang AccAPI.
+ * Caller: app/api/master-barang/route.ts (unggah: bacaFormFix; action adapt_legacy). Uji: ./form.test.ts, ./legacy.test.ts.
  * Dependensi: xlsx, filesystem, domain engine, service persistence, dan Drizzle PostgreSQL.
- * Main Functions: parseLegacyWorkbook, adaptLegacyDirectory.
+ * Main Functions: bacaFormFix, parseLegacyWorkbook, adaptLegacyDirectory.
  * Side Effects: Membaca workbook/folder; adaptLegacyDirectory menulis source runtime dan DB melalui service.
  */
 import { readFile, readdir } from "node:fs/promises";
@@ -11,7 +11,7 @@ import { eq } from "drizzle-orm";
 import * as XLSX from "xlsx";
 import { db } from "@/lib/db";
 import { masterBarang } from "@/db/schema";
-import { codebookKey, normalizePrincipleName, type CodebookEntry, type CodebookLevel, type SourceItem } from "@/lib/master-barang/engine";
+import { codebookKey, kunciForm, normalizePrincipleName, type CodebookEntry, type CodebookLevel, type SourceItem } from "@/lib/master-barang/engine";
 import { appendSource, createMaster, getMasterDetail, principalMasterBarang, updateCodebook } from "@/lib/master-barang/service";
 
 const clean = (value: unknown) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -138,6 +138,72 @@ function parseFormB(matrix: unknown[][], headerRow: number, fileName: string, sh
     return { principleName, principleCode: "", items, codebook: [...codebook.values()], sheetName, headerRow: headerRow + 1, warnings: ["Format Form-B diadaptasi; kode kemasan dinomori ulang dari 1 per KLP.", ...(selected.some((record) => !valueAt(record.row, nameIx)) ? ["Sebagian Nama Pada Principle kosong; adaptor memakai nama legacy dan menandainya untuk review."] : [])] };
 }
 
+/** Letak kolom form master barang. Kode tiap bagian selalu di kanan namanya. */
+function kolomForm(headers: string[], dataRows: unknown[][]) {
+    return {
+        no: indexOf(headers, "NO"), kodePcpl: indexOf(headers, "Kode Pcpl", "Kode Principle", "Item Code", "Kode Barang"),
+        kelompokPcpl: indexOf(headers, "Klp Brg Pcpl", "Kelompok Pcpl", "Kategori"),
+        nama: bestIndex(headers, dataRows, ["Nama Barang Principle", "Nama Barang", "Nama Produk", "Produk", "Nama Win"]),
+        isi: indexOf(headers, "ISI/CTN", "Isi Ctn", "Isi/Karton", "Isi Karton"), ket: indexOf(headers, "Ket. Tambahan / Pembantu", "Keterangan"),
+        satuan: indexOf(headers, "SATUAN Fix Win", "Satuan"), namaPcpl: indexOf(headers, "Nama Pcpl", "Nama Principle", "Principle"),
+        kodePcplWin: nextTo(headers, ["Nama Pcpl", "Nama Principle"]), klp: indexOf(headers, "Nama KLP", "KLP", "Kelompok"),
+        kodeKlp: nextTo(headers, ["Nama KLP"]), sub: indexOf(headers, "Nama Sub KLP", "Sub KLP", "Sub Kategori"),
+        kodeSub: nextTo(headers, ["Nama Sub KLP"]), sub2: indexOf(headers, "Nama Sub KLP2", "Sub KLP2"),
+        kodeSub2: nextTo(headers, ["Nama Sub KLP2"]), aroma: indexOf(headers, "Nama Aroma/Rasa", "Aroma/Rasa", "Variant", "Varian"),
+        kodeAroma: nextTo(headers, ["Nama Aroma/Rasa"]), gramasi: indexOf(headers, "Nama Gramasi atau Jumlah Pack per CTN", "Gramasi"),
+        kodeGramasi: nextTo(headers, ["Nama Gramasi atau Jumlah Pack per CTN"]), kemasan: indexOf(headers, "Nama Jenis Kemasan", "Kemasan"),
+        kodeKemasan: nextTo(headers, ["Nama Jenis Kemasan"]), promo: indexOf(headers, "Nama Promo", "Promo"), kodePromo: nextTo(headers, ["Nama Promo"]),
+        sachet: indexOf(headers, "Gunakan ini apabila item tersebut sachet", "Sachet"), kodeSachet: nextTo(headers, ["Gunakan ini apabila item tersebut sachet"]),
+        golongan: indexOf(headers, "KET. GOLONGAN", "Golongan"), kodeGolongan: nextTo(headers, ["KET. GOLONGAN"]), revisi: indexOf(headers, "Tanda Kode Revisi"),
+        kodeJadi: indexOf(headers, "Kode BARANG Win2", "Kode Barang"), namaJadi: indexOf(headers, "Nama Win", "Nama Barang"),
+    };
+}
+function itemForm(row: unknown[], ix: ReturnType<typeof kolomForm>, sourceRow: number): SourceItem {
+    return {
+        sourceRow, kodePcpl: valueAt(row, ix.kodePcpl), kelompokPcpl: valueAt(row, ix.kelompokPcpl),
+        namaBarang: valueAt(row, ix.nama), isiCtn: valueAt(row, ix.isi), ketTambahan: valueAt(row, ix.ket), satuan: valueAt(row, ix.satuan),
+        klp: valueAt(row, ix.klp), subKlp: valueAt(row, ix.sub), subKlp2: valueAt(row, ix.sub2), aroma: valueAt(row, ix.aroma),
+        gramasi: valueAt(row, ix.gramasi), kemasan: valueAt(row, ix.kemasan), promo: valueAt(row, ix.promo), sachet: valueAt(row, ix.sachet),
+        golongan: valueAt(row, ix.golongan), confidence: 1,
+    };
+}
+
+const LEBAR: Record<CodebookLevel, number> = { klp: 2, sub_klp: 1, sub_klp2: 1, aroma: 2, gramasi: 4, kemasan: 1, promo: 1, sachet: 1, golongan: 1 };
+export type HasilForm = { items: SourceItem[]; sheetName: string; headerRow: number; /** Baris principal lain (contoh dari form asalnya), per kode 2 karakter. */ lain: Record<string, number>; /** Baris yang seluruh isinya sama dengan baris sebelumnya. */ kembar: number };
+/**
+ * Form Master Barang yang sudah diisi: kode yang tertulis dipakai apa adanya, dan baris principal lain dilewati. Hanya lembar "Form Fix" yang dibaca,
+ * karena lembar lainnya biasanya masih berisi principal asal formnya. null = bukan form ini (mis. daftar harga principal), dibaca lewat jalan biasa.
+ */
+export function bacaFormFix(bytes: Buffer, principleCode: string): HasilForm | null {
+    const workbook = XLSX.read(bytes, { type: "buffer", cellDates: false });
+    const sheetName = workbook.SheetNames.find((nama) => headerKey(nama) === "FORMFIX");
+    if (!sheetName) return null;
+    const matrix = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[sheetName], { header: 1, defval: "", raw: false, blankrows: true });
+    const header = findHeader(matrix), headers = header ? matrix[header.row].map(headerKey) : [];
+    if (!header || !headers.includes("NAMAKLP") || !headers.includes("NAMABARANGPRINCIPLE")) return null;
+    const rows = matrix.slice(header.row + 1), ix = kolomForm(headers, rows), items: SourceItem[] = [], lain: Record<string, number> = {}, ada = new Set<string>();
+    let kembar = 0;
+    rows.forEach((row, offset) => {
+        const item = itemForm(row, ix, header.row + offset + 2), milik = upper(valueAt(row, ix.kodePcplWin));
+        if (!item.namaBarang || /^[=#]/.test(item.namaBarang)) return;
+        if (milik && milik !== principleCode) { lain[milik] = (lain[milik] ?? 0) + 1; return; }
+        const kode: SourceItem["kode"] = {}, reviewNotes: string[] = [];
+        for (const [level, kolom, nama] of [["klp", ix.kodeKlp, item.klp], ["sub_klp", ix.kodeSub, item.subKlp], ["sub_klp2", ix.kodeSub2, item.subKlp2], ["aroma", ix.kodeAroma, item.aroma], ["gramasi", ix.kodeGramasi, item.gramasi],
+            ["kemasan", ix.kodeKemasan, item.kemasan], ["promo", ix.kodePromo, item.promo], ["sachet", ix.kodeSachet, item.sachet], ["golongan", ix.kodeGolongan, item.golongan]] as [CodebookLevel, number, string][]) {
+            const tulis = valueAt(row, kolom);
+            if (!nama || !tulis) continue;
+            if (/^\d+$/.test(tulis) && tulis.length <= LEBAR[level]) kode[level] = tulis.padStart(LEBAR[level], "0");
+            else reviewNotes.push(`Kode ${nama} di form tertulis ${tulis}, seharusnya ${LEBAR[level]} angka. Kodenya dihitung ulang.`);
+        }
+        // Isian seperti "-" atau "0" berarti barangnya belum punya kode principal.
+        const baru: SourceItem = { ...item, kodePcpl: /[A-Z1-9]/i.test(item.kodePcpl ?? "") ? item.kodePcpl : "", kode, namaPcpl: valueAt(row, ix.namaPcpl), kodePcplWin: milik, revisi: valueAt(row, ix.revisi), hasilForm: { kode: upper(valueAt(row, ix.kodeJadi)), nama: upper(valueAt(row, ix.namaJadi)) },
+            ...(reviewNotes.length ? { reviewNotes } : {}) }, kunci = kunciForm(baru);
+        if (ada.has(kunci)) { kembar++; return; }
+        ada.add(kunci); items.push(baru);
+    });
+    return { items, sheetName, headerRow: header.row + 1, lain, kembar };
+}
+
 export function parseLegacyWorkbook(bytes: Buffer, fileName: string): ParsedLegacy {
     const workbook = XLSX.read(bytes, { type: "buffer", cellDates: false, cellFormula: true });
     let selected: { sheetName: string; matrix: unknown[][]; header: { row: number; score: number }; rank: number } | null = null;
@@ -164,23 +230,7 @@ export function parseLegacyWorkbook(bytes: Buffer, fileName: string): ParsedLega
     if (!selected) throw new Error("Header item tidak ditemukan pada workbook.");
     const headers = selected.matrix[selected.header.row].map(headerKey);
     if (headers.includes("NAMAPADAPRINCIPLE")) return parseFormB(selected.matrix, selected.header.row, fileName, selected.sheetName);
-    const dataRows = selected.matrix.slice(selected.header.row + 1);
-    const ix = {
-        no: indexOf(headers, "NO"), kodePcpl: indexOf(headers, "Kode Pcpl", "Kode Principle", "Item Code", "Kode Barang"),
-        kelompokPcpl: indexOf(headers, "Klp Brg Pcpl", "Kelompok Pcpl", "Kategori"),
-        nama: bestIndex(headers, dataRows, ["Nama Barang Principle", "Nama Barang", "Nama Produk", "Produk", "Nama Win"]),
-        isi: indexOf(headers, "ISI/CTN", "Isi Ctn", "Isi/Karton", "Isi Karton"), ket: indexOf(headers, "Ket. Tambahan / Pembantu", "Keterangan"),
-        satuan: indexOf(headers, "SATUAN Fix Win", "Satuan"), namaPcpl: indexOf(headers, "Nama Pcpl", "Nama Principle", "Principle"),
-        kodePcplWin: nextTo(headers, ["Nama Pcpl", "Nama Principle"]), klp: indexOf(headers, "Nama KLP", "KLP", "Kelompok"),
-        kodeKlp: nextTo(headers, ["Nama KLP"]), sub: indexOf(headers, "Nama Sub KLP", "Sub KLP", "Sub Kategori"),
-        kodeSub: nextTo(headers, ["Nama Sub KLP"]), sub2: indexOf(headers, "Nama Sub KLP2", "Sub KLP2"),
-        kodeSub2: nextTo(headers, ["Nama Sub KLP2"]), aroma: indexOf(headers, "Nama Aroma/Rasa", "Aroma/Rasa", "Variant", "Varian"),
-        kodeAroma: nextTo(headers, ["Nama Aroma/Rasa"]), gramasi: indexOf(headers, "Nama Gramasi atau Jumlah Pack per CTN", "Gramasi"),
-        kodeGramasi: nextTo(headers, ["Nama Gramasi atau Jumlah Pack per CTN"]), kemasan: indexOf(headers, "Nama Jenis Kemasan", "Kemasan"),
-        kodeKemasan: nextTo(headers, ["Nama Jenis Kemasan"]), promo: indexOf(headers, "Nama Promo", "Promo"), kodePromo: nextTo(headers, ["Nama Promo"]),
-        sachet: indexOf(headers, "Gunakan ini apabila item tersebut sachet", "Sachet"), kodeSachet: nextTo(headers, ["Gunakan ini apabila item tersebut sachet"]),
-        golongan: indexOf(headers, "KET. GOLONGAN", "Golongan"), kodeGolongan: nextTo(headers, ["KET. GOLONGAN"]),
-    };
+    const ix = kolomForm(headers, selected.matrix.slice(selected.header.row + 1));
     const rows = selected.matrix.slice(selected.header.row + 1);
     const items: SourceItem[] = [];
     const codebook = new Map<string, CodebookEntry>();
@@ -189,13 +239,7 @@ export function parseLegacyWorkbook(bytes: Buffer, fileName: string): ParsedLega
         const row = rows[offset];
         const nama = valueAt(row, ix.nama);
         if (!nama || nama.startsWith("=")) continue;
-        const item: SourceItem = {
-            sourceRow: selected.header.row + offset + 2, kodePcpl: valueAt(row, ix.kodePcpl), kelompokPcpl: valueAt(row, ix.kelompokPcpl),
-            namaBarang: nama, isiCtn: valueAt(row, ix.isi), ketTambahan: valueAt(row, ix.ket), satuan: valueAt(row, ix.satuan),
-            klp: valueAt(row, ix.klp), subKlp: valueAt(row, ix.sub), subKlp2: valueAt(row, ix.sub2), aroma: valueAt(row, ix.aroma),
-            gramasi: valueAt(row, ix.gramasi), kemasan: valueAt(row, ix.kemasan), promo: valueAt(row, ix.promo), sachet: valueAt(row, ix.sachet),
-            golongan: valueAt(row, ix.golongan), confidence: 1,
-        };
+        const item = itemForm(row, ix, selected.header.row + offset + 2);
         items.push(item);
         principleName ||= upper(valueAt(row, ix.namaPcpl));
         const candidateCode = upper(valueAt(row, ix.kodePcplWin));
@@ -233,13 +277,13 @@ export async function adaptLegacyDirectory(directory: string, actorId: string) {
             const resmi = await principalMasterBarang({ principleName: parsed.principleName, principleCode: parsed.principleCode || undefined });
             const norm = normalizePrincipleName(resmi.principleName);
             const [existing] = await db.select({ id: masterBarang.id }).from(masterBarang).where(eq(masterBarang.principleNameNorm, norm)).limit(1);
-            const master = existing ? await getMasterDetail(existing.id) : await createMaster({ principleName: parsed.principleName, principleCode: resmi.principleCode, legacyFileName: entry.name }, actorId, true);
+            const master = existing ? await getMasterDetail(existing.id) : await createMaster({ principleName: parsed.principleName, principleCode: resmi.principleCode, legacyFileName: entry.name, awalan: parsed.principleName }, actorId, true);
             if (!master) throw new Error("Gagal membuat/memuat master hasil adaptasi.");
             let detail;
             try {
                 detail = await appendSource({ masterId: master.id, fileName: entry.name, mimeType: "application/vnd.ms-excel", bytes, sourceKind: "legacy_xlsx", extractedItems: parsed.items, extraction: { adapter: "legacy", sheetName: parsed.sheetName, headerRow: parsed.headerRow, warnings: parsed.warnings } }, actorId);
             } catch (error) {
-                if (/sudah pernah diupload/i.test(String(error))) {
+                if (/sudah pernah diunggah/i.test(String(error))) {
                     report.push({ file: entry.name, status: "unchanged", masterId: master.id, items: parsed.items.length });
                     continue;
                 }

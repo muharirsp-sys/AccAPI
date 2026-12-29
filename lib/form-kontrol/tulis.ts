@@ -25,6 +25,8 @@ import { alasanAjuanSah } from "./radius";
 import { KODE_KONDISI, periksaCekOutlet, type CekOutlet } from "./saran-stok";
 import { bagianDiposting, type PilihanPelunasan } from "./susulan";
 import type { AoStatus } from "./types";
+import { STOK_TANPA_TELEPON } from "./telepon";
+import { teleponToko } from "./telepon-db";
 import { UPLOAD_DIR } from "./uploads";
 import { periksaWajahCheckin } from "./wajah-db";
 
@@ -200,6 +202,11 @@ export async function tulisStatus(body: Isi, c: KonteksTulis, aktor: { id: strin
     if (!cekOutlet && !c.susulan && status === "not_order" && reasonCode === TAGIHAN_OD_CODE && existing?.noOrderReasonCode !== TAGIHAN_OD_CODE && body.tertunda !== true) {
         const galat = await tolakAlasanTagihan(custCode, principle);
         if (galat) return { galat };
+    }
+    // Owner 29 Des 2026: kunjungan pertama ke toko memastikan nomor teleponnya. Syaratnya sama dengan item super di bawah; nomor yang gagal dibaca tidak menahan kunjungan.
+    if (body.kunjungan === true && body.tertunda !== true && !c.susulan && reasonCode !== TOKO_TUTUP_CODE && !isKodeNoo(custCode) && !STOK_TANPA_TELEPON.includes(existing?.stokLewat ?? "")
+        && (await teleponToko({ salesCode, custCode, principle, date }).catch(() => null))?.sudah === false) {
+        return tolak(409, "TELEPON_BELUM_DIJAWAB", "Nomor telepon toko ini belum dipastikan. Muat ulang halaman, isi nomornya, lalu simpan hasil kunjungan.");
     }
     // Owner 28 Des 2026: item super dijawab sebelum hasil kunjungan. `kunjungan` = dikirim layar kunjungan; koreksi Admin/SPV, kiriman tertunda, dan susulan tidak ditahan.
     if (body.kunjungan === true && body.tertunda !== true && !c.susulan && !cekOutlet && reasonCode !== TOKO_TUTUP_CODE && !isKodeNoo(custCode) && !STOK_TANPA_TAWAR.includes(existing?.stokLewat ?? "")) {

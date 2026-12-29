@@ -47,6 +47,7 @@ test("nasibLangkah: lebih baru = mengganti, lebih lama = server menang, uang ber
     assert.deepEqual([n(l("stok", "08:05")), n(l("stok", "08:15"))], ["sudah_ada", "ganti"]);
     const tawar = { ...ao, itemSuperPada: new Date(jam("08:10")) };
     assert.deepEqual([n(l("tawaran", "08:05")), n(l("tawaran", "08:05"), tawar), n(l("tawaran", "08:15"), tawar)], ["baru", "sudah_ada", "ganti"]);
+    assert.equal(n(l("telepon", "08:05")), "baru", "kuncinya dari ponsel, jadi menulis ulang aman");
     assert.deepEqual([n(l("ao-control", "08:05")), n(l("ao-control", "08:15"))], ["sudah_ada", "ganti"]);
     assert.equal(n(l("ao-control", "08:05", { tagihan: uang(5) })), "uang_saja");
     assert.equal(n(l("ao-control", "08:05"), { ...ao, status: "not_visited" }), "baru");

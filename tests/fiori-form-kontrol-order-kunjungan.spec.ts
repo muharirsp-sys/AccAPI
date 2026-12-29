@@ -177,7 +177,7 @@ test("Salesman AccAPI: isian order terkunci sampai stok + item super; Kirim orde
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/form-kontrol/visit/C-01/order?salesCode=S-01&principle=CABANG+A&date=${HARI_INI}`, NAV);
     const main = page.locator("main");
-    await expect(main.getByText("Langkah 4 dari 5 · Order · input di AccAPI")).toBeVisible(NAV);
+    await expect(main.getByText("Langkah 5 dari 6 · Order · input di AccAPI")).toBeVisible(NAV);
     await expect(main.getByRole("group", { name: "Pelanggan terpilih" })).toContainText("PELANGGAN A", NAV);
     await expect(main.getByText("Barang belum bisa diisi.")).toBeVisible();
     await expect(main.getByLabel("Cari barang")).toHaveCount(0);
@@ -202,7 +202,7 @@ test("Salesman AccAPI: isian order terkunci sampai stok + item super; Kirim orde
     await kirim.click();
     await page.getByRole("dialog").getByRole("button", { name: "Kirim order" }).click();
     await expect(page).toHaveURL(/\/form-kontrol\/visit\/C-01\?/, NAV);
-    await expect(main.getByText("Langkah 5 dari 5 · Check-out")).toBeVisible(NAV);
+    await expect(main.getByText("Langkah 6 dari 6 · Check-out")).toBeVisible(NAV);
 
     const simpan = postKe(tulis, "/order-kunjungan");
     expect(simpan).toHaveLength(2);

@@ -1,11 +1,14 @@
 /*
  * Tujuan: Domain engine deterministik untuk normalisasi item, Kamus Kode kontekstual, Form Fix, QC, dan kemiripan principal.
  * Caller: lib/master-barang/service.ts, route API Master Barang, dan self-check CLI.
- * Dependensi: node:crypto (hash revisi/challenge); tanpa DB dan tanpa HTTP.
- * Main Functions: generateMasterBarang, findSimilarPrinciples, normalizePrincipleName, runMasterBarangSelfCheck.
+ *   Aturan kode dan nama mengikuti Form Master Barang owner (29 Des 2026): 14 karakter, SCH = kemasan, dan singkatan principal di depan nama
+ *   hanya bila memang dipakai (nama merek saja sudah cukup bila mereknya dikenal).
+ * Dependensi: node:crypto (hash revisi/challenge), lib/pusat-barang/aturan (uraiNama, samaKata); tanpa DB dan tanpa HTTP.
+ * Main Functions: generateMasterBarang, bedaKata, findSimilarPrinciples, normalizePrincipleName, runMasterBarangSelfCheck.
  * Side Effects: Tidak ada pada flow normal; self-check hanya menulis hasil ke stdout.
  */
 import { createHash } from "node:crypto";
+import { samaKata, uraiNama } from "@/lib/pusat-barang/aturan";
 import { breakdownByCode, isWinCode } from "./breakdown";
 
 export type SourceItem = {
@@ -29,6 +32,18 @@ export type SourceItem = {
     promo?: string;
     sachet?: string;
     golongan?: string;
+    /** Tanda Kode Revisi di ujung kode; biasanya kosong. */
+    revisi?: string;
+    /** Singkatan di depan nama barang menurut formnya; tidak ada = memakai awalan master. */
+    namaPcpl?: string;
+    /** Kode 2 karakter principal menurut formnya: baris principal lain di form yang sama tidak ikut (lihat bacaFormFix). */
+    kodePcplWin?: string;
+    /** Kode bagian yang sudah ditulis di form; dipakai apa adanya selama nama bagiannya belum punya kode di Kamus Kode. */
+    kode?: Partial<Record<CodebookLevel, string>>;
+    /** Kode dan nama jadi menurut form, untuk dicocokkan dengan hasil hitungan. */
+    hasilForm?: { kode: string; nama: string };
+    /** Merek dan variannya dibaca dari nama karena sumbernya tidak punya kolom struktur; false = pembagiannya sudah diatur orang. */
+    dariNama?: boolean;
     // Harga (dari price list principal) + margin. Distributor = harga beli MSM; BUJ = harga jual customer.
     hargaDistributorInclude?: number;
     hargaDistributorExclude?: number;
@@ -92,6 +107,7 @@ export type FormFixRow = {
     ketTambahan2: string;
     ketGolongan: string;
     kodeGolongan: string;
+    kodeRevisi: string;
     hargaDistributorInclude: number;
     hargaDistributorExclude: number;
     hargaWholesalerInclude: number;
@@ -123,6 +139,8 @@ export type MasterQc = {
     lowConfidence: number;
     duplicateCodes: number;
     gramasiNearDup: number;
+    /** Temuan nama dan kode yang harus dipastikan orang; diisi ./service sesudah dibandingkan dengan Accurate. */
+    perluPasti?: number;
     issues: QcIssue[];
 };
 
@@ -147,9 +165,9 @@ export const FORM_FIX_COLUMNS: Array<{ key: keyof FormFixRow; label: string }> =
     // Label ekspor = "Kode Barang"/"Nama Barang" (sama seperti master legacy) supaya file
     // hasil ekspor langsung terbaca parser /summary. "Kode BARANG Win2"/"Nama Win" = nama lama.
     { key: "kodeBarangWin2", label: "Kode Barang" },
-    { key: "len15", label: "LEN 15" },
+    { key: "len15", label: "Panjang Kode" },
     { key: "namaWin", label: "Nama Barang" },
-    { key: "len50", label: "LEN 55" },
+    { key: "len50", label: "Panjang Nama" },
     { key: "namaPcpl", label: "Nama Pcpl" },
     { key: "kodePcplWin", label: "kode  2 Digit (hrf+No)" },
     { key: "namaKlp", label: "Nama KLP" },
@@ -171,6 +189,7 @@ export const FORM_FIX_COLUMNS: Array<{ key: keyof FormFixRow; label: string }> =
     { key: "ketTambahan2", label: "KET TAMBAHAN2" },
     { key: "ketGolongan", label: "KET. GOLONGAN" },
     { key: "kodeGolongan", label: "kode  1 Digit (Nomor)" },
+    { key: "kodeRevisi", label: "Tanda Kode Revisi" },
     { key: "hargaDistributorInclude", label: "Harga Distributor (Incl PPN)" },
     { key: "hargaDistributorExclude", label: "Harga Distributor (Excl PPN)" },
     { key: "hargaWholesalerInclude", label: "Harga Wholesaler (Incl PPN)" },
@@ -203,7 +222,7 @@ function tokens(value: string): string[] {
     return normalizeKey(value).split(" ").filter(Boolean);
 }
 
-function damerau(a: string, b: string): number {
+export function damerau(a: string, b: string): number {
     const rows = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
     for (let i = 0; i <= a.length; i++) rows[i][0] = i;
     for (let j = 0; j <= b.length; j++) rows[0][j] = j;
@@ -256,10 +275,10 @@ function gramasiCode(value: string): string {
     if (!match) return "0001";
     const number = Number(match[1].replace(",", "."));
     const unit = match[2];
-    if (unit === "KG" || unit === "L" || unit === "LTR" || unit === "LT") {
-        return `1${String(Math.round(number)).padStart(3, "0")}`.slice(-4);
-    }
-    return String(Math.max(0, Math.round(number))).padStart(4, "0").slice(-4);
+    // Kebiasaan di Accurate: pecahan dibuang (4,5 GR = 0004), kecuali di bawah satu (0,3 GR = 0003).
+    const bulat = number < 1 ? Math.round(number * 10) : Math.floor(number);
+    if (unit === "KG" || unit === "L" || unit === "LTR" || unit === "LT") return `1${String(bulat).padStart(3, "0")}`.slice(-4);
+    return String(bulat).padStart(4, "0").slice(-4);
 }
 
 function inferKemasan(item: SourceItem): string {
@@ -290,10 +309,14 @@ function golonganFor(gramasi: string): string {
     return "PACK";
 }
 
-function canonicalSource(items: SourceItem[]): SourceItem[] {
+/** Baris form hanya dianggap kembar bila seluruh isinya sama: satu kode principal bisa dipakai beberapa varian atau ukuran. */
+export const kunciForm = (item: SourceItem) => JSON.stringify({ ...item, namaBarang: upper(item.namaBarang), sourceRow: 0 });
+
+/** `tersimpan` barang pertama sudah ada di master dan tidak pernah dibuang; yang kembar hanya dibuang dari berkas yang baru dibaca. */
+function canonicalSource(items: SourceItem[], tersimpan: number): SourceItem[] {
     const seen = new Set<string>();
     return items.map((item) => ({ ...item, namaBarang: upper(item.namaBarang) }))
-        .filter((item) => {
+        .filter((item, urutan) => {
             if (!item.namaBarang) return false;
             // Keputusan user 2026-07-20: bila Kode Barang principal ada, dedup pakai kode+isi saja.
             // Nama sengaja DIBUANG dari kunci — hasil ekstraksi legacy sering kotor untuk baris yang
@@ -306,11 +329,12 @@ function canonicalSource(items: SourceItem[]): SourceItem[] {
             // beda item (mis. "...010" vs "...010B" untuk baris bonus "B>"), jangan dilebur.
             const kode = upper(item.kodeWin) || upper(item.kodePcpl);
             const gram = inferGramasi(item);
-            const key = kode
+            const umum = kode
                 ? `${kode}|${clean(item.isiCtn)}`
                 : `|${item.namaBarang}|${clean(item.isiCtn)}|${normGram(gram) || gram}`;
-            if (seen.has(key)) return false;
-            seen.add(key);
+            const key = item.kode ? kunciForm(item) : umum;
+            if (urutan >= tersimpan && seen.has(key)) return false;
+            seen.add(key).add(umum); // daftar harga tidak menambah barang yang sudah ada dari form
             return true;
         });
 }
@@ -418,23 +442,53 @@ function alignSourceItems(items: SourceItem[]): SourceItem[] {
     });
 }
 
+const RE_ISI_KRT = /\bX\s*\d+\b/g;
+const KATA_KEMASAN = /\b(SACHET|SCH|POUCH|PCH|BOTTLE|BOTOL|BTL|CAN|KALENG|KLG|JAR|CUP|BAG|BOX|TUBE|PACK|PCS|KRT|CTN)\b/g;
+/**
+ * Daftar principal yang hanya punya nama barang: tanpa ini semua varian mendapat kode yang sama dan katanya hilang dari nama. Merek = kata pertama
+ * (atau kelompok principal), variannya = sisa katanya. Ditandai `dariNama` supaya pembagiannya diperiksa orang.
+ */
+function uraiDariNama(items: SourceItem[]): SourceItem[] {
+    return items.map((item) => {
+        if (item.kode || item.dariNama === false || isWinCode(item.kodeWin || item.kodePcpl || "") || [item.subKlp, item.subKlp2, item.aroma].some((x) => clean(x))) return item;
+        const kata = upper(item.namaBarang).replace(GRAM_RE, " ").replace(RE_ISI_KRT, " ").replace(KATA_KEMASAN, " ").replace(/\s+/g, " ").trim().split(" ").filter((x) => /[A-Z0-9]/.test(x) || x === "+" || x === "&");
+        const klp = upper(item.klp) || upper(item.kelompokPcpl) || kata[0] || "", milik = new Set(klp.split(" "));
+        return klp ? { ...item, klp, aroma: kata.filter((x) => !milik.has(x)).join(" "), dariNama: true } : item;
+    });
+}
+
 function makeAssigner(seed: CodebookEntry[]) {
-    const entries = new Map(seed.map((entry) => [entry.key, { ...entry, generated: false }]));
+    const entries = new Map(seed.map((entry) => [entry.key, { ...entry }])), dipakai = new Set<string>();
     return {
-        get(level: CodebookLevel, scope: string, sourceName: string, width: number, explicitCode?: string) {
+        /** `form` = kode yang tertulis di form, `bawaan` = kode tetap bila form tidak menulisnya. */
+        get(level: CodebookLevel, scope: string, sourceName: string, width: number, form?: string, bawaan?: string) {
             const raw = upper(sourceName);
-            const key = codebookKey(level, scope, raw);
+            const key = codebookKey(level, scope, raw), pertama = !dipakai.has(key);
+            dipakai.add(key);
             const current = entries.get(key);
+            // Kode yang dibetulkan di form menggantikan hitungan lama. Yang diubah orang di Kamus Kode (generated false) tetap, dan bedanya terlihat di Pemeriksaan.
+            if (current && pertama && form && current.generated && current.code !== form) current.code = form;
             if (current) return current;
             const used = [...entries.values()].filter((entry) => entry.level === level && normalizeKey(entry.scope) === normalizeKey(scope));
             const max = used.reduce((value, entry) => Math.max(value, Number.parseInt(entry.code, 10) || 0), 0);
-            const code = explicitCode || String(max + 1).padStart(width, "0");
+            const code = form || bawaan || String(max + 1).padStart(width, "0");
             const created = { key, level, scope: upper(scope), sourceName: raw, name: raw, code, generated: true } satisfies CodebookEntry;
             entries.set(key, created);
             return created;
         },
-        values: () => [...entries.values()].sort((a, b) => `${a.level}|${a.scope}|${a.code}`.localeCompare(`${b.level}|${b.scope}|${b.code}`)),
+        // Kode yang barangnya sudah dibagi ulang atau dibuang tidak ikut, supaya nomornya bisa dipakai lagi.
+        values: () => [...entries.values()].filter((entry) => dipakai.has(entry.key)).sort((a, b) => `${a.level}|${a.scope}|${a.code}`.localeCompare(`${b.level}|${b.scope}|${b.code}`)),
     };
+}
+
+const LABEL_TINGKAT_KODE: Record<CodebookLevel, string> = { klp: "KLP", sub_klp: "Sub KLP", sub_klp2: "Sub KLP2", aroma: "aroma", gramasi: "gramasi", kemasan: "kemasan", promo: "promo", sachet: "sachet", golongan: "golongan" };
+/** Kode barang: principal 2, KLP 2, sub 1, sub kedua 1, varian 2, ukuran 4, kemasan 1, promo atau sachet 1. Huruf revisi menambah satu. */
+export const KODE_PANJANG = 14;
+
+/** Kata yang ada di satu nama saja; singkatan (SHMP dan SHAMPOO) dihitung sama. Ukuran, isi, dan satuan kemasan tidak ikut dibandingkan. */
+export function bedaKata(principal: string, barang: string): { hilang: string[]; tambahan: string[] } {
+    const kata = (nama: string) => uraiNama(nama).kata.filter((x) => !/^X?\d+$/.test(x)), a = kata(principal), b = kata(barang), pasang = (x: string, daftar: string[]) => daftar.some((y) => samaKata(x, y));
+    return { hilang: a.filter((x) => !pasang(x, b)), tambahan: b.filter((x) => !pasang(x, a)) };
 }
 
 function buildQc(rows: FormFixRow[], codebook: CodebookEntry[], source: SourceItem[]): MasterQc {
@@ -443,8 +497,8 @@ function buildQc(rows: FormFixRow[], codebook: CodebookEntry[], source: SourceIt
     const codes = new Map<string, number[]>();
     rows.forEach((row) => {
         if (!row.namaBarangPrinciple) issues.push({ severity: "error", code: "NAME_REQUIRED", row: row.no, message: "Nama Barang Principle kosong." });
-        if (row.len50 > NAMA_WIN_MAX) issues.push({ severity: "warning", code: "LEN50_REVIEW", row: row.no, message: `Nama Win ${row.len50} karakter (maks ${NAMA_WIN_MAX}); periksa, atau setujui sekaligus.` });
-        if (row.len15 !== 15) issues.push({ severity: "warning", code: "CODE_LENGTH", row: row.no, message: `Kode barang ${row.len15} digit; target struktur 15.` });
+        if (row.len50 > NAMA_WIN_MAX) issues.push({ severity: "warning", code: "LEN50_REVIEW", row: row.no, message: `Nama barang ${row.len50} karakter, lebih dari ${NAMA_WIN_MAX}. Singkatkan, atau setujui sekaligus.` });
+        if (row.len15 !== KODE_PANJANG + row.kodeRevisi.length) issues.push({ severity: "error", code: "CODE_LENGTH", row: row.no, message: `Kode barang ${row.len15} karakter, seharusnya ${KODE_PANJANG}. Perbaiki kode bagiannya di Kamus Kode.` });
         if (row.confidence < 0.8) issues.push({ severity: "warning", code: "LOW_CONFIDENCE", row: row.no, message: "Hasil ekstraksi dokumen perlu review." });
         const same = codes.get(row.kodeBarangWin2) ?? [];
         same.push(row.no); codes.set(row.kodeBarangWin2, same);
@@ -452,14 +506,31 @@ function buildQc(rows: FormFixRow[], codebook: CodebookEntry[], source: SourceIt
     for (const [code, rowNos] of codes) {
         if (code && rowNos.length > 1) issues.push({ severity: "error", code: "DUPLICATE_CODE", row: rowNos[0], message: `Kode ${code} dipakai baris ${rowNos.join(", ")}.` });
     }
-    const cbCodes = new Map<string, string>();
+    const names = new Map<string, number[]>();
+    rows.forEach((row) => names.set(row.namaWin, [...names.get(row.namaWin) ?? [], row.no]));
+    for (const [name, rowNos] of names) if (name && rowNos.length > 1) issues.push({ severity: "error", code: "DUPLICATE_NAME", row: rowNos[0], message: `Nama "${name}" dipakai baris ${rowNos.join(", ")}.` });
+    const pcpl = new Map<string, number[]>();
+    rows.forEach((row) => pcpl.set(upper(row.kodePcpl), [...pcpl.get(upper(row.kodePcpl)) ?? [], row.no]));
+    for (const [kode, rowNos] of pcpl) if (kode && rowNos.length > 1) issues.push({ severity: "warning", code: "KODE_PCPL_GANDA", row: rowNos[0], message: `Kode principal ${kode} dipakai baris ${rowNos.join(", ")}. Pastikan barangnya memang berbeda, bukan barang lama yang sudah diganti.` });
+    const cbCodes = new Map<string, CodebookEntry>();
     for (const entry of codebook) {
         const scoped = `${entry.level}|${normalizeKey(entry.scope)}|${entry.code}`;
         const previous = cbCodes.get(scoped);
-        if (previous && previous !== entry.key) issues.push({ severity: "error", code: "CODEBOOK_COLLISION", message: `Kamus ${entry.level} scope ${entry.scope}: kode ${entry.code} ganda.` });
-        cbCodes.set(scoped, entry.key);
-        if (entry.code.length !== codeWidths[entry.level]) issues.push({ severity: "error", code: "CODEBOOK_WIDTH", message: `Kamus ${entry.level} scope ${entry.scope}: kode ${entry.code || "(kosong)"} harus ${codeWidths[entry.level]} digit.` });
+        if (previous && previous.key !== entry.key) issues.push({ severity: "error", code: "CODEBOOK_COLLISION", message: `Kode ${LABEL_TINGKAT_KODE[entry.level]} ${entry.code} dipakai dua nama: "${previous.name}" dan "${entry.name}". Ganti salah satunya di Kamus Kode.` });
+        cbCodes.set(scoped, entry);
+        if (entry.code.length !== codeWidths[entry.level]) issues.push({ severity: "error", code: "CODEBOOK_WIDTH", message: `Kode ${LABEL_TINGKAT_KODE[entry.level]} "${entry.name}" ${entry.code ? `tertulis ${entry.code}` : "masih kosong"}, seharusnya ${codeWidths[entry.level]} angka.` });
     }
+    source.forEach((item, index) => {
+        const row = rows[index], beda = bedaKata(row.namaBarangPrinciple, row.namaPcpl ? row.namaWin.slice(row.namaPcpl.length) : row.namaWin);
+        // Nama pada form dibuat dengan tangan: kata yang tertukar di sini menjadi nama yang salah di Accurate dan di faktur.
+        if (beda.hilang.length || beda.tambahan.length) issues.push({ severity: "warning", code: "NAMA_BEDA", row: row.no, message: `Nama barang berbeda dari nama principal. ${[
+            beda.hilang.length ? `Tidak ikut: ${beda.hilang.join(", ")}` : "", beda.tambahan.length ? `Tidak ada di nama principal: ${beda.tambahan.join(", ")}` : ""].filter(Boolean).join(". ")}.` });
+        const form = item.hasilForm;
+        if (form?.kode && form.kode !== row.kodeBarangWin2) issues.push({ severity: "warning", code: "FORM_BEDA", row: row.no, message: `Kode di form ${form.kode}, hasil hitungan ${row.kodeBarangWin2}.` });
+        if (form?.nama && upper(form.nama) !== row.namaWin) issues.push({ severity: "warning", code: "FORM_BEDA", row: row.no, message: `Nama di form "${upper(form.nama)}", hasil hitungan "${row.namaWin}".` });
+    });
+    const dariNama = source.filter((item) => item.dariNama).length;
+    if (dariNama) issues.push({ severity: "warning", code: "DARI_NAMA", message: `${dariNama} barang tidak punya kolom merek dan varian, jadi dibagi dari namanya. Periksa pembagiannya di Form Fix.` });
     source.forEach((item, index) => (item.reviewNotes ?? []).forEach((message) => issues.push({ severity: "warning", code: "SOURCE_REVIEW", row: index + 1, message })));
     // Deteksi item nama sama dengan gramasi mirip (beda <30%), mis. 850 vs 825 GR / 75 vs 68 GR.
     // Perubahan gramasi produk lama sering terjadi; minta konfirmasi supaya bukan duplikat tak sengaja.
@@ -507,36 +578,34 @@ function buildQc(rows: FormFixRow[], codebook: CodebookEntry[], source: SourceIt
     };
 }
 
-export function generateMasterBarang(principleName: string, principleCode: string, incoming: SourceItem[], seedCodebook: CodebookEntry[] = []): GeneratedMaster {
-    const namePcpl = upper(principleName);
+export function generateMasterBarang(principleName: string, principleCode: string, incoming: SourceItem[], seedCodebook: CodebookEntry[] = [], awalan = "", tersimpan = 0): GeneratedMaster {
+    const namePcpl = upper(principleName), depan = upper(awalan);
     const codePcpl = upper(principleCode);
     if (!namePcpl) throw new Error("Nama Principle wajib diisi.");
     if (!/^[A-Z0-9]{2}$/.test(codePcpl)) throw new Error("Kode Principle Win wajib tepat 2 karakter huruf/angka.");
-    const sourceItems = alignSourceItems(enrichFromWinCode(canonicalSource(incoming), namePcpl));
+    const sourceItems = uraiDariNama(alignSourceItems(enrichFromWinCode(canonicalSource(incoming, tersimpan), depan || namePcpl)));
     const assigner = makeAssigner(seedCodebook);
     const formRows: FormFixRow[] = sourceItems.map((item, index) => {
         const klpSource = inferKlp(item);
-        const klp = assigner.get("klp", namePcpl, klpSource, 2);
-        const sub = assigner.get("sub_klp", klp.sourceName, upper(item.subKlp), 1, clean(item.subKlp) ? undefined : "0");
-        const sub2 = assigner.get("sub_klp2", `${klp.sourceName}|${sub.sourceName}`, upper(item.subKlp2), 1, clean(item.subKlp2) ? undefined : "0");
-        const aroma = assigner.get("aroma", `${klp.sourceName}|${sub.sourceName}|${sub2.sourceName}`, upper(item.aroma), 2, clean(item.aroma) ? undefined : "00");
+        const k = item.kode ?? {};
+        const klp = assigner.get("klp", namePcpl, klpSource, 2, k.klp);
+        const sub = assigner.get("sub_klp", klp.sourceName, upper(item.subKlp), 1, k.sub_klp, clean(item.subKlp) ? undefined : "0");
+        const sub2 = assigner.get("sub_klp2", `${klp.sourceName}|${sub.sourceName}`, upper(item.subKlp2), 1, k.sub_klp2, clean(item.subKlp2) ? undefined : "0");
+        const aroma = assigner.get("aroma", `${klp.sourceName}|${sub.sourceName}|${sub2.sourceName}`, upper(item.aroma), 2, k.aroma, clean(item.aroma) ? undefined : "00");
         const gramasiSource = inferGramasi(item);
-        const gramasi = assigner.get("gramasi", `${klp.sourceName}|${sub.sourceName}|${sub2.sourceName}|${aroma.sourceName}`, gramasiSource, 4, gramasiCode(gramasiSource));
+        const gramasi = assigner.get("gramasi", `${klp.sourceName}|${sub.sourceName}|${sub2.sourceName}|${aroma.sourceName}`, gramasiSource, 4, k.gramasi, gramasiCode(gramasiSource));
         // Sesuai instruksi: nomor kemasan kontekstual per KLP, selalu mulai 1; bukan kamus global.
-        const kemasan = assigner.get("kemasan", klp.sourceName, inferKemasan(item), 1);
-        const promo = assigner.get("promo", klp.sourceName, upper(item.promo), 1, clean(item.promo) ? undefined : "0");
-        const isSachet = /\b(SACHET|SCH)\b/.test(`${upper(item.sachet)} ${upper(item.namaBarang)}`);
-        const sachet = isSachet
-            ? assigner.get("sachet", klp.sourceName, "SACHET", 1, "1")
-            : { name: "", code: "" };
+        const kemasan = assigner.get("kemasan", klp.sourceName, inferKemasan(item), 1, k.kemasan);
+        const promo = assigner.get("promo", klp.sourceName, upper(item.promo), 1, k.promo, clean(item.promo) ? undefined : "0");
+        // SCH biasa ditulis sebagai kemasan. Kolom sachet hanya untuk barang yang memang diisi di sana, dan kodenya menggantikan kode promo.
+        const sachet = clean(item.sachet) ? assigner.get("sachet", klp.sourceName, upper(item.sachet), 1, k.sachet) : { name: "", code: "" };
         const golonganName = upper(item.golongan) || golonganFor(gramasi.name);
-        const golongan = assigner.get("golongan", namePcpl, golonganName, 1);
-        const revisionCode = "0";
-        const kodeBarang = isSachet
-            ? `${codePcpl}${klp.code}${sub.code}${sub2.code}${aroma.code}${gramasi.code}${kemasan.code}${sachet.code}`
-            : `${codePcpl}${klp.code}${sub.code}${sub2.code}${aroma.code}${gramasi.code}${kemasan.code}${promo.code}${revisionCode}`;
+        const golongan = assigner.get("golongan", namePcpl, golonganName, 1, clean(item.golongan) ? k.golongan : undefined);
+        const revisi = upper(item.revisi).replace(/[^A-Z0-9]/g, "").slice(0, 1), awal = item.namaPcpl === undefined ? depan : upper(item.namaPcpl);
+        const kodeBarang = `${codePcpl}${klp.code}${sub.code}${sub2.code}${aroma.code}${gramasi.code}${kemasan.code}${sachet.code || promo.code}${revisi}`;
         const isi = clean(item.isiCtn) || "1";
-        const namaWin = [namePcpl, klp.name, sub.name, sub2.name, aroma.name, gramasi.name, "X", isi, sachet.name, kemasan.name, promo.name, upper(item.ketTambahan)]
+        // Kolom pembantu sering berisi barcode; angka sepanjang itu tidak pernah menjadi bagian nama.
+        const namaWin = [awal, klp.name, sub.name, sub2.name, aroma.name, gramasi.name, "X", isi, sachet.name, kemasan.name, promo.name, /^\d{8,}$/.test(clean(item.ketTambahan)) ? "" : upper(item.ketTambahan)]
             .filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
         return {
             no: index + 1,
@@ -544,12 +613,12 @@ export function generateMasterBarang(principleName: string, principleCode: strin
             isiCtn: isi, ketTambahan: upper(item.ketTambahan), satuanFixWin: upper(item.satuan) || kemasan.name,
             namaKelompokWin: [klp.name, sub.name].filter(Boolean).join(" "), kodeKelompokWin: `${codePcpl}${klp.code}${sub.code}`,
             kodeBarangWin2: kodeBarang, len15: kodeBarang.length, namaWin, len50: namaWin.length,
-            namaPcpl: namePcpl, kodePcplWin: codePcpl, namaKlp: klp.name, kodeKlp: klp.code,
+            namaPcpl: awal, kodePcplWin: codePcpl, namaKlp: klp.name, kodeKlp: klp.code,
             namaSubKlp: sub.name, kodeSubKlp: sub.code, namaSubKlp2: sub2.name, kodeSubKlp2: sub2.code,
             namaAroma: aroma.name, kodeAroma: aroma.code, namaGramasi: gramasi.name, kodeGramasi: gramasi.code,
             namaKemasan: kemasan.name, kodeKemasan: kemasan.code, namaPromo: promo.name, kodePromo: promo.code,
             namaSachet: sachet.name, kodeSachet: sachet.code, ketTambahan2: upper(item.ketTambahan),
-            ketGolongan: golongan.name, kodeGolongan: golongan.code,
+            ketGolongan: golongan.name, kodeGolongan: golongan.code, kodeRevisi: revisi,
             hargaDistributorInclude: Number(item.hargaDistributorInclude ?? 0) || 0,
             hargaDistributorExclude: Number(item.hargaDistributorExclude ?? 0) || 0,
             hargaWholesalerInclude: Number(item.hargaWholesalerInclude ?? 0) || 0,
@@ -584,19 +653,19 @@ export function runMasterBarangSelfCheck(): void {
     ok(result.formRows[2].kodeKemasan === "1", "kemasan KLP baru reset ke 1");
     ok(result.formRows.every((row) => row.kodeSachet === ""), "kode sachet kosong untuk item non-sachet");
     const sachet = generateMasterBarang("MSM", "M9", [{ namaBarang: "Minuman Sachet 20 GR", isiCtn: 12, klp: "MINUMAN", kemasan: "SCH" }]);
-    ok(sachet.formRows[0].kodeSachet === "1" && sachet.formRows[0].namaSachet === "SACHET", "kode sachet hanya untuk item sachet");
+    ok(sachet.formRows[0].kodeSachet === "" && sachet.formRows[0].namaKemasan === "SCH", "SCH adalah kemasan, bukan kolom sachet");
     const overflow = generateMasterBarang("MSM", "M9", Array.from({ length: 10 }, (_, index) => ({ namaBarang: `Item ${index + 1} 10 GR`, klp: "TES", kemasan: `K${index + 1}` })));
     ok(overflow.qc.issues.some((issue) => issue.code === "CODEBOOK_WIDTH"), "kapasitas kode 1 digit diblokir QC");
     ok(result.formRows.every((row) => row.kodePcplWin === "M9"), "kode principal konsisten");
     ok(principalSimilarity("PT MSM Indonesia", "MSM") > 0.9, "kemiripan principal terdeteksi");
     // namaWin = "MSM <klp> 10 GR X 1 PCS" -> panjang tetap 18 + panjang klp; dipakai untuk
     // menguji batas NAMA_WIN_MAX persis di 55/56, bukan sekadar pendek vs panjang.
-    const lenRow = (klpChars: number) => generateMasterBarang("MSM", "M9", [{ namaBarang: "Item Tes 10 GR", klp: "A".repeat(klpChars), kemasan: "PCS", isiCtn: 1 }]).formRows[0];
+    const lenRow = (klpChars: number) => generateMasterBarang("MSM", "M9", [{ namaBarang: "Item Tes 10 GR", klp: "A".repeat(klpChars), subKlp: "", aroma: "", kode: {}, kemasan: "PCS", isiCtn: 1 }], [], "MSM").formRows[0];
     const atLimit = lenRow(NAMA_WIN_MAX - 18), overLimit = lenRow(NAMA_WIN_MAX - 17);
     ok(atLimit.len50 === NAMA_WIN_MAX, `panjang batas harus ${NAMA_WIN_MAX}, dapat ${atLimit.len50}`);
     ok(overLimit.len50 === NAMA_WIN_MAX + 1, `panjang lewat batas harus ${NAMA_WIN_MAX + 1}, dapat ${overLimit.len50}`);
-    ok(!generateMasterBarang("MSM", "M9", [{ namaBarang: "Item Tes 10 GR", klp: "A".repeat(NAMA_WIN_MAX - 18), kemasan: "PCS", isiCtn: 1 }]).qc.issues.some((issue) => issue.code === "LEN50_REVIEW"), `nama tepat ${NAMA_WIN_MAX} karakter tidak diflag`);
-    ok(generateMasterBarang("MSM", "M9", [{ namaBarang: "Item Tes 10 GR", klp: "A".repeat(NAMA_WIN_MAX - 17), kemasan: "PCS", isiCtn: 1 }]).qc.issues.some((issue) => issue.code === "LEN50_REVIEW"), `nama ${NAMA_WIN_MAX + 1} karakter diflag LEN50_REVIEW`);
+    ok(!generateMasterBarang("MSM", "M9", [{ namaBarang: "Item Tes 10 GR", klp: "A".repeat(NAMA_WIN_MAX - 18), subKlp: "", aroma: "", kode: {}, kemasan: "PCS", isiCtn: 1 }], [], "MSM").qc.issues.some((issue) => issue.code === "LEN50_REVIEW"), `nama tepat ${NAMA_WIN_MAX} karakter tidak diflag`);
+    ok(generateMasterBarang("MSM", "M9", [{ namaBarang: "Item Tes 10 GR", klp: "A".repeat(NAMA_WIN_MAX - 17), subKlp: "", aroma: "", kode: {}, kemasan: "PCS", isiCtn: 1 }], [], "MSM").qc.issues.some((issue) => issue.code === "LEN50_REVIEW"), `nama ${NAMA_WIN_MAX + 1} karakter diflag LEN50_REVIEW`);
     console.log("master-barang self-check OK");
 }
 

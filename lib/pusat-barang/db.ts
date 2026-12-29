@@ -3,7 +3,7 @@
  *   generasi kemasan, ganti nama sesudah stok lama habis, serta katalog dan hubungan antar produk.
  * Caller: app/api/pusat-barang/route.ts, app/api/pusat-barang/katalog/route.ts, instrumentation.ts (mulaiJadwalGantiNama). Uji: ./pusat-barang-pg.test.ts.
  * Dependensi: lib/db, db/schema, ./aturan, ./accurate (hanya ganti nama), ./katalog (tipe), lib/principal/pemakai (nama resmi).
- * Main Functions: ringkasan, cariKode, cekBarang, mappingRusak, gantiKode, hapusMapping, buatSementara, putusSementara, buatKemasan, putusKemasan, usulGanti, putusGanti, catatSisa,
+ * Main Functions: ringkasan, cariKode, barangAccurate (juga dipakai lib/master-barang), cekBarang, mappingRusak, gantiKode, hapusMapping, buatSementara, putusSementara, buatKemasan, putusKemasan, usulGanti, putusGanti, catatSisa,
  *   jalankanGanti, periksaLagi, putaranGantiNama, imporKatalog, putusKelompok, putusRelasi.
  * Side Effects: tulis tabel barang_* dan principal_mapping (kind item); jalankanGanti menulis nama barang ke Accurate (zona bahaya AGENTS §3). Setiap perubahan dicatat di barang_log.
  */
@@ -56,17 +56,22 @@ export async function cariKode(q: string): Promise<PilihanBarang[]> {
 }
 
 // ---- cek barang baru
-export async function cekBarang(baru: BarangBaru & { principal: string }) {
-    if (teks(baru.nama).length < 3 && !rapiBarcode(baru.barcode) && !rapiKode(baru.kodePrincipal)) return tolak(400, "ISI_KURANG", "Isi nama barang, barcode, atau kode principal.");
-    if (baru.barcode.trim() && !rapiBarcode(baru.barcode)) return tolak(400, "BARCODE_SALAH", "Barcode harus 8 sampai 14 angka.");
+/** Semua barang Accurate beserta barcode, kode principal yang sudah terhubung, dan isi kartonnya. */
+export async function barangAccurate(principal: string): Promise<BarangAda[]> {
     const semua = await baris<Omit<BarangAda, "barcode" | "kodeResmi"> & { upc: string | null; kode: string[] | null; kodeKemasan: string[] | null; bcKemasan: string[] | null }>(sql`
-        WITH m AS (SELECT target_code, array_agg(source_code) AS kode FROM principal_mapping WHERE kind = 'item' AND ${P(sql`principal`)} = ${P(sql`${baru.principal}`)} GROUP BY 1),
-            k AS (SELECT item_no, array_agg(kode_principal) FILTER (WHERE ${P(sql`principal`)} = ${P(sql`${baru.principal}`)}) AS kode, array_agg(barcode) FILTER (WHERE barcode <> '') AS bc FROM barang_kemasan WHERE status = 'sah' GROUP BY 1)
+        WITH m AS (SELECT target_code, array_agg(source_code) AS kode FROM principal_mapping WHERE kind = 'item' AND ${P(sql`principal`)} = ${P(sql`${principal}`)} GROUP BY 1),
+            k AS (SELECT item_no, array_agg(kode_principal) FILTER (WHERE ${P(sql`principal`)} = ${P(sql`${principal}`)}) AS kode, array_agg(barcode) FILTER (WHERE barcode <> '') AS bc FROM barang_kemasan WHERE status = 'sah' GROUP BY 1)
         SELECT i.no, i.name AS nama, i.suspended AS nonaktif, i.quantity AS stok, nullif(i."unitPrice", 0) AS harga, CASE WHEN i.unit2_name = 'KRT' AND i.ratio2 > 0 THEN i.ratio2 END AS isi,
             i.upc_no AS upc, m.kode, k.kode AS "kodeKemasan", k.bc AS "bcKemasan"
         FROM item i LEFT JOIN m ON m.target_code = i.no LEFT JOIN k ON k.item_no = i.no`);
-    const hasil = cariMirip(baru, semua.map((x) => ({ ...x, kodeResmi: [...x.kode ?? [], ...x.kodeKemasan ?? []], barcode: [x.upc ?? "", ...x.bcKemasan ?? []].filter(Boolean) })));
-    return { diperiksa: semua.length, berbarcode: semua.filter((x) => x.upc || x.bcKemasan?.length).length, hasil };
+    return semua.map(({ upc, kode, kodeKemasan, bcKemasan, ...x }) => ({ ...x, kodeResmi: [...kode ?? [], ...kodeKemasan ?? []], barcode: [upc ?? "", ...bcKemasan ?? []].filter(Boolean) }));
+}
+
+export async function cekBarang(baru: BarangBaru & { principal: string }) {
+    if (teks(baru.nama).length < 3 && !rapiBarcode(baru.barcode) && !rapiKode(baru.kodePrincipal)) return tolak(400, "ISI_KURANG", "Isi nama barang, barcode, atau kode principal.");
+    if (baru.barcode.trim() && !rapiBarcode(baru.barcode)) return tolak(400, "BARCODE_SALAH", "Barcode harus 8 sampai 14 angka.");
+    const semua = await barangAccurate(baru.principal);
+    return { diperiksa: semua.length, berbarcode: semua.filter((x) => x.barcode.length).length, hasil: cariMirip(baru, semua) };
 }
 
 // ---- mapping

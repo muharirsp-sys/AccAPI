@@ -2871,6 +2871,29 @@ export const tawaranItemSuper = pgTable("tawaran_item_super", {
 ]);
 
 /**
+ * Nomor telepon toko yang dikonfirmasi Sales saat kunjungan (owner 29 Des 2026; 0096). Hanya bertambah: nomor yang berlaku = baris terakhir yang bernomor.
+ * `id` dari ponsel, jadi kiriman ulang aman. Belum ditulis ke Accurate.
+ */
+export const tokoTelepon = pgTable("toko_telepon", {
+    id: uuid("id").primaryKey(),
+    /** Kode toko tanpa akhiran divisi. */
+    kodeToko: text("kode_toko").notNull(),
+    custCode: text("cust_code").notNull(),
+    salesCode: text("sales_code").notNull(),
+    principle: text("principle").notNull(),
+    tanggal: date("tanggal").notNull(),
+    status: text("status").$type<"benar" | "ganti" | "baru" | "belum">().notNull(),
+    /** Kanonik 08… atau 0 + kode kota (lib/form-kontrol/telepon periksaNomor); null hanya bila status "belum". */
+    nomor: text("nomor"),
+    /** Kode ALASAN_TELEPON; hanya bila status "belum". */
+    alasan: text("alasan"),
+    oleh: text("oleh").notNull(),
+    olehNama: text("oleh_nama").notNull(),
+    /** Jam kejadian (jam ponsel bila kirimannya tertunda). */
+    pada: timestamp("pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("idx_toko_telepon").on(t.kodeToko, t.pada.desc())]);
+
+/**
  * Stok toko saat kunjungan (owner 14 Nov 2026; 0043): di halaman order kunjungan salesman mengisi stok toko sekarang untuk barang dari riwayat
  * pengambilan toko (faktur Accurate 3 bulan, per barang + satuan), sebelum input order. Satu baris per kunjungan × barang × satuan; simpan ulang
  * menimpa. accapi_app tanpa DELETE.
@@ -3730,6 +3753,8 @@ export const masterBarang = pgTable("master_barang", {
     principleCode: text("principle_code").notNull(),
     principleName: text("principle_name").notNull(),
     principleNameNorm: text("principle_name_norm").notNull(),
+    /** Singkatan di depan nama barang, misalnya KNF; kosong = nama barang diawali mereknya (0096). */
+    awalan: text("awalan").notNull().default(""),
     status: text("status").$type<MasterStatus>().notNull().default("draft"),
     revision: integer("revision").notNull().default(1),
     revisionHash: text("revision_hash").notNull().default(""),

@@ -7,8 +7,9 @@
  * Owner 28 Des 2026: urutan Check-in → Stok → Item super → Hasil kunjungan → Check-out, tanpa bolak-balik. Item super dijawab SEBELUM hasil, jadi penolakan
  *   tercatat juga saat toko tidak order; ada yang dipesan = hasilnya Order. Toko tutup dipilih di langkah Stok dan langsung ke foto bukti. Halaman order hanya
  *   dibuka bila barangnya diinput di web (INPUT_WEB_JKS); selain itu order selesai di Hasil kunjungan, beserta nomor order principal.
+ * Owner 29 Des 2026: kunjungan pertama ke toko memastikan nomor teleponnya (./TeleponToko) sesudah Stok; sesudah dipastikan, nomornya tampil di kepala halaman dan bisa diubah.
  * Caller: ./page.tsx (rute /form-kontrol/visit/[custCode]?salesCode&principle&date).
- * Dependensi: GET /api/form-kontrol/visit + /reasons + /item-super/saran; POST /api/form-kontrol/checkin, /stok, /tawaran, /ao-control, /merchandising, /checkout;
+ * Dependensi: GET /api/form-kontrol/visit + /reasons + /item-super/saran; POST /api/form-kontrol/checkin, /stok, /telepon, /tawaran, /ao-control, /merchandising, /checkout;
  *   ./FotoBukti; ../../lapangan (ambilJson, kirimFk, sebabGagal, PESAN_SINYAL), ../../shared (alasanIzinFk, rentangWita); components/fiori/*; lib/rekapan-nota/ui; lib/tampil (KOSONG, waktuWita).
  * Main Functions: Kunjungan (muat/kosong/galat), Wizard (langkah), MERCH_STEPS.
  * Side Effects: HTTP baca/tulis kunjungan; kamera/lokasi lewat FotoBukti. Langkah hanya maju setelah simpan sukses. Payload sama dengan
@@ -59,6 +60,7 @@ import { DataTersimpan, alasanIzinFk, hariIniWita, rentangWita } from "../../sha
 import FotoBukti from "./FotoBukti";
 import { KONDISI_TOKO, STOK_LEWAT, bahanAlasan, labelKondisi, periksaAlasan, periksaCekOutlet, saranAlasan, teksJanggal, teksJumlah, type CekOutlet } from "@/lib/form-kontrol/saran-stok";
 import { STOK_TANPA_TAWAR } from "@/lib/form-kontrol/item-super";
+import { STOK_TANPA_TELEPON, labelAlasanTelepon, teksTelepon, type TeleponToko } from "@/lib/form-kontrol/telepon";
 import { SuperAi } from "../../SuperAi";
 import type { PromoToko } from "@/lib/program-toko/aturan";
 import { IsianStok, PanelSaran, ambilDataStok, angkaStok, barangJanggal, isianAwal, kurangStok, type DataStok, type Isian, type PetunjukStok } from "./StokSaran";
@@ -69,6 +71,7 @@ import { ProgramToko } from "./ProgramToko";
 import { JawabKeberatan } from "./JawabKeberatan";
 import { PengirimanToko } from "./PengirimanToko";
 import { ItemSuperBlok, ambilSaran, isianTawaran, jawabanAntre, jawabanAwal, jumlahBelum, ringkasItemSuper, ubahJawabanDi, type ItemSuperInfo, type Jawaban } from "./ItemSuper";
+import { IsianTelepon, bacaTelepon, isiTeleponAwal, kirimanTelepon, kurangTelepon } from "./TeleponToko";
 import { L, LANGKAH, TeksLimit, bacaKredit, bacaLimit, urlOrderKunjungan } from "./langkah";
 import { ISI_TAGIH_KOSONG, IsianTagihan, PanelNota, komponenBaru, komponenDariSimpanan, kunciTagihan, kurangTagih, tagihanDariIsian, useNota, type IsiTagih } from "./Nota";
 
@@ -96,6 +99,8 @@ interface AoInfo {
     stokDicatatPada?: string | null;
     stokLewat?: string | null;
     stokIsi?: { kode: string; stok: number }[];
+    /** Jawaban nomor telepon toko yang masih di antrean ponsel. */
+    teleponIsi?: { nomor: string | null; belum: string | null };
     /** Jawaban item super yang masih di antrean ponsel. */
     itemSuperIsi?: ReturnType<typeof isianTawaran>;
     kondisiToko?: string | null;
@@ -168,6 +173,8 @@ type Data = { store: StoreInfo | null; ao: AoInfo | null; merch: MerchInfo | nul
     kredit: KreditToko | null;
     /** Barang langkah Stok; null = belum terbaca. `stokLambat` = jawabannya tidak ditunggu lagi: harus dicoba muat ulang sebelum lanjut tanpa stok. */
     stok: DataStok | null; stokLambat: boolean;
+    /** Nomor telepon toko; null = tidak terbaca, toko baru, atau server lama (langkahnya tidak tampil). */
+    telepon: TeleponToko | null;
     /** Outlet NKA: kunjungan boleh berupa cek outlet. */
     nka: boolean;
     cekOutlet: CekOutlet[] | null;
@@ -207,7 +214,7 @@ export default function Kunjungan(props: Props) {
             isKodeNoo(custCode) ? null : tungguPelengkap(wajib, ambilDataStok(p), "lambat" as const), daftarLuring(kunciKunjungan({ salesCode, custCode, principle, date })).catch(() => [] as ItemLuring[])]);
         const tanpaSinyal = `${PESAN_SINYAL} Data toko belum termuat; coba lagi saat ada sinyal.`;
         // 404 = toko tidak ada di JKS salesman/principal ini → Kosong, bukan Galat.
-        if (v.status === 404) return { status: "siap", data: { store: null, ao: null, merch: null, reasons: [], bukanRute: null, sumberOrder: "accapi", itemSuper: null, saranGalat: null, titik: null, realisasi: null, limit: null, kredit: null, stok: null, stokLambat: false, nka: false, cekOutlet: null, lokasiBebas: false, satuPerSatu: false, pengganti: false, statusPelanggan: null } };
+        if (v.status === 404) return { status: "siap", data: { store: null, ao: null, merch: null, reasons: [], bukanRute: null, sumberOrder: "accapi", itemSuper: null, saranGalat: null, titik: null, realisasi: null, limit: null, kredit: null, stok: null, stokLambat: false, telepon: null, nka: false, cekOutlet: null, lokasiBebas: false, satuPerSatu: false, pengganti: false, statusPelanggan: null } };
         if (v.status === 400) return { status: "galat", error: "Toko belum terbuka dengan benar. Buka lagi dari Rute hari ini." };
         if (v.status < 200 || v.status >= 300 || !v.data) return { status: "galat", error: v.status === 0 ? tanpaSinyal : sebabGagal(v.status) };
         if (r.status < 200 || r.status >= 300 || !r.data) return { status: "galat", error: `Daftar alasan tidak order gagal dimuat. ${r.status === 0 ? tanpaSinyal : sebabGagal(r.status)}` };
@@ -225,7 +232,7 @@ export default function Kunjungan(props: Props) {
                 realisasi: v.data.realisasi && typeof (v.data.realisasi as { total?: unknown }).total === "number"
                     ? v.data.realisasi as { total: number; faktur: number } : null,
                 limit: bacaLimit(v.data.limit), kredit: bacaKredit(v.data.kredit),
-                stok: stok === "lambat" ? null : stok, stokLambat: stok === "lambat", nka: v.data.nka === true, cekOutlet: Array.isArray(v.data.cekOutlet) ? v.data.cekOutlet as CekOutlet[] : null,
+                stok: stok === "lambat" ? null : stok, stokLambat: stok === "lambat", telepon: bacaTelepon(v.data.telepon, terapkanAntrean((v.data.ao as AoInfo) ?? null, antrean)?.teleponIsi), nka: v.data.nka === true, cekOutlet: Array.isArray(v.data.cekOutlet) ? v.data.cekOutlet as CekOutlet[] : null,
                 lokasiBebas: v.data.lokasiBebas === true, satuPerSatu: v.data.satuPerSatu === true, pengganti: v.data.pengganti === true,
                 statusPelanggan: bacaStatusPelanggan(v.data.statusPelanggan),
             },
@@ -317,6 +324,10 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const petunjukStok = useRef<PetunjukStok>(null);
     const [tanyaJanggal, setTanyaJanggal] = useState(false);
     const angka = angkaStok(dataStok, isianStok);
+    // Telepon toko (owner 29 Des 2026): langkahnya tampil selama nomornya belum dipastikan, atau saat Sales menekan Ubah.
+    const [telepon, setTelepon] = useState(data.telepon);
+    const [isiTlp, setIsiTlp] = useState(() => isiTeleponAwal(data.telepon));
+    const [tampilTelepon, setTampilTelepon] = useState(data.telepon !== null && (!data.telepon.sudah || data.telepon.belum !== null));
     const [promoToko, setPromoToko] = useState<PromoToko[] | null>(null);
     const [kondisi, setKondisi] = useState(data.ao?.kondisiToko ?? "");
     const [kondisiCatatan, setKondisiCatatan] = useState(data.ao?.kondisiCatatan ?? "");
@@ -401,11 +412,13 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     // Order yang sudah tercatat pada kunjungan ini = hasilnya sudah dikonfirmasi: layar yang dibuka ulang tidak memintanya lagi.
     const statusDone = checkoutDone || (statusConfirmed ?? ((orderTersimpan && Boolean(ao?.orderDicatatPada)) || tutupDariStok));
     const stokDone = noo || statusDone || Boolean(ao?.stokDicatatPada);
+    const adaTelepon = !noo && telepon !== null && tampilTelepon && !tutup && !STOK_TANPA_TELEPON.includes(ao?.stokLewat ?? "");
+    const teleponDone = checkoutDone || !adaTelepon || telepon.sudah;
     // Saran yang tidak terbaca tidak menahan kunjungan selamanya: sesudah dicoba muat ulang, Sales boleh lanjut.
     const tawarDone = checkoutDone || !perluTawar || (saranIs ? tawarTersimpan : tanpaSaran || statusDone);
     // Order yang barangnya diinput di web selesai bila server mencatat order_dicatat_pada.
     const orderDone = !orderTersimpan || !halamanOrder || Boolean(ao?.orderDicatatPada);
-    const maks = checkoutDone ? L.selesai : !checkinDone ? L.checkin : !stokDone ? L.stok : !tawarDone ? L.super : !statusDone ? L.status : !orderDone ? L.order
+    const maks = checkoutDone ? L.selesai : !checkinDone ? L.checkin : !stokDone ? L.stok : !teleponDone ? L.telepon : !tawarDone ? L.super : !statusDone ? L.status : !orderDone ? L.order
         : lewatMerch || (allMerchDone && merchPersisted) ? L.checkout : L.merch;
     // `lihat` = langkah yang dibuka lewat Kembali; tidak pernah melewati langkah terjauh yang sudah tersimpan.
     const step = maks === L.selesai ? L.selesai : Math.min(lihat ?? maks, maks);
@@ -438,7 +451,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const drafStatus = orderStatus !== tersimpanStatus.status || drafTagih || (orderStatus === "ordered" && principalSales && nomorOrder.trim() !== (ao?.invoiceNumber ?? ""))
         || (orderStatus === "not_order" && (reasonCode !== tersimpanStatus.code || reasonNote !== tersimpanStatus.note
             || kondisi !== (ao?.kondisiToko ?? "") || kondisiCatatan !== (ao?.kondisiCatatan ?? ""))) || (orderStatus === "cek_outlet" && cekUbah);
-    const draf = !checkoutDone && (ubahStok || ubahTawar || (drafStatus && orderStatus !== null && stokDone) || (!lewatMerch && !merchPersisted && nMerch > 0));
+    const draf = !checkoutDone && (ubahStok || isiTlp.nomor.trim() !== "" || ubahTawar || (drafStatus && orderStatus !== null && stokDone) || (!lewatMerch && !merchPersisted && nMerch > 0));
     useUnsavedGuard(draf);
 
     const tanpaIzin = alasanIzinFk(new Set(izinFk), "submit");
@@ -462,7 +475,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
             try { return await kirimFk(`/api/form-kontrol/${jalur}`, body, { ulangAman: true }); }
             catch (e) { if (!(e instanceof GagalKirim && e.tidakPasti)) throw e; }
         }
-        await antreLuring({ kunci, jalur, namaToko: store.custName, body: { ...body, ...(jalur === "ao-control" ? {} : { waktuPerangkat: new Date().toISOString() }), ...(jalur === "ao-control" || jalur === "tawaran" ? { tertunda: true } : {}) } });
+        await antreLuring({ kunci, jalur, namaToko: store.custName, body: { ...body, ...(jalur === "ao-control" ? {} : { waktuPerangkat: new Date().toISOString() }), ...(jalur === "ao-control" || jalur === "tawaran" || jalur === "telepon" ? { tertunda: true } : {}) } });
         return null;
     }
 
@@ -510,6 +523,21 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
         } catch (e) {
             if (ditolakBukanRute(e)) return onBukanRute({ kode: e.kode ?? "", pesan: e.message, tahap: "lanjut" });
             setGalat(`${stokMasuk ? "Hasil kunjungan" : "Stok"} belum tersimpan. ${e instanceof Error ? e.message : ""}`.trim());
+        } finally { setSaving(false); }
+    }
+
+    async function doSaveTelepon() {
+        if (!telepon || kurangTelepon(isiTlp) || saving) return;
+        setSaving(true); setGalat("");
+        const jawab = kirimanTelepon(isiTlp, telepon), nomor = "nomor" in jawab ? jawab.nomor : null;
+        try {
+            // Kunci dari ponsel: mengulang kiriman yang jawabannya tidak pasti tidak mencatat dua kali.
+            const d = await kirimAtauAntre("telepon", { id: crypto.randomUUID(), salesCode, custCode, principle, date, ...jawab });
+            const baru: TeleponToko = bacaTelepon(d?.telepon) ?? { nomor: nomor ?? telepon.nomor, asal: nomor ? "kunjungan" : telepon.asal, sudah: true, belum: "belum" in jawab ? jawab.belum : null };
+            setTelepon(baru); setIsiTlp(isiTeleponAwal(baru)); setLihat(null);
+        } catch (e) {
+            if (ditolakBukanRute(e)) return onBukanRute({ kode: e.kode ?? "", pesan: e.message, tahap: "lanjut" });
+            setGalat(`Nomor telepon belum tersimpan. ${e instanceof Error ? e.message : ""}`.trim());
         } finally { setSaving(false); }
     }
 
@@ -569,6 +597,8 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
             const kode = e instanceof GagalKirim ? e.kode : undefined;
             // Sisa di Accurate sudah berubah sejak daftar ini dibaca (owner 22 Des 2026): tampilkan sisa terbaru, isian tetap.
             if (kode === "NOTA_TIDAK_COCOK") muatNota(true);
+            // Nomornya tadi tidak terbaca di layar ini: langkahnya dibuka sekarang, isian hasil kunjungan tetap.
+            if (kode === "TELEPON_BELUM_DIJAWAB") { setTelepon((x) => ({ nomor: x?.nomor ?? null, asal: x?.asal ?? null, sudah: false, belum: null })); setTampilTelepon(true); setLihat(null); return setGalat("Pastikan dulu nomor telepon toko, lalu simpan lagi."); }
             if (kode === "ITEM_SUPER_BELUM_LENGKAP" && await muatUlangSaran()) { setLihat(null); return setGalat("Daftar item super berubah. Jawab item yang belum terisi, lalu simpan lagi."); }
             setGalat(`Hasil kunjungan belum tersimpan. ${e instanceof Error ? e.message : ""}`.trim());
         } finally { setSaving(false); }
@@ -609,9 +639,9 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     }
 
     /** Langkah yang dilompati saat maju maupun Kembali. */
-    const dilewati = (i: number) => (i === L.stok && noo) || (i === L.super && !perluTawar) || (i === L.status && tutupDariStok) || (i === L.order && (!orderTersimpan || !halamanOrder)) || (i === L.merch && lewatMerch);
+    const dilewati = (i: number) => (i === L.stok && noo) || (i === L.telepon && !adaTelepon) || (i === L.super && !perluTawar) || (i === L.status && tutupDariStok) || (i === L.order && (!orderTersimpan || !halamanOrder)) || (i === L.merch && lewatMerch);
     const geser = (dari: number, arah: 1 | -1) => { let k = dari + arah; while (dilewati(k)) k += arah; return k; };
-    const langkahTampil = LANGKAH.map((label, i) => ({ label, i })).filter((x) => (MERCHANDISING_AKTIF || x.i !== L.merch) && (halamanOrder || x.i !== L.order) && !(noo && (x.i === L.stok || x.i === L.super)));
+    const langkahTampil = LANGKAH.map((label, i) => ({ label, i })).filter((x) => (MERCHANDISING_AKTIF || x.i !== L.merch) && (halamanOrder || x.i !== L.order) && (adaTelepon || x.i !== L.telepon) && !(noo && (x.i === L.stok || x.i === L.super)));
     const flow: FlowStep[] = langkahTampil.map(({ label, i }) => ({
         label: tutup && i === L.checkout ? "Foto bukti & check-out" : dilewati(i) && (i !== L.order || statusDone) ? `${label} dilewati` : label,
         state: i < maks && i !== step ? "done" : i === step ? "current" : "todo",
@@ -717,6 +747,20 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                 title={`Stok ${janggal.length} barang lebih banyak dari pembeliannya. Tetap simpan?`} description="Hitung lagi barangnya. Bila tetap disimpan, SPV Anda akan memeriksanya." factsAlign="start"
                 facts={janggal.map((b) => [b.nama, `Diisi ${teksJumlah(angka[b.kode] ?? 0, b.satuan)}. ${teksJanggal(b)}`])}
                 confirmLabel="Tetap simpan" onConfirm={async () => { await doSaveStok(null); setTanyaJanggal(false); }} />
+        </FooterToolbar>;
+    } else if (step === L.telepon && telepon) {
+        // Sudah dijawab dan tidak ada nomor baru yang diketik = tinggal lanjut.
+        const lanjut = telepon.sudah && isiTlp.cara === "isi" && !isiTlp.nomor.trim(), kunciTelepon = lanjut ? undefined : tanpaIzin ?? kurangTelepon(isiTlp);
+        isi = (
+            <div className="grid gap-4">
+                <IsianTelepon telepon={telepon} isi={isiTlp} terkunci={saving || Boolean(tanpaIzin)} ubah={(x) => { setGalat(""); setIsiTlp(x); }} />
+                {galat && <MessageStrip tone="neg" title="Belum tersimpan.">{galat}</MessageStrip>}
+            </div>
+        );
+        kaki = <FooterToolbar message={kunciTelepon}>
+            {tombolKembali(L.telepon)}
+            {lanjut ? <Button variant="primary" onClick={() => pindah(geser(L.telepon, 1))}>Lanjut</Button>
+                : <Button variant="primary" busy={saving} disabled={Boolean(kunciTelepon)} disabledReason={kunciTelepon} onClick={() => void doSaveTelepon()}>Simpan & lanjut</Button>}
         </FooterToolbar>;
     } else if (step === L.super) {
         const kunciTawar = !saranIs ? (saranDicoba ? undefined : "Muat ulang daftar item super dulu") : isKurang > 0 ? `Jawab ${isKurang} item super lagi` : tanpaIzin;
@@ -917,6 +961,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                     <KeyValues items={[
                         ["Check-in", `${checkinAt ? `${waktuWita(checkinAt)} WITA` : "Tercatat"}${data.pengganti && ao?.petugasNama ? ` oleh ${ao.petugasNama}` : ""}`],
                         ...(!noo && ao?.stokDicatatPada ? [["Stok", ao.stokLewat ? `Dilewati, ${STOK_LEWAT.find((x) => x.kode === ao.stokLewat)?.label.toLowerCase()}` : !dataStok ? "Tersimpan" : `${Object.values(angka).filter((n) => n !== null).length} barang dicatat`] as [string, ReactNode]] : []),
+                        ...(adaTelepon ? [["Telepon toko", telepon.belum ? labelAlasanTelepon(telepon.belum) : telepon.nomor ? teksTelepon(telepon.nomor) : KOSONG] as [string, ReactNode]] : []),
                         ["Hasil", ao?.tujuan === "cek_outlet" ? "Cek outlet" : ao?.status === "not_order" && ao.noOrderReasonCode ? `Tidak order · ${alasanLabel(ao.noOrderReasonCode)}` : statusTeks(ao?.status)],
                         ...(ao?.kondisiToko ? [["Kondisi toko", labelKondisi(ao.kondisiToko)] as [string, ReactNode]] : []),
                         ...(orderTersimpan ? [["Order", teksOrder] as [string, ReactNode]] : []),
@@ -980,6 +1025,10 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                         <a className="fi-btn fi-btn--tertiary" href={urlPeta({ ...store, ...data.titik })} target="_blank" rel="noopener noreferrer">
                             <MapPin className="fi-icon" aria-hidden />{data.titik ? "Buka peta" : "Cari di peta"}<span className="sr-only"> {store.custName} di Google Maps</span></a>
                     </span> },
+                    ...(telepon?.nomor && telepon.asal === "kunjungan" ? [{ label: "Telepon", value: <span className="flex flex-wrap items-center gap-x-2">
+                        <a className="fi-tnum" href={`tel:${telepon.nomor}`}>{teksTelepon(telepon.nomor)}</a>
+                        {maks > L.telepon && !checkoutDone && !tanpaIzin && step !== L.telepon && <Button variant="tertiary" disabled={saving} onClick={() => { setTampilTelepon(true); setIsiTlp(isiTeleponAwal(telepon)); pindah(L.telepon); }}>Ubah<span className="sr-only"> nomor telepon toko</span></Button>}
+                    </span> }] : []),
                     store.luarRute ? { label: "Jenis", value: <StatusBadge tone="info">{isKodeNoo(store.custCode) ? "Toko baru (NOO)" : "Luar rute"}</StatusBadge> } : { label: "Frekuensi", value: `${store.visitFrequency}×/bulan` },
                     // Owner 14 Nov 2026: realisasi faktur Accurate bulan berjalan s.d. tanggal kunjungan.
                     ...(data.realisasi && /^\d{4}-\d{2}-\d{2}$/.test(date) ? (() => {

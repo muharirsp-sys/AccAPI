@@ -1,5 +1,5 @@
 /*
- * Tujuan: Mode luring kunjungan Form Kontrol (owner 12 Des 2026: "mode offline", cakupan KUNJUNGAN saja — check-in, stok, item super, hasil + tagih per nota,
+ * Tujuan: Mode luring kunjungan Form Kontrol (owner 12 Des 2026: "mode offline", cakupan KUNJUNGAN saja — check-in, stok, telepon toko, item super, hasil + tagih per nota,
  *   check-out + foto/GPS — terkirim otomatis saat ada sinyal; order tetap butuh sinyal; kiriman WAJIB di hari yang sama) — bagian MURNI yang
  *   dipakai server dan peramban: waktu perangkat yang sah, penanda foto yang belum terunggah, antrean -> keadaan kunjungan di layar.
  * Caller: app/api/form-kontrol/{checkin,checkout}/route.ts lewat ./tulis.ts (waktuLuring; jamSusulan untuk kunjungan susulan) + app/api/upload/form-kontrol/route.ts (waktuFoto);
@@ -73,7 +73,7 @@ export const kunciKunjungan = (k: KunciKunjungan) => [k.salesCode, k.custCode, k
  * Kode SUSULAN_* = pengiriman ke SPV yang gagal; `asal` = kalimat penolakan kiriman biasa sebelum itu.
  */
 export type ItemLuring = {
-    id: string; kunci: string; jalur: "checkin" | "stok" | "tawaran" | "ao-control" | "checkout"; body: Record<string, unknown>; dibuatPada: string;
+    id: string; kunci: string; jalur: "checkin" | "stok" | "telepon" | "tawaran" | "ao-control" | "checkout"; body: Record<string, unknown>; dibuatPada: string;
     namaToko?: string; gagal?: { pesan: string; kode?: string; asal?: string };
 };
 /** Pengiriman ke SPV gagal karena server sedang bermasalah (bukan ditolak): dicoba lagi otomatis. */
@@ -98,6 +98,7 @@ export function terapkanAntrean<T extends { status: string }>(ao: T | null, antr
         if (it.jalur === "checkin") x = { ...dasar(), checkinAt: b.waktuPerangkat ?? it.dibuatPada, checkinPhotoUrl: b.photoUrl ?? null };
         else if (it.jalur === "checkout") x = { ...dasar(), checkoutAt: b.waktuPerangkat ?? it.dibuatPada, checkoutPhotoUrl: b.photoUrl ?? null };
         else if (it.jalur === "stok") x = { ...dasar(), stokDicatatPada: it.dibuatPada, stokLewat: b.lewat ?? null, stokIsi: b.stok ?? [] };
+        else if (it.jalur === "telepon") x = { ...dasar(), teleponIsi: { nomor: b.nomor ?? null, belum: b.belum ?? null } };
         else if (it.jalur === "tawaran") x = { ...dasar(), itemSuperIsi: b.itemSuper ?? [] };
         else {
             const t = b.tagihan as Record<string, unknown> | null | undefined;

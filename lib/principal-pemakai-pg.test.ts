@@ -1,6 +1,6 @@
 /* S7-2b di Postgres EVALUASI (AM040_DATABASE_URL, bukan produksi): route ASLI Mapping Principal (PUT/GET/DELETE + impor) dan Master
  * Barang (POST action create) memakai tabel principal resmi. SKEMA SEKALI-PAKAI (search_path hanya skema itu, DROP di akhir):
- * DDL_S7_0 + DDL_S7_2 + migrasi 0007/0010 (principal_mapping) + 0019 (master_barang). Principal/varian/alias dibuat lewat route ASLI
+ * DDL_S7_0 + DDL_S7_2 + migrasi 0007/0010 (principal_mapping) + 0019 dan 0096 (master_barang). Principal/varian/alias dibuat lewat route ASLI
  * /api/principals (bentuk sama dengan benih produksi). Route Mapping memakai `headers()` (next/headers): dijalankan dalam lingkup permintaan
  * tiruan (pola lib/form-kontrol/fk-msm-pg.test.ts). Sesi & grup izin dipalsukan. Data contoh generik (PRINCIPLE A/B). Tanpa env dilewati. */
 import { after, before, test } from "node:test";
@@ -68,7 +68,7 @@ before(async () => {
         CREATE TABLE user_group (user_id text NOT NULL REFERENCES "user"(id), group_id text NOT NULL REFERENCES access_group(id),
             assigned_by text, assigned_at timestamp NOT NULL, PRIMARY KEY (user_id, group_id));`);
     for (const f of ["../docs/handover/DDL_S7_0.sql", "../docs/handover/DDL_S7_2.sql", "../db/migrations/0007_principal_mapping.sql",
-        "../db/migrations/0010_principal_mapping_brand.sql", "../db/migrations/0019_master_barang.sql"]) await pool.query(await berkas(f));
+        "../db/migrations/0010_principal_mapping_brand.sql", "../db/migrations/0019_master_barang.sql", "../db/migrations/0096_telepon_toko.sql"]) await pool.query(await berkas(f));
     process.env.DATABASE_URL = urlSkema();
     delete process.env.LOCAL_AUTH_BYPASS;
     m = await muat();

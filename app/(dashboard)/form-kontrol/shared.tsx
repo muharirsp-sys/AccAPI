@@ -132,7 +132,7 @@ export interface FreqRow {
     overVisit: boolean;
 }
 
-export type TabKey = "jks" | "koordinat" | "lokasi" | "item-super" | "ao" | "no-order" | "laporan" | "tindak-lanjut" | "kinerja" | "analisis" | "peluang" | "briefing" | "sm-control" | "frekuensi" | "hierarki" | "noo";
+export type TabKey = "jks" | "koordinat" | "telepon" | "lokasi" | "item-super" | "ao" | "no-order" | "laporan" | "tindak-lanjut" | "kinerja" | "analisis" | "peluang" | "briefing" | "sm-control" | "frekuensi" | "hierarki" | "noo";
 
 // ── Constants ──────────────────────────────────────────────────────────────
 
@@ -140,6 +140,8 @@ export const TABS: { key: TabKey; label: string; roles: string[] }[] = [
     { key: "jks", label: "Kontrol JKS", roles: ["admin", "manager", "admin_sales", "sm", "spv"] },
     // Supervisor Review (SR-3): titik koordinat toko untuk peta; sumbernya berkas yang diunggah admin, bukan JKS.
     { key: "koordinat", label: "Koordinat Toko", roles: ["admin", "manager", "admin_sales"] },
+    // Owner 29 Des 2026: nomor telepon toko yang dipastikan Sales saat kunjungan pertama.
+    { key: "telepon", label: "Telepon Toko", roles: ["admin", "manager", "admin_sales", "sm", "spv"] },
     // Validasi lokasi (owner 14 Nov 2026): radius check-in 20/100 m, pengajuan ke IT, antrean perbaikan titik toko.
     { key: "lokasi", label: "Validasi Lokasi", roles: ["admin", "manager", "admin_sales"] },
     // Item Super (owner 13 Nov 2026): daftar saran item per principal × channel; Admin mengunggah, SPV/SM melihat isinya.

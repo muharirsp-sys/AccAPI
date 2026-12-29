@@ -306,7 +306,7 @@ Boleh tidaknya kendaraan dipakai tidak disimpan: dihitung saat dibaca (`lib/umum
 | Penerima Laporan Harian | `report_run_recipient.send_status` | pending, sent, failed, skipped | sebagian | idem. |
 | Pembayaran insentif | `incentive_payments.payment_status` | belum, lunas, tunggakan | sebagian | Daftar sah `STATUS_BAYAR_INSENTIF` + `tolakMundurLunas` di `lib/insentif-payment-date.ts`: lunas tidak mundur. Hak yang masuk gaji ditolak di sini (`lib/gaji/jalur.ts`) dan ditandai lunas saat gajinya terbayar. |
 | Batch order principal | `principal_order_batch.status`, `principal_order_line.status` | parsed/review/validated; pending/ok/review | tersebar | Status batch tidak dibaca siapa pun (gerbang memakai `validatedAt`). |
-| Master Barang | `master_barang.status` + `confirmation_state` | blocked_similarity, draft, review, ready | satu | `lib/master-barang/status.ts` (`MasterStatus`, `tolakNamaMirip` — gerbang upload, simpan kamus, finalisasi). Penulis: `lib/master-barang/service.ts`. |
+| Master Barang | `master_barang.status` + `confirmation_state` | blocked_similarity, draft, review, ready | satu | `lib/master-barang/status.ts` (`MasterStatus`, `tolakNamaMirip` — gerbang upload, simpan kamus, ubah barang, finalisasi). Penulis: `lib/master-barang/service.ts`. Finalisasi juga menunggu konfirmasi `nama` (temuan nama atau kode terhadap form dan Accurate). |
 
 ### FastAPI (`python_backend/`)
 
@@ -348,7 +348,7 @@ Delapan celah dari sapuan ini ditutup atas perintah owner. Yang berubah untuk pe
 5. **Insentif — baris lunas tidak bisa dikembalikan ke belum/tunggakan lewat POST/PATCH** (`tolakMundurLunas`, 409).
    Tidak ada layar yang mengirimnya; yang tertutup adalah panggilan API langsung.
 6. **Master Barang — simpan Kamus Kode pada master "Nama mirip" ditolak** sampai 3 konfirmasi selesai
-   (`lib/master-barang/status.ts` `tolakNamaMirip`: upload, kamus, finalisasi). Tombolnya masih aktif di layar; pesan
+   (`lib/master-barang/status.ts` `tolakNamaMirip`: upload, kamus, ubah barang, finalisasi). Tombolnya masih aktif di layar; pesan
    penolakan tampil di dialog. Master yang SUDAH lolos lewat celah ini sebelum perbaikan tidak disentuh — cari dengan
    `status <> 'blocked_similarity' AND (confirmation_state->'similarity'->>'complete') = 'false'`.
 7. **Konsol Accurate — halaman terkunci selagi berkas dibaca, dan yang dikirim = yang dikonfirmasi.** Selama membaca:

@@ -1,6 +1,6 @@
 /* Kunjungan Sales (owner 22 Des 2026; 0056) di Postgres EVALUASI (AM040_DATABASE_URL, bukan produksi): skema sekali-pakai, data rekaan.
  * Membuktikan: daftar barang stok (kebutuhan, harga, promo, item super), simpan stok wajib check-in dan bisa dikoreksi, kondisi toko, cek outlet NKA
- * tidak dihitung "tidak order", permintaan retur + putusan, migrate-pg OK -> SKIP. Tanpa env dilewati. */
+ * tidak dihitung "tidak order", permintaan retur + putusan, nomor telepon toko (0096), migrate-pg OK -> SKIP. Tanpa env dilewati. */
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -11,7 +11,7 @@ import { Pool } from "pg";
 
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const pgSkip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
-const TABEL = ["barang_sementara", "sales_profile", "jks_master", "ao_control_daily", "kunjungan_luar_rute", "noo_toko", "toko_koordinat", "customer", "branch", "accurate_employee", "sales_invoice",
+const TABEL = ["master_barang", "barang_sementara", "sales_profile", "jks_master", "ao_control_daily", "kunjungan_luar_rute", "noo_toko", "toko_koordinat", "customer", "branch", "accurate_employee", "sales_invoice",
     "item", "item_selling_price", "promo_rule", "promo_outlet", "item_super", "tawaran_item_super", "stok_toko_kunjungan", "merchandising_check", "invoice_outbox", "invoice_outbox_event", "sync_state", "sales_return", "retur_barang", "toko_grup", "no_order_reason", "kontrol_audit_log"];
 const skema = `uji_stok_${randomUUID().slice(0, 8)}`;
 const T = "2026-12-29"; // Selasa
@@ -361,4 +361,59 @@ test("susunTinjauan: kondisi sementara tampil sesudah dua kali, hilang saat kunj
     assert.equal(rt.susunTinjauan([b("2026-12-22", "tutup_sementara"), b("2026-12-15", "tutup_sementara")])[0].kali, 2);
     assert.equal(rt.susunTinjauan([b("2026-12-22", null), b("2026-12-15", "tutup_permanen")]).length, 0);
     assert.equal(rt.susunTinjauan([b("2026-12-22", "tutup_permanen")]).length, 1);
+});
+
+test("PG 0096: migrate-pg menambah awalan dan telepon toko sekali, dan sama dengan berkasnya", { skip: pgSkip }, async () => {
+    const { migrations } = await import("../../scripts/migrate-pg.mjs") as { migrations: { nama: string; sudahAda: string; sql: string }[] }, e = migrations.find((x) => x.nama === "awalan nama barang dan telepon toko")!;
+    await pool.query("ALTER TABLE master_barang DROP COLUMN IF EXISTS awalan");
+    assert.equal((await pool.query(e.sudahAda)).rowCount, 0);
+    const ddl = await berkas("../../db/migrations/0096_telepon_toko.sql"), rapi = (s: string) => s.replace(/--.*$/gm, "").replace(/\s+/g, " ").trim();
+    assert.equal(rapi(e.sql), rapi(ddl));
+    await pool.query(e.sql); await pool.query(ddl);
+    assert.equal((await pool.query(e.sudahAda)).rowCount, 1);
+    await pool.query(`INSERT INTO master_barang (id, principle_code, principle_name, principle_name_norm, status, revision, revision_hash, created_by, created_at, updated_at) VALUES ('m', 'Z1', 'X', 'X', 'draft', 1, 'h', 'u', now(), now())`);
+    const isi = (status: string, nomor: string | null, alasan: string | null) => pool.query(`INSERT INTO toko_telepon (id, kode_toko, cust_code, sales_code, principle, tanggal, status, nomor, alasan, oleh, oleh_nama) VALUES (gen_random_uuid(), 'X', 'X', 'S', 'P', '${T}', $1, $2, $3, 'u', 'U')`, [status, nomor, alasan]);
+    for (const [s, n, a] of [["benar", null, null], ["baru", "0812", null], ["belum", null, null], ["belum", "081234567801", "tidak_mau"], ["belum", null, "malas"], ["ganti", "081234567801", "tidak_mau"]] as const) await assert.rejects(isi(s, n, a), /toko_telepon_isi/, `${s} ${n} ${a}`);
+    await pool.query("DELETE FROM master_barang");
+});
+
+test("PG telepon toko: ditanya sekali per toko, yang belum dapat ditanya lagi, HP Sales tidak berlaku, dan hasil kunjungan menunggu jawabannya", { skip: pgSkip }, async () => {
+    const tp = await import("./telepon-db.ts"), c = { petugas: { id: "u1", nama: "SALES A" }, hariIni: T, pemilik: true, menggantikan: false }, k = kunci("C-A1"), id = () => randomUUID();
+    const kirim = (o: object, cc: object = c) => tp.tulisTelepon({ ...k, id: id(), ...o }, cc as typeof c), jumlah = async () => (await pool.query("SELECT count(*)::int n FROM toko_telepon")).rows[0].n as number;
+    await pool.query("DELETE FROM ao_control_daily"); await pool.query("UPDATE sales_profile SET no_hp = '081234567800'");
+    await pool.query("UPDATE customer SET raw_data = to_jsonb($1::text) WHERE id = 11", [JSON.stringify({ mobilePhone: "0812 3456 7801", workPhone: "" })]);
+    assert.deepEqual(await tp.teleponToko(k), { nomor: "081234567801", asal: "accurate", sudah: false, belum: null });
+    await pool.query("UPDATE sales_profile SET no_hp = '081234567801'");
+    assert.deepEqual(await tp.teleponToko(k), { nomor: null, asal: null, sudah: false, belum: null }, "HP Sales yang tercatat di Accurate tidak ditawarkan sebagai nomor toko");
+    await pool.query("UPDATE sales_profile SET no_hp = '081234567800'");
+    assert.equal(galat(await kirim({ nomor: "081234567801" })), "BELUM_CHECKIN");
+    await pool.query(`INSERT INTO ao_control_daily (id, sales_code, cust_code, principle, date, period_month, period_year, status, checkin_at, created_at, updated_at) VALUES ('tp', 'S-A', 'C-A1', 'CUSSONS', '${T}', 12, 2026, 'not_visited', now(), now(), now())`);
+    const hasil = (o: object = {}, cc: object = c) => tl.tulisStatus({ ...k, status: "not_order", isVisited: true, noOrderReasonCode: "R01", kunjungan: true, ...o }, cc as typeof c);
+    assert.equal(galat(await hasil()), "TELEPON_BELUM_DIJAWAB");
+    assert.notEqual(galat(await hasil({ tertunda: true })), "TELEPON_BELUM_DIJAWAB", "kiriman dari antrean ponsel tidak ditahan");
+    await pool.query("UPDATE ao_control_daily SET stok_lewat = 'toko_tutup'"); assert.equal(galat(await hasil()), null, "toko tutup tidak ditanya");
+    await pool.query("UPDATE ao_control_daily SET stok_lewat = NULL");
+    for (const [o, kode] of [[{ nomor: "0812" }, "TELEPON_TIDAK_SAH"], [{ belum: "malas" }, "ALASAN_TIDAK_VALID"], [{ nomor: "0812-3456-7800" }, "TELEPON_SALES"], [{ id: "x", nomor: "081234567801" }, "INPUT_TIDAK_VALID"]] as const) assert.equal(galat(await kirim(o)), kode);
+    assert.equal(await jumlah(), 0);
+    // Belum dapat nomornya: kunjungan hari ini boleh lanjut, kunjungan berikutnya ditanya lagi.
+    assert.deepEqual(await kirim({ belum: "pemilik_tidak_ada" }), { nomor: "081234567801", asal: "accurate", sudah: true, belum: "pemilik_tidak_ada" });
+    assert.notEqual(galat(await hasil()), "TELEPON_BELUM_DIJAWAB");
+    assert.equal((await tp.teleponToko({ ...k, date: "2027-01-05" })).sudah, false);
+    // Kiriman tertunda berisi HP Sales diterima, tetapi tidak pernah menjadi nomor toko.
+    assert.equal(galat(await kirim({ nomor: "081234567800", tertunda: true })), null);
+    assert.equal((await tp.teleponToko({ ...k, date: "2027-01-05" })).asal, "accurate");
+    // Kunci dari ponsel: kiriman ulang tidak mencatat dua kali.
+    const sama = id(), n = await jumlah();
+    for (let i = 0; i < 2; i++) assert.equal(galat(await kirim({ id: sama, nomor: "0812 3456 7801" })), null);
+    assert.equal(await jumlah(), n + 1);
+    assert.equal(galat(await kirim({ nomor: "0411 8701234" })), null);
+    assert.deepEqual((await pool.query("SELECT status, nomor, kode_toko FROM toko_telepon WHERE nomor IS NOT NULL AND nomor <> '081234567800' ORDER BY pada")).rows, [{ status: "benar", nomor: "081234567801", kode_toko: "C-A1" }, { status: "ganti", nomor: "04118701234", kode_toko: "C-A1" }]);
+    // Sales divisi lain di toko yang sama tidak menanyakannya lagi; kiriman lama yang baru sampai tidak menimpa nomor yang lebih baru.
+    assert.deepEqual(await tp.teleponToko({ ...k, custCode: "C-A1-HZ", salesCode: "S-LAIN" }), { nomor: "04118701234", asal: "kunjungan", sudah: true, belum: null });
+    await kirim({ nomor: "081234567802", waktuPerangkat: `${T}T00:00:00.000Z` }, { ...c, susulan: { diterima: new Date(`${T}T00:05:00.000Z`) } });
+    assert.equal((await tp.teleponToko(k)).nomor, "04118701234");
+    const daftar = await tp.daftarTelepon(null), a1 = daftar.find((x) => x.kode === "C-A1")!, n1 = daftar.find((x) => x.kode === "C-N1")!;
+    assert.deepEqual([a1.nomor, a1.oleh, a1.sama, a1.belum, n1.nomor, n1.belum], ["04118701234", "SALES A", 0, null, null, null]);
+    assert.deepEqual([await tp.daftarTelepon([]), (await tp.daftarTelepon(["S-LAIN"])).length, (await tp.daftarTelepon(["S-A"])).length], [[], 0, daftar.length]);
+    await pool.query("DELETE FROM ao_control_daily");
 });

@@ -198,18 +198,18 @@ test("Mapping Principal: galat bukan kosong dan baris saringan lain tidak tersis
 
 // ------------------------------------------------------------------------------------------------------ Master Barang
 const detailMaster = (over: Record<string, unknown> = {}) => ({
-    id: "mb1", principleCode: "PA", principleName: "PRINCIPLE A", principleNameNorm: "PRINCIPLE A", status: "review", revision: 3, itemCount: 2, errors: 0, warnings: 1, over50: 1, updatedAt: "2026-10-05T01:30:00Z",
+    id: "mb1", principleCode: "PA", principleName: "PRINCIPLE A", principleNameNorm: "PRINCIPLE A", awalan: "", status: "review", revision: 3, itemCount: 2, updatedAt: "2026-10-05T01:30:00Z",
     revisionHash: "h", sourceItems: [{ sourcePage: 1, namaBarang: "PRODUK A 250ML", isiCtn: 24, gramasi: "250 ML", kemasan: "BTL", confidence: 0.92 }, { namaBarang: "PRODUK B", confidence: 1 }],
     codebook: [{ key: "k1", level: "KLP", scope: "", sourceName: "KELOMPOK A", name: "KELOMPOK A", code: "01", generated: true }],
-    formRows: [{ no: 1, kodePcpl: "A-1", namaBarangPrinciple: "PRODUK A 250ML", isiCtn: 24, kodeBarangWin2: "PA0100000000001", len15: 15, namaWin: "PRODUK A 250ML NAMA PANJANG SEKALI MELEBIHI BATAS", len50: 58 }, { no: 2, kodePcpl: "A-2", namaBarangPrinciple: "PRODUK B", isiCtn: 12, kodeBarangWin2: "PA0100000000002", len15: 15, namaWin: "PRODUK B", len50: 8 }],
-    qc: { errors: 0, warnings: 1, over50: 1, invalidCodeLength: 0, lowConfidence: 0, duplicateCodes: 0, gramasiNearDup: 0, issues: [{ severity: "warning", code: "LEN_LEBIH", row: 1, message: "Nama barang baris 1 lebih dari 55 karakter." }] },
-    confirmationState: { len50: { count: 1, complete: false } },
+    formRows: [{ no: 1, kodePcpl: "A-1", namaBarangPrinciple: "PRODUK A 250ML", isiCtn: 24, kodeBarangWin2: "PA010000000001", len15: 14, namaWin: "PRODUK A 250ML NAMA PANJANG SEKALI MELEBIHI BATAS", len50: 58 }, { no: 2, kodePcpl: "A-2", namaBarangPrinciple: "PRODUK B", isiCtn: 12, kodeBarangWin2: "PA010000000002", len15: 14, namaWin: "PRODUK B", len50: 8 }],
+    qc: { errors: 0, warnings: 1, over50: 1, invalidCodeLength: 0, lowConfidence: 0, duplicateCodes: 0, gramasiNearDup: 0, perluPasti: 1, issues: [{ severity: "warning", code: "LEN_LEBIH", row: 1, message: "Nama barang baris 1 lebih dari 55 karakter." }] },
+    confirmationState: { len50: { count: 1, complete: false }, nama: { count: 0, complete: false } },
     sources: [{ id: "s1", fileName: "sumber-a.pdf", mimeType: "application/pdf", fileSize: 20480, sha256: "x", sourceKind: "pdf", extraction: { engine: "adapter" }, createdAt: "2026-10-05T01:00:00Z" }], audits: [],
     ...over,
 });
-const LIST_MB = { id: "mb1", principleCode: "PA", principleName: "PRINCIPLE A", status: "review", revision: 3, itemCount: 2, errors: 0, warnings: 1, over50: 1, updatedAt: "2026-10-05T01:30:00Z" };
+const LIST_MB = { id: "mb1", principleCode: "PA", principleName: "PRINCIPLE A", status: "review", revision: 3, itemCount: 2, updatedAt: "2026-10-05T01:30:00Z" };
 
-test("Master Barang: galat bukan kosong, kosong, memuat; Finalisasi, Kamus Kode, dan Adaptasi lewat dialog; QC bernada status; ponsel 360", async ({ page }) => {
+test("Master Barang: galat bukan kosong, kosong, memuat; Finalisasi, Kamus Kode, dan Adaptasi lewat dialog; Pemeriksaan bernada status; ponsel 360", async ({ page }) => {
     let mode: "data" | "kosong" | "galat" | "lambat" = "lambat";
     let lepas!: () => void; const tahan = new Promise<void>((ok) => { lepas = ok; });
     const kirim: Array<Record<string, unknown>> = [];
@@ -245,16 +245,16 @@ test("Master Barang: galat bukan kosong, kosong, memuat; Finalisasi, Kamus Kode,
     await page.screenshot({ path: "test-results/fiori-master-lama-master-barang.png", fullPage: true });
 
     const tabs = main.getByRole("group", { name: "Bagian master" });
-    await tabs.getByRole("button", { name: /^QC/ }).click();
-    await expect(tabs.getByRole("button", { name: /^QC/ })).toHaveAttribute("aria-pressed", "true");
-    await expect(main.getByRole("table", { name: "Temuan QC" })).toContainText("Peringatan");
-    await expect(main.getByRole("table", { name: "Temuan QC" })).not.toContainText("LEN_LEBIH"); // kode mentah tidak tampil
+    await tabs.getByRole("button", { name: /^Pemeriksaan/ }).click();
+    await expect(tabs.getByRole("button", { name: /^Pemeriksaan/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(main.getByRole("table", { name: "Temuan" })).toContainText("Peringatan");
+    await expect(main.getByRole("table", { name: "Temuan" })).not.toContainText("LEN_LEBIH"); // kode mentah tidak tampil
 
     // Finalisasi: dialog menyebut jumlah dan akibat; badan POST sama.
     await main.getByRole("button", { name: "Finalisasi…" }).click();
     let dlg = page.getByRole("dialog");
     await expect(dlg.getByRole("heading", { name: "Finalisasi master PRINCIPLE A?" })).toBeVisible();
-    await expect(dlg).toContainText("0 error, 1 peringatan");
+    await expect(dlg).toContainText("0 kesalahan, 1 peringatan");
     await dlg.getByRole("button", { name: "Batal" }).click();
     expect(kirim).toEqual([]);
     await main.getByRole("button", { name: "Finalisasi…" }).click();
@@ -269,7 +269,7 @@ test("Master Barang: galat bukan kosong, kosong, memuat; Finalisasi, Kamus Kode,
     await main.getByRole("button", { name: "Simpan kamus…" }).click();
     dlg = page.getByRole("dialog");
     await expect(dlg.getByRole("heading", { name: "Simpan Kamus Kode?" })).toBeVisible();
-    await expect(dlg).toContainText("Form Fix dan QC dibuat ulang");
+    await expect(dlg).toContainText("Form Fix dihitung ulang dari kamus ini");
     await dlg.getByRole("button", { name: "Simpan kamus" }).click();
     await expect(dlg).toBeHidden();
     expect(kirim[1]).toMatchObject({ action: "update_codebook", masterId: "mb1", codebook: [{ key: "k1", name: "KELOMPOK Z", code: "01" }] });
@@ -320,6 +320,70 @@ test("Master Barang: selama rincian principal baru dimuat, tombol principal lama
     lepas(); await terlambat;
     await expect(main.getByRole("heading", { level: 2, name: "PRINCIPLE C" })).toBeVisible();
     await expect(main.getByRole("heading", { level: 2, name: "PRINCIPLE B" })).toHaveCount(0);
+});
+
+/** Seluruh halaman dan dialognya muat di ponsel sempit, dan isiannya cukup besar untuk jari. */
+test.describe("Master Barang untuk principal baru, layar sentuh", () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 780 } });
+    test("buat dengan awalan, unggah form, ubah dan buang satu barang, pastikan nama, awalan di Kamus Kode", async ({ page }) => {
+        const kirim: Array<Record<string, unknown>> = []; let ada = false, nama = 0, tolak = false, unggah = 0;
+        const isi = () => detailMaster({ awalan: "PA", confirmationState: { len50: { count: 3, complete: true }, nama: { count: nama, complete: nama >= 3 } } });
+        await page.route(path("/api/master-barang"), async (r) => {
+            const req = r.request();
+            if (req.method() === "GET") return r.fulfill(json(new URL(req.url()).searchParams.get("id") ? { ok: true, master: isi() } : { ok: true, masters: ada ? [LIST_MB] : [] }));
+            if ((req.headers()["content-type"] ?? "").startsWith("multipart/")) { unggah++; return r.fulfill(json({ ok: true, master: isi(), extracted: 2, catatan: "1 baris principal lain dilewati." })); }
+            const badan = req.postDataJSON() as Record<string, unknown>; kirim.push(badan); ada = true;
+            if (tolak) return r.fulfill(json({ ok: false, error: "Master ini baru saja diubah orang lain. Muat ulang halaman." }, 409));
+            if (badan.action === "confirm_nama") { nama++; return r.fulfill(json({ ok: true, confirmation: { count: nama, complete: nama >= 3 } })); }
+            return r.fulfill(json({ ok: true, master: isi() }));
+        });
+        const muat = async (gambar: string) => {
+            for (const lebar of [320, 344, 390]) {
+                await page.setViewportSize({ width: lebar, height: 780 }); await tanpaGulirSamping(page);
+                for (const b of await page.locator("[role=dialog] button:visible, [role=dialog] input:visible").all()) {
+                    const k = (await b.boundingBox())!; expect(k.x >= 0 && k.x + k.width <= lebar + 0.5, `${gambar} ${lebar}: melewati layar`).toBe(true); expect(k.height, `${gambar} ${lebar}`).toBeGreaterThanOrEqual(43.5);
+                }
+                await page.screenshot({ path: `test-results/master-barang/${gambar}-${lebar}.png` });
+            }
+        };
+        await page.goto("/master-barang", NAV);
+        const main = page.locator("main"), pesan = (t: string | RegExp) => main.getByRole("status").filter({ hasText: t });
+        await expect(main.getByRole("heading", { name: "Belum ada master", exact: true })).toBeVisible(NAV);
+        await main.getByLabel("Nama principal").fill("PRINCIPLE A"); await main.getByLabel("Kode Master Barang").fill("PA"); await main.getByLabel("Awalan nama barang").fill("pa");
+        await muat("buat");
+        await main.getByRole("button", { name: "Buat master" }).tap();
+        await expect(pesan("Draf master barang dibuat.")).toBeVisible();
+        expect(kirim[0]).toMatchObject({ action: "create", principleName: "PRINCIPLE A", principleCode: "PA" }); expect(String(kirim[0].awalan).toUpperCase()).toBe("PA");
+        await main.getByLabel("Unggah sumber").setInputFiles({ name: "form.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("x") });
+        await expect(pesan("2 barang terbaca. 1 baris principal lain dilewati. Lihat bagian Pemeriksaan")).toBeVisible(); expect(unggah).toBe(1);
+
+        const wadah = main.getByRole("group", { name: "Form Fix" }).last(), dlg = page.getByRole("dialog");
+        await wadah.getByRole("button", { name: /^Ubah/ }).first().tap();
+        await expect(dlg.getByRole("heading", { name: "Ubah baris 1" })).toBeVisible(); await expect(dlg).toContainText("PA010000000001");
+        await expect(dlg.getByRole("button", { name: "Simpan perubahan" })).toBeDisabled();
+        await dlg.getByLabel("Aroma, rasa, atau varian").fill("melati"); await muat("ubah");
+        tolak = true; await dlg.getByRole("button", { name: "Simpan perubahan" }).tap();
+        await expect(dlg).toContainText("baru saja diubah orang lain"); // ditolak = dialog tetap terbuka, isian tidak hilang
+        tolak = false; await expect(dlg.getByLabel("Aroma, rasa, atau varian")).toHaveValue("MELATI");
+        await dlg.getByRole("button", { name: "Simpan perubahan" }).tap(); await expect(dlg).toBeHidden();
+        expect(kirim.at(-1)).toEqual({ action: "update_item", masterId: "mb1", revision: 3, no: 1, ubah: { aroma: "MELATI" } });
+        await expect(pesan("Baris 1 diubah menjadi PA010000000001")).toBeVisible();
+        await wadah.getByRole("button", { name: /^Ubah/ }).nth(1).tap(); await dlg.getByRole("button", { name: "Buang barang ini" }).tap();
+        await expect(dlg.getByRole("heading", { name: "Buang baris 2?" })).toBeVisible(); await muat("buang");
+        await dlg.getByRole("button", { name: "Buang barang", exact: true }).tap(); await expect(dlg).toBeHidden();
+        expect(kirim.at(-1)).toEqual({ action: "update_item", masterId: "mb1", revision: 3, no: 2, buang: true });
+
+        const tabs = main.getByRole("group", { name: "Bagian master" });
+        await tabs.getByRole("button", { name: /^Pemeriksaan/ }).tap();
+        await expect(main.getByText("1 temuan nama atau kode perlu dipastikan.")).toBeVisible(); await muat("periksa");
+        for (const n of [1, 2, 3]) { await main.getByRole("button", { name: `Nama dan kodenya sudah benar, tahap ${n} dari 3` }).tap(); await expect(pesan(`Konfirmasi ${n} dari 3 dicatat`)).toBeVisible(); }
+        await expect(main.getByRole("button", { name: "Sudah dipastikan" })).toBeDisabled();
+        await tabs.getByRole("button", { name: "Kamus Kode" }).tap();
+        const simpan = main.getByRole("button", { name: "Simpan kamus…" }); await expect(simpan).toBeDisabled();
+        await main.getByRole("textbox", { name: "Awalan nama barang" }).last().fill("PAX"); await expect(simpan).toBeEnabled(); await muat("kamus");
+        await simpan.tap(); await dlg.getByRole("button", { name: "Simpan kamus" }).tap(); await expect(dlg).toBeHidden();
+        expect(kirim.at(-1)).toMatchObject({ action: "update_codebook", masterId: "mb1", awalan: "PAX" });
+    });
 });
 
 // ------------------------------------------------------------------------------------------------------ Laporan klaim

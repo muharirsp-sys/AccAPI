@@ -97,7 +97,7 @@ export function kodeMasterBarang(p: PrincipalResmi, diminta: string, data: DataR
         .map((a) => a.aliasNorm))].sort();
     const kode = String(diminta ?? "").trim().toUpperCase();
     if (kode ? pilihan.includes(kode) : pilihan.length === 1) return kode || pilihan[0];
-    const pesan = !pilihan.length ? `Principal "${p.nama}" belum punya kode Master Barang (2 karakter). Tambahkan alias jenis kode_master_barang di Data Principal.`
+    const pesan = !pilihan.length ? `Principal "${p.nama}" belum punya kode Master Barang. Tambahkan alias berjenis Kode Master Barang (2 karakter) di Data Principal.`
         : kode ? `Kode Master Barang "${kode}" bukan milik principal "${p.nama}". Pilihan: ${pilihan.join(", ")}.`
             : `Principal "${p.nama}" punya beberapa kode Master Barang; pilih salah satu: ${pilihan.join(", ")}.`;
     throw new GalatPrincipal(400, "KODE_MB_TIDAK_COCOK", pesan, { kodeMb: kode || null, principal: { code: p.code, variantKey: p.variantKey }, pilihan });

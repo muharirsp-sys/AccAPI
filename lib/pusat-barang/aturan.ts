@@ -59,7 +59,7 @@ export function uraiNama(nama: string): Urai {
 }
 
 /** Singkatan umum di nama barang dihitung sama: `SHMP` terhadap `SHAMPOO` (urutan hurufnya cocok, awal sama, minimal 3 huruf). */
-function samaKata(a: string, b: string): boolean {
+export function samaKata(a: string, b: string): boolean {
     if (a === b) return true;
     const [p, q] = a.length <= b.length ? [a, b] : [b, a];
     if (p.length < 3 || p[0] !== q[0] || /\d/.test(p + q)) return false;

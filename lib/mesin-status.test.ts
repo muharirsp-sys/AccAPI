@@ -82,7 +82,7 @@ test("Claim Workflow: transisi manual hanya Draft/Need Revision <-> Ready -> Sub
 });
 
 test("Master Barang: nama mirip yang belum dikonfirmasi menahan SEMUA aksi tulis, termasuk simpan kamus", () => {
-    const aksi: Record<MasterAksi, RegExp> = { upload: /upload sumber/, kamus: /Kamus Kode/, finalisasi: /belum selesai 3 tahap/ };
+    const aksi: Record<MasterAksi, RegExp> = { upload: /upload sumber/, kamus: /Kamus Kode/, barang: /mengubah barang/, finalisasi: /belum selesai 3 tahap/ };
     for (const [a, pesan] of Object.entries(aksi) as [MasterAksi, RegExp][]) {
         assert.match(tolakNamaMirip("blocked_similarity", a) ?? "", pesan, a);
         for (const s of ["draft", "review", "ready"] satisfies MasterStatus[]) assert.equal(tolakNamaMirip(s, a), null, `${s}/${a}`);
