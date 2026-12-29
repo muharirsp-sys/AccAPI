@@ -1,5 +1,5 @@
 /*
- * Tujuan: R4 NOO — kartu toko baru (kode NOO) di "Rute hari ini" memperlihatkan STATUS PENGAJUAN (Menunggu SPV / Disetujui / Ditolak /
+ * Tujuan: R4 NOO — kartu toko baru (kode NOO) di "Rute hari ini" memperlihatkan STATUS PENGAJUAN (Menunggu SPV / Menunggu Admin / Ditolak /
  *   Terdaftar, label LABEL_STATUS_NOO) + alasan tolak dalam teks kecil; toko DITOLAK tetap di rute hari itu (kunjungan sudah terjadi) dan
  *   bertanda jelas; pelanggan luar rute biasa & baris JKS tanpa tanda NOO; server lama tanpa status = teks lama. Salesman 390 px.
  *   Data generik (TOKO BARU A…, PELANGGAN A, PRINCIPLE A).
@@ -54,7 +54,7 @@ test("kartu rute NOO: badge status pengajuan + alasan tolak; ditolak tetap di ru
     const badge = (nama: string, label: string) => kartu(nama).locator(".fi-badge", { hasText: label });
 
     await expect(badge("TOKO BARU A", "Menunggu SPV")).toHaveCount(1);
-    await expect(badge("TOKO BARU C", "Disetujui, menunggu didaftarkan")).toHaveCount(1);
+    await expect(badge("TOKO BARU C", "Menunggu Admin")).toHaveCount(1);
     await expect(badge("TOKO BARU D", "Terdaftar")).toHaveCount(1);
     // Ditolak: tetap di rute (kunjungan sudah terjadi), bertanda + alasan; badge kunjungan tetap ada (Tidak order).
     await expect(badge("TOKO BARU B", "Ditolak")).toHaveCount(1);
@@ -66,7 +66,7 @@ test("kartu rute NOO: badge status pengajuan + alasan tolak; ditolak tetap di ru
     await expect(daftar.getByText("Alasan ditolak:")).toHaveCount(1);
     // Bukan NOO / server lama: tanpa badge status pengajuan.
     for (const nama of ["PELANGGAN A", "TOKO LAIN SEKALI", "TOKO BARU E"]) {
-        for (const label of ["Menunggu SPV", "Disetujui", "Ditolak", "Terdaftar"]) await expect(badge(nama, label), `${nama} / ${label}`).toHaveCount(0);
+        for (const label of ["Menunggu SPV", "Menunggu Admin", "Ditolak", "Terdaftar"]) await expect(badge(nama, label), `${nama} / ${label}`).toHaveCount(0);
     }
     await expect(kartu("TOKO LAIN SEKALI")).toContainText("Luar rute");
     await expect(kartu("TOKO BARU E")).toContainText("Toko baru (NOO) · tanpa order");

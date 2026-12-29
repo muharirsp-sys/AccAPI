@@ -3,8 +3,8 @@
  *   keputusan JKS) untuk konfirmasi di akhir sesi; POST = tambah pelanggan Accurate cabang salesman ke kunjungan HARI INI.
  * Caller: app/(dashboard)/form-kontrol/tabs/LuarRute.tsx (Rute hari ini: tambah; Laporan harian: daftar + konfirmasi).
  * Dependensi: lib/form-kontrol (resolveScope, canAccessSales, getJksPrinciples, tambahLuarRute, daftarLuarRute), lib/order-cabang
- *   (cakupanCabang, jawabGalat), lib/beranda (witaToday), db customer.
- * Main Functions: GET ?salesCode=&date=, POST { salesCode, principle, date, customerNo }.
+ *   (cakupanCabang, jawabGalat), lib/beranda (witaToday), lib/toko-baru/daftar (bacaTokoLain), db customer.
+ * Main Functions: GET ?salesCode=&date=, POST { salesCode, principle, date, customerNo, divisiLain? }.
  * Side Effects: POST menulis kunjungan_luar_rute + kontrol_audit_log (lib/form-kontrol/luar-rute).
  *
  * Aturan POST (semua diperiksa server; galat = { ok:false, kode, error } berkalimat Indonesia):
@@ -12,6 +12,7 @@
  *   - tanggal = hari ini WITA menurut server (kunjungan luar rute tidak diisi mundur) → 400 TANGGAL_BUKAN_HARI_INI;
  *   - cabang = cakupan O1 (cabang karyawan Accurate salesman; galat tautan O1 diteruskan); pelanggan aktif di cabang itu, dicocokkan
  *     customerNo persis (tak peka huruf) → 404 PELANGGAN_TIDAK_DITEMUKAN;
+ *   - divisiLain (owner 29 Des 2026): toko yang baru terdaftar di divisi lain boleh langsung dikunjungi dengan kode tokonya; didaftarkan saat membuat order;
  *   - principal = principal JKS aktif salesman; salesman TANPA JKS → nama cabang Accurate-nya → 403 PRINCIPAL_LUAR_CAKUPAN;
  *   - toko yang sudah di rute JKS hari ini → 409 SUDAH_DI_RUTE (tidak ganda); menambah ulang = baris yang sama.
  */
@@ -25,6 +26,7 @@ import { periksaAlasanLuarRute } from "@/lib/form-kontrol/constants";
 import { cakupanCabang, jawabGalat } from "@/lib/order-cabang";
 import { witaToday } from "@/lib/beranda";
 import { galatRute } from "@/lib/form-kontrol/galat-rute";
+import { bacaTokoLain } from "@/lib/toko-baru/daftar";
 
 const TANGGAL = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -77,11 +79,18 @@ export async function POST(req: Request) {
         const rows = await db.select({ id: customer.id, customerNo: customer.customerNo, name: customer.name, alamat: customer.alamat })
             .from(customer).where(and(sql`upper(trim(${customer.customerNo})) = ${customerNo.toUpperCase()}`, eq(customer.suspended, false),
                 isNotNull(customer.branchId), cakupan.semua ? undefined : eq(customer.branchId, cakupan.branchId))).limit(2);
-        if (rows.length !== 1) {
+        let pelanggan: Parameters<typeof tambahLuarRute>[0]["pelanggan"] | null = rows.length === 1 ? { ...rows[0], id: Number(rows[0].id) } : null;
+        if (!pelanggan && body?.divisiLain === true && !cakupan.semua) {
+            const t = await bacaTokoLain(customerNo, cakupan.branchId);
+            if (t?.disini) return jawabGalat({ status: 409, kode: "SUDAH_DI_DIVISI", error: `${t.nama} sudah terdaftar di divisi Anda sebagai ${t.disini}. Cari dengan kode itu.` });
+            if (t?.sebab) return jawabGalat({ status: 409, kode: "TOKO_KHUSUS", error: t.sebab });
+            if (t) pelanggan = { id: null, customerNo: t.kode, name: t.nama, alamat: t.alamat };
+        }
+        if (!pelanggan) {
             return jawabGalat({ status: 404, kode: "PELANGGAN_TIDAK_DITEMUKAN",
                 error: `Pelanggan ${customerNo} tidak ditemukan sebagai pelanggan aktif${cakupan.semua ? "" : ` cabang Anda (${cakupan.branchName || cakupan.branchId})`}.` });
         }
-        const hasil = await tambahLuarRute({ salesCode, principle, tanggal: date, pelanggan: { ...rows[0], id: Number(rows[0].id) },
+        const hasil = await tambahLuarRute({ salesCode, principle, tanggal: date, pelanggan,
             aktorId: String(session.user.id), aktorNama: session.user.name ?? null, alasan: alasan.alasan, alasanCatatan: alasan.catatan });
         if ("galat" in hasil) return jawabGalat(hasil.galat);
         return NextResponse.json({ ok: true, baru: hasil.baru, row: hasil.row }, { status: hasil.baru ? 201 : 200 });

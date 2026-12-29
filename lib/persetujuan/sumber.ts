@@ -114,6 +114,8 @@ const BUKA: { nama: string; izin: readonly string[]; href: string; dari: (id: st
     { nama: "Materi jualan", izin: ["materi_jualan.sahkan"], href: "/materi-jualan", dari: () => sql`SELECT dibuat_pada AS pada FROM materi_jualan WHERE status = 'menunggu'` },
     { nama: "Hubungan toko NKA", izin: ["nka.sahkan"], href: "/nka", dari: () => sql`SELECT dibuat_pada AS pada FROM nka_hubungan WHERE status = 'menunggu'` },
     { nama: "Ganti nama barang", izin: ["pusat_barang.sahkan"], href: "/pusat-barang?bagian=kemasan", dari: () => sql`SELECT dibuat_pada AS pada FROM barang_ganti_nama WHERE status = 'usulan'` },
+    { nama: "KTP toko baru", izin: ["form_kontrol.noo_pajak"], href: "/form-kontrol?tab=noo", dari: (id) => sql`SELECT diputuskan_pada AS pada FROM noo_toko WHERE status = 'menunggu_tax' AND dibuat_oleh <> ${id}` },
+    { nama: "Pendaftaran toko baru", izin: ["form_kontrol.noo_tautkan"], href: "/form-kontrol?tab=noo", dari: (id) => sql`SELECT coalesce(pajak_pada, diputuskan_pada) AS pada FROM noo_toko WHERE status = 'disetujui' AND dibuat_oleh <> ${id}` },
     { nama: "Bukti program toko", izin: ["program_toko.periksa"], href: "/program-toko", dari: () => sql`SELECT dikirim_pada AS pada FROM program_toko_bukti WHERE status = 'menunggu'` },
 ];
 export type BarisBuka = { nama: string; href: string; jumlah: number; sejak: string };

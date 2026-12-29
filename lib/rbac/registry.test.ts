@@ -34,7 +34,7 @@ for (const action of ["resolve_unknown", "override_duplicate", "repost_payment"]
 // AM-057: centang modul di UI grup TIDAK menyalakan kunci kapabilitas Finance (harus satu per satu);
 // mematikan modul mencabut semuanya, termasuk kapabilitas.
 // Kunci ditulis literal (re-review b955f836 #1): iterasi CAPABILITY_KEYS sendiri lulus walau satu kunci dibuang.
-assert.equal(CAPABILITY_KEYS.size, 29); // + order.robot_dome (3 Des 2026), + form_kontrol.lokasi_bebas (12 Des 2026), + kasir.tutup_accounting (23 Des 2026), + claim_workflow.tax_review (24 Des 2026), + karyawan.pribadi dan karyawan.aduan (27 Des 2026), + enam kunci gaji (27 Des 2026), + tiga kunci urusan umum, + pemasok.sahkan, dokumen.sahkan, dokumen.rahasia, rapat.semua, aturan.sahkan, dan alur.sahkan (28 Des 2026), + dokumen.bagikan (28 Des 2026)
+assert.equal(CAPABILITY_KEYS.size, 30); // + order.robot_dome (3 Des 2026), + form_kontrol.lokasi_bebas (12 Des 2026), + kasir.tutup_accounting (23 Des 2026), + claim_workflow.tax_review (24 Des 2026), + karyawan.pribadi dan karyawan.aduan (27 Des 2026), + enam kunci gaji (27 Des 2026), + tiga kunci urusan umum, + pemasok.sahkan, dokumen.sahkan, dokumen.rahasia, rapat.semua, aturan.sahkan, dan alur.sahkan (28 Des 2026), + dokumen.bagikan (28 Des 2026)
 const moduleOn = toggleModuleKeys(new Set(), "finance");
 assert.ok(moduleOn.has("finance.view") && moduleOn.has("finance.post_accurate"), "centang modul menyalakan kunci biasa");
 for (const k of ["finance.resolve_unknown", "finance.override_duplicate", "finance.repost_payment"]) {
@@ -141,9 +141,11 @@ assert.ok(isValidPermissionKey("form_kontrol.noo_setujui") && !CAPABILITY_KEYS.h
 assert.ok(isValidPermissionKey("form_kontrol.noo_ktp") && CAPABILITY_KEYS.has("form_kontrol.noo_ktp"), "noo_ktp wajib kunci kapabilitas");
 // Owner 13 Okt malam: hanya grup Admin yang menautkan → noo_tautkan kapabilitas (bukan bagian centang modul yang dipegang Manager).
 assert.ok(isValidPermissionKey("form_kontrol.noo_tautkan") && CAPABILITY_KEYS.has("form_kontrol.noo_tautkan"), "noo_tautkan wajib kunci kapabilitas");
+// Owner 29 Des 2026: hanya grup Tax yang memeriksa KTP; kuncinya membuka data pribadi, jadi kapabilitas.
+assert.ok(isValidPermissionKey("form_kontrol.noo_pajak") && CAPABILITY_KEYS.has("form_kontrol.noo_pajak"), "noo_pajak wajib kunci kapabilitas");
 const fkOn = toggleModuleKeys(new Set(), "form_kontrol");
-assert.ok(fkOn.has("form_kontrol.noo_setujui") && !fkOn.has("form_kontrol.noo_ktp") && !fkOn.has("form_kontrol.noo_tautkan"),
-    "centang modul Form Kontrol tanpa noo_ktp/noo_tautkan");
+assert.ok(fkOn.has("form_kontrol.noo_setujui") && !fkOn.has("form_kontrol.noo_ktp") && !fkOn.has("form_kontrol.noo_tautkan") && !fkOn.has("form_kontrol.noo_pajak"),
+    "centang modul Form Kontrol tanpa noo_ktp/noo_tautkan/noo_pajak");
 assert.equal(permissionKeyLabel("form_kontrol.noo_ktp"), "Form Kontrol · Lihat KTP NOO");
 // Owner 12 Des 2026: check-in/out di luar lokasi toko = kapabilitas grup Admin (centang modul Form Kontrol tidak menyalakannya).
 assert.ok(isValidPermissionKey("form_kontrol.lokasi_bebas") && CAPABILITY_KEYS.has("form_kontrol.lokasi_bebas"), "lokasi_bebas wajib kunci kapabilitas");

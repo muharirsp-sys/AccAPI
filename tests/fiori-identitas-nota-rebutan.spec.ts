@@ -101,7 +101,7 @@ test("Kunjungan: strip identitas toko dari GET visit", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/form-kontrol/visit/C-02?salesCode=S-01&principle=CABANG+A&date=${HARI_INI}`, NAV);
     await expect(page.getByText("Belum di divisi ini.")).toBeVisible(NAV);
-    await expect(page.locator("main")).toContainText("Laporkan ke Admin JKS.");
+    await expect(page.locator("main")).toContainText("begitu hasilnya Order, toko langsung didaftarkan ke CABANG A di Accurate.");
     await noOverflow(page);
     await page.screenshot({ path: `${SHOT}/kunjungan-390.png`, fullPage: true });
 });

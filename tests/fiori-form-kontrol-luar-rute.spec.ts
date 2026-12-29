@@ -7,6 +7,7 @@
  *   salesman" + hasil unggah `digantikan`; Dashboard SPV: penanda luar rute. Data generik (PELANGGAN A, CABANG A, PRINCIPLE A).
  *   FK-MSM3 (13 Okt): tulis kunjungan untuk toko yang tidak lagi di rute = 409 berkode → Kunjungan diganti penjelasan, Kirim status memuat
  *   ulang rute; tanda prioritas belum dikirim bertahan melewati muat ulang rute (R-7); keputusan konfirmasi dikunci selama daftar dimuat ulang (D7).
+ *   Owner 29 Des 2026: toko divisi lain dicari dengan kodenya, dikunjungi, lalu terdaftar otomatis sesudah hasil Order.
  * Caller: Playwright lokal (LOCAL_AUTH_BYPASS=true = izin admin):
  *   `npx playwright test tests/fiori-form-kontrol-luar-rute.spec.ts --config playwright.fiori-local.config.ts --workers=1 --output=test-results/fkmsm2`.
  * Dependensi: /api/form-kontrol/* + /api/customers/search di-mock (page.route). Tidak menyentuh DB.
@@ -40,7 +41,11 @@ type Opsi = { scope?: unknown; rute?: Record<string, unknown>[]; luarRute?: Reco
     /** Jawaban POST luar-rute/batal berikutnya (antrean; kosong = 200 dan baris keluar dari rute). */
     batalJawab?: { status: number; body?: unknown }[];
     /** Jawaban POST ao-control berikutnya (antrean; kosong = 200). */
-    aoJawab?: { status: number; body: unknown }[] };
+    aoJawab?: { status: number; body: unknown }[];
+    /** Toko yang terdaftar di divisi lain, menurut kode dasarnya. */
+    tokoLain?: Record<string, unknown>;
+    /** Kunjungan (GET visit) = toko yang belum terdaftar di divisi Sales; jawaban POST luar-rute/daftar berikutnya. */
+    divisiLain?: boolean; daftarJawab?: { status: number; body: unknown }[] };
 
 async function mockFk(page: Page, opsi: Opsi) {
     const baca: URL[] = [];
@@ -67,9 +72,14 @@ async function mockFk(page: Page, opsi: Opsi) {
         if (p === "ao-control" && req.method() === "GET") return route.fulfill(json({ rows: opsi.rute ?? [], summary: {}, date: url.searchParams.get("date") }));
         if (p === "ao-control" && req.method() === "POST" && opsi.aoJawab?.length) { const j = opsi.aoJawab.shift()!; return route.fulfill(json(j.body, j.status)); }
         if (p === "luar-rute" && req.method() === "GET") return route.fulfill(json({ ok: true, rows: opsi.luarRute ?? [], date: url.searchParams.get("date") }));
+        if (p === "luar-rute/toko") {
+            const t = opsi.tokoLain?.[url.searchParams.get("kode") ?? ""];
+            return route.fulfill(t ? json({ ok: true, toko: t }) : json({ ok: false, kode: "TOKO_TIDAK_DITEMUKAN", error: "Kode ini tidak ada di Accurate. Periksa lagi, atau ajukan sebagai toko baru." }, 404));
+        }
+        if (p === "luar-rute/daftar") { const j = opsi.daftarJawab!.shift()!; return route.fulfill(json(j.body, j.status)); }
         if (p === "luar-rute" && req.method() === "POST") {
             const b = req.postDataJSON() as { customerNo: string };
-            const pel = PELANGGAN.find((x) => x.customerNo === b.customerNo)!;
+            const pel = PELANGGAN.find((x) => x.customerNo === b.customerNo) ?? { customerNo: b.customerNo, name: "TOKO DIVISI LAIN" };
             opsi.rute = [...(opsi.rute ?? []), baris(pel.customerNo, pel.name, { id: `l-${pel.customerNo}`, luarRute: true })];
             return route.fulfill(json({ ok: true, baru: true, row: { id: `l-${pel.customerNo}`, custCode: pel.customerNo, custName: pel.name, konfirmasi: "menunggu" } }, 201));
         }
@@ -91,6 +101,7 @@ async function mockFk(page: Page, opsi: Opsi) {
                 kota: null, principle: "PRINCIPLE A", visitFrequency: 0, luarRute: true },
             ao: { id: "a1", status: "not_visited", noOrderReasonCode: null, noOrderNote: null, checkinAt: jam("09:00"), checkinPhotoUrl: "/api/uploads/form-kontrol/in.jpg", checkoutAt: null, checkoutPhotoUrl: null },
             merch: null,
+            ...(opsi.divisiLain ? { statusPelanggan: { status: "divisi_lain", divisi: ["CABANG B"] } } : {}),
         }));
         if (p === "reports" && req.method() === "GET") return route.fulfill(json({ rows: [{ id: null, salesCode: "S-01", date: url.searchParams.get("date"), totalTokoJks: 2,
             totalOrder: 1, totalActive: 0, totalNotOrder: 0, totalNotVisited: 1, tindakLanjut: "", submittedAt: null, spvAck: false, spvAckAt: null }], total: 1 }));
@@ -195,6 +206,55 @@ test.describe("ponsel 390 px (layar sentuh)", () => {
         await expect(r).toContainText("Akun Anda belum terhubung ke karyawan salesman Accurate");
         await expect(r.getByRole("region", { name: "Kunjungan luar rute" })).toHaveCount(0);
         expect(ruteDiminta(m2.baca)).toEqual([]);
+    });
+
+    test("Toko divisi lain (owner 29 Des 2026): ketik kodenya, langsung masuk kunjungan; kode salah dan toko khusus dijelaskan", async ({ page }) => {
+        const m = await mockFk(page, { tokoLain: {
+            "C-LAM001": { kode: "C-LAM001", nama: "TOKO DIVISI LAIN DENGAN NAMA YANG CUKUP PANJANG", alamat: "JL. CONTOH NOMOR SEMBILAN BELAS", divisi: ["CABANG B", "CABANG C"], disini: null, sebab: null },
+            "C-50912": { kode: "C-50912", nama: "TOKO KHUSUS", alamat: null, divisi: ["CABANG B"], disini: null, sebab: "Toko ini memakai aturan khusus. Minta Admin mendaftarkannya." } } });
+        await page.goto("/form-kontrol?tab=ao", NAV);
+        const sek = page.getByRole("region", { name: "Kunjungan luar rute" });
+        await sek.getByRole("button", { name: "Tambah toko luar rute" }).click(NAV);
+        const kotak = sek.getByLabel("Cari pelanggan");
+        await kotak.fill("C-LAM");
+        await expect.poll(() => m.cari.length, NAV).toBe(1);
+        expect(m.baca.some((x) => x.pathname.endsWith("/luar-rute/toko")), "kode belum lengkap tidak ditanyakan").toBe(false);
+        await kotak.fill("C-999999");
+        await expect(sek.getByText("C-999999 tidak ditemukan")).toBeVisible(NAV);
+        await expect(sek.getByText("Kode ini tidak ada di Accurate.", { exact: false })).toBeVisible();
+        await kotak.fill("c-50912");
+        await expect(sek.getByText("Toko ini memakai aturan khusus. Minta Admin mendaftarkannya.")).toBeVisible(NAV);
+        await kotak.fill("c-lam001-cbb");
+        const hasil = sek.getByRole("list", { name: "Toko dari divisi lain" });
+        await expect(hasil).toContainText("Terdaftar di CABANG B, CABANG C, belum di divisi Anda", NAV);
+        await noOverflow(page);
+        await page.screenshot({ path: "test-results/fkmsm2/ponsel-divisi-lain-cari.png", fullPage: true });
+        await hasil.getByRole("listitem").first().click();
+        await expect(sek.getByRole("group", { name: "Toko dari divisi lain" })).toContainText("Begitu hasilnya Order, toko didaftarkan ke divisi Anda.");
+        await sek.getByLabel("Alasan kunjungan luar rute").selectOption("TOKO_POTENSI");
+        await noOverflow(page);
+        await page.screenshot({ path: "test-results/fkmsm2/ponsel-divisi-lain-pilih.png", fullPage: true });
+        await sek.getByRole("button", { name: "Tambah ke kunjungan" }).click();
+        await expect(sek.getByText(/ditambahkan ke kunjungan hari ini\. Bila hasilnya Order, toko langsung didaftarkan ke divisi Anda\./)).toBeVisible(NAV);
+        expect(postKe(m.tulis, "/luar-rute")).toEqual([{ salesCode: "S-01", principle: "PRINCIPLE A", date: HARI_INI, customerNo: "C-LAM001", divisiLain: true, alasan: "TOKO_POTENSI", alasanCatatan: null }]);
+    });
+
+    test("Toko divisi lain: hasil Order tersimpan lalu toko didaftarkan otomatis; Accurate belum menjawab = hasilnya tetap tersimpan dan bisa dicoba lagi", async ({ page }) => {
+        const m = await mockFk(page, { divisiLain: true, daftarJawab: [{ status: 409, body: { ok: false, kode: "MASIH_DIPROSES", error: "Pendaftaran toko ini masih diproses Accurate. Tunggu dua menit, lalu coba lagi." } },
+            { status: 201, body: { ok: true, customerNo: "C-100002-CBA", baru: true } }] });
+        await page.goto(`/form-kontrol/visit/C-100002-CBA?salesCode=S-01&principle=PRINCIPLE+A&date=${HARI_INI}`, NAV);
+        await expect(page.getByRole("heading", { name: "PELANGGAN B" })).toBeVisible(NAV);
+        await lanjutTanpaStok(page.locator("main"));
+        await page.getByRole("radio", { name: "Order", exact: true }).check();
+        await page.getByRole("button", { name: /^Simpan/ }).click();
+        const gagal = page.getByRole("alert").filter({ hasText: "Toko belum terdaftar di PRINCIPLE A." });
+        await expect(gagal).toContainText("Tunggu dua menit, lalu coba lagi.", NAV);
+        expect(postKe(m.tulis, "/ao-control").map((b) => b.status)).toEqual(["ordered"]);
+        await noOverflow(page);
+        await page.screenshot({ path: "test-results/fkmsm2/ponsel-daftar-gagal.png", fullPage: true });
+        await gagal.getByRole("button", { name: "Daftarkan ke Accurate" }).click();
+        await expect(page.getByRole("status").filter({ hasText: "Toko sudah terdaftar di PRINCIPLE A." })).toContainText("Kodenya C-100002-CBA.", NAV);
+        expect(postKe(m.tulis, "/luar-rute/daftar")).toEqual(Array(2).fill({ salesCode: "S-01", custCode: "C-100002-CBA", principle: "PRINCIPLE A", date: HARI_INI }));
     });
 
     test("Kunjungan luar rute dibuka seperti toko JKS: penanda Luar rute, status tidak order + alasan tersimpan", async ({ page }) => {

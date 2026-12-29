@@ -56,6 +56,8 @@ export async function bacaFk<T>(url: string, pick: (data: Record<string, unknown
     const j = await ambilJson(url);
     if (sukses(j)) return { status: "siap", data: pick(j.data) };
     if (j.status === 0) return { status: "galat", error: `${PESAN_SINYAL} Coba lagi saat ada sinyal.` };
+    // Penolakan berkode membawa kalimat server, sama dengan kirimFk.
+    if (j.status >= 400 && j.status < 500 && typeof j.data?.kode === "string" && typeof j.data.error === "string" && j.data.error) return { status: "galat", error: j.data.error };
     return { status: "galat", error: j.status >= 200 && j.status < 300 ? "Jawaban server tidak terbaca." : sebabGagal(j.status) };
 }
 

@@ -4,6 +4,7 @@
 --   SM    : form_kontrol.noo_setujui              (menyetujui bila SPV berhalangan + lihat KTP lengkap: NOO di bawah SPV bawahannya)
 --   Admin : form_kontrol.noo_setujui, form_kontrol.noo_ktp, form_kontrol.noo_tautkan
 --           (noo_ktp = KAPABILITAS lihat KTP lengkap semua NOO, dicatat audit; noo_tautkan = KAPABILITAS tautkan NOO ke pelanggan Accurate)
+--   Tax   : form_kontrol.view, form_kontrol.noo_pajak   (owner 29 Des 2026: memeriksa KTP toko baru yang sudah lolos SPV)
 -- Admin Sales dan Manager TIDAK diberi (owner: Admin Sales tidak melihat KTP; HANYA grup Admin yang menautkan). Manager tetap MELIHAT
 -- daftar/rincian NOO lewat form_kontrol.manage yang sudah ada di presetnya. Tidak ada grup yang diberi kunci lain oleh berkas ini.
 --
@@ -29,7 +30,7 @@ DO $$
 DECLARE
     g text;
 BEGIN
-    FOREACH g IN ARRAY ARRAY['SPV', 'SM', 'Admin'] LOOP
+    FOREACH g IN ARRAY ARRAY['SPV', 'SM', 'Admin', 'Tax'] LOOP
         IF NOT EXISTS (SELECT 1 FROM access_group WHERE name = g) THEN
             RAISE NOTICE 'NOO: grup "%" tidak ada — kunci form_kontrol.noo_* untuknya dilewati.', g;
         END IF;
@@ -39,7 +40,8 @@ END $$;
 WITH isi(grup, kunci) AS (VALUES
     ('SPV', 'form_kontrol.noo_setujui'),
     ('SM', 'form_kontrol.noo_setujui'),
-    ('Admin', 'form_kontrol.noo_setujui'), ('Admin', 'form_kontrol.noo_ktp'), ('Admin', 'form_kontrol.noo_tautkan')
+    ('Admin', 'form_kontrol.noo_setujui'), ('Admin', 'form_kontrol.noo_ktp'), ('Admin', 'form_kontrol.noo_tautkan'),
+    ('Tax', 'form_kontrol.view'), ('Tax', 'form_kontrol.noo_pajak')
 ),
 izin AS (
     INSERT INTO group_permission (group_id, permission_key)

@@ -9,7 +9,7 @@
  */
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, RefreshCw, Search } from "lucide-react";
 import { Button, EmptyState, ListItem, MessageStrip, Skeleton, StatusBadge } from "@/components/fiori/core";
 import { FormField } from "@/components/fiori/interactive";
@@ -62,9 +62,11 @@ type Props = {
     cakupan?: Cakupan | null;
     /** Alasan pemilih terkunci (mis. kiriman sedang berjalan). */
     kunci?: string;
+    /** Isi tambahan di bawah hasil pencarian (toko divisi lain di kunjungan luar rute); menggantikan kalimat "tidak ada" bila hasilnya kosong. */
+    tambahan?: (kata: string, items: PelangganPilih[], tutup: () => void) => ReactNode;
 };
 
-export function PemilihPelanggan({ state, peran, onPilih, onLepas, onBacaUlang, saringCabang, cakupan, kunci }: Props) {
+export function PemilihPelanggan({ state, peran, onPilih, onLepas, onBacaUlang, saringCabang, cakupan, kunci, tambahan }: Props) {
     const [q, setQ] = useState("");
     // "Ganti pelanggan" membuka pencarian TANPA melepas pelanggan lama: yang lama baru diganti saat yang baru dipilih (dan pemanggil
     // menyetujuinya — Order Baru meminta konfirmasi bila barisnya akan terbuang), jadi membatalkan tidak kehilangan apa pun.
@@ -115,6 +117,7 @@ export function PemilihPelanggan({ state, peran, onPilih, onLepas, onBacaUlang, 
     }
 
     const items = hasil.jenis === "siap" ? hasil.data.items : [];
+    const lain = hasil.jenis === "siap" ? tambahan?.(q.trim(), items, batalCari) : null;
     const lingkup = peran === "sales"
         ? (cakupan?.branchName ? `Hanya pelanggan cabang Anda, ${cakupan.branchName}.` : "Hanya pelanggan di cabang Anda.")
         : cabang !== null ? `Cabang ${dikenal.get(cabang) ?? cabang}.` : "Semua cabang.";
@@ -155,7 +158,7 @@ export function PemilihPelanggan({ state, peran, onPilih, onLepas, onBacaUlang, 
                         {!hasil.galat.blokirSales && <Button variant="tertiary" icon={<RefreshCw className="fi-icon" aria-hidden />} onClick={cobaLagi}>Coba lagi</Button>}
                     </MessageStrip>
                 )}
-                {hasil.jenis === "siap" && items.length === 0 && (
+                {hasil.jenis === "siap" && items.length === 0 && !lain && (
                     <EmptyState title={`Tidak ada pelanggan “${q.trim()}”`}
                         message={`${peran === "sales" ? "Yang dicari hanya cabang Anda" : cabang !== null ? "Yang dicari hanya satu cabang" : "Semua cabang sudah dicari"}. Pelanggan nonaktif atau tanpa cabang tidak tampil. Coba nama atau kode lain.`} />
                 )}
@@ -170,6 +173,7 @@ export function PemilihPelanggan({ state, peran, onPilih, onLepas, onBacaUlang, 
                         ))}
                     </ul>
                 )}
+                {lain}
                 {hasil.jenis === "siap" && items.length >= BATAS_HASIL && <p className="fi-small fi-muted">Menampilkan {BATAS_HASIL} teratas. Ketik nama atau kode yang lebih lengkap.</p>}
 
                 {hasil.jenis === "diam" && <p className="fi-small fi-muted"><Search className="fi-icon" aria-hidden style={{ display: "inline", verticalAlign: "-0.15em" }} /> Hasil muncul sesudah {MIN_HURUF} huruf pertama.</p>}

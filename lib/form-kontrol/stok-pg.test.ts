@@ -242,12 +242,14 @@ test("PG retur: langsung diputuskan dari riwayat faktur dan retur toko, tanpa me
     assert.deepEqual((await Promise.all([dari("C-A1", x), dari("C-A1-CS", y)])).map(galat), [null, null]);
     const setuju = async () => Number((await pool.query(`SELECT coalesce(sum(jumlah_disetujui), 0) n FROM retur_kunjungan WHERE id <> $1`, [id1])).rows[0].n);
     assert.equal(await setuju(), 20, "dua kiriman bersamaan tidak melebihi sisa toko");
+    // Yang mana lebih dulu tidak tentu; yang ditolak di bawah harus yang mendapat 15.
+    const penuh = String((await pool.query(`SELECT id FROM retur_kunjungan WHERE jumlah_disetujui = 15 AND id <> $1`, [id1])).rows[0].id);
     await pool.query(`DELETE FROM jks_master WHERE id = 'ja2'`);
     // Admin masih bisa menolak persetujuan sistem dengan alasan; sesudah masuk SRB tidak bisa ditarik siapa pun.
     const tolakAdmin = (id: string, catatan: string) => rt.putuskanRetur({ id, putusan: "ditolak", jumlah: 0, catatan, fakturAsal: null, oleh: "adm", salesCode: null });
-    assert.equal(galat(await tolakAdmin(x, "ya")), "ALASAN_KOSONG");
-    assert.equal(galat(await tolakAdmin(x, "Barang bukan dari kita")), null);
-    assert.equal(galat(await tolakAdmin(x, "Barang bukan dari kita")), "RETUR_SUDAH_DIPUTUS");
+    assert.equal(galat(await tolakAdmin(penuh, "ya")), "ALASAN_KOSONG");
+    assert.equal(galat(await tolakAdmin(penuh, "Barang bukan dari kita")), null);
+    assert.equal(galat(await tolakAdmin(penuh, "Barang bukan dari kita")), "RETUR_SUDAH_DIPUTUS");
     // Penolakannya jadi keterangan untuk Admin; ajuan berikutnya tetap diputuskan dari riwayat.
     const z = randomUUID();
     assert.equal(galat(await dari("C-A1", z)), null);

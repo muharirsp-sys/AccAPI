@@ -5,7 +5,7 @@
  * Dependensi: lib/form-kontrol/luring (murni), ./lapangan (kirimFk, GagalKirim), ./shared (hariIniWita), public/sw.js (pesan hangatkan/bersihkan).
  * Main Functions: simpanFotoLuring, antreLuring, daftarLuring, jalankanAntrean, kirimSusulan, tanggalKunci, buangAntreanKunjungan, useAntreanLuring, useSrcFoto,
  *   siapkanLuring.
- * Side Effects: IndexedDB "fk-luring"; POST /api/upload/form-kontrol + /api/form-kontrol/{checkin,stok,tawaran,ao-control,checkout,susulan} saat antrean dikirim;
+ * Side Effects: IndexedDB "fk-luring"; POST /api/upload/form-kontrol + /api/form-kontrol/{checkin,stok,tawaran,ao-control,checkout,susulan,luar-rute/daftar} saat antrean dikirim;
  *   permintaan simpanan tetap ke browser (navigator.storage.persist); postMessage ke service worker.
  *
  * Urutan: kiriman dikirim satu per satu menurut waktu antre. Tanpa sinyal / jawaban tidak pasti / sesi berakhir (401) / 429 = berhenti, dicoba
@@ -25,6 +25,8 @@ import { hariIniWita } from "./shared";
 const NAMA_DB = "fk-luring", ANTREAN = "antrean", FOTO = "foto";
 /** Event window: antrean berubah (tambah, terkirim, gagal, dibuang). */
 export const LURING_BERUBAH = "fk:luring-berubah";
+/** Event window: toko divisi lain selesai didaftarkan sesudah antreannya terkirim; detail = { kunci, customerNo }. */
+export const TOKO_TERDAFTAR = "fk:toko-terdaftar";
 type Foto = { id: string; blob: Blob; isian: Record<string, string>; dibuat: number; url?: string };
 
 function buka(): Promise<IDBDatabase> {
@@ -169,6 +171,9 @@ async function proses() {
             await kirimFk(`/api/form-kontrol/${it.jalur}`, gantiFotoLuring(it.body, url), { ulangAman: true });
             await jalan(ANTREAN, "readwrite", (s) => s.delete(it.id));
             await bersihkanFoto();
+            // Tidak ditunggu dan tidak menahan antrean; bila gagal, tombolnya ada di layar kunjungan (DaftarkanToko).
+            if (it.daftarDivisi) { const { salesCode, custCode, principle, date } = it.body; void kirimFk("/api/form-kontrol/luar-rute/daftar", { salesCode, custCode, principle, date }, { ulangAman: true })
+                .then((r) => window.dispatchEvent(new CustomEvent(TOKO_TERDAFTAR, { detail: { kunci: it.kunci, customerNo: String(r.customerNo) } }))).catch(() => {}); }
         } catch (e) {
             if (cobaNanti(e)) return;
             const g = e as GagalKirim;

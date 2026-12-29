@@ -75,6 +75,8 @@ export const kunciKunjungan = (k: KunciKunjungan) => [k.salesCode, k.custCode, k
 export type ItemLuring = {
     id: string; kunci: string; jalur: "checkin" | "stok" | "telepon" | "tawaran" | "ao-control" | "checkout"; body: Record<string, unknown>; dibuatPada: string;
     namaToko?: string; gagal?: { pesan: string; kode?: string; asal?: string };
+    /** Hasil Order di toko yang baru terdaftar di divisi lain: sesudah terkirim, tokonya didaftarkan ke divisi Sales. */
+    daftarDivisi?: true;
 };
 /** Pengiriman ke SPV gagal karena server sedang bermasalah (bukan ditolak): dicoba lagi otomatis. */
 export const SUSULAN_COBA_LAGI = "SUSULAN_COBA_LAGI";

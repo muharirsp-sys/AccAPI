@@ -337,15 +337,15 @@ export async function ambilFk<T>(url: string, pick: (json: Record<string, unknow
 export const NOO_BERUBAH = "fk:noo-berubah";
 
 /**
- * Jumlah NOO (toko baru) yang menunggu keputusan AKUN INI (`row.boleh.putuskan` dari server) untuk lencana tab Toko Baru dan strip Dashboard SPV.
+ * Jumlah NOO (toko baru) yang menunggu tindakan AKUN INI (persetujuan SPV, pemeriksaan Tax, pendaftaran Admin; hak dari server) untuk lencana tab dan strip Dashboard SPV.
  * `aktif` false (salesman, Manager) = tanpa permintaan. null = belum dimuat atau tidak berlaku (tanpa lencana, bukan "0").
  * "galat" = jumlah gagal dimuat: layar menandainya supaya pengajuan tidak terlewat diam-diam (audit desain 001 No 69).
  * Dimuat sekali per buka halaman + setiap event NOO_BERUBAH (TabNoo sesudah aksi).
  */
 export function useNooMenunggu(aktif: boolean): number | "galat" | null {
     const [load, muatUlang] = useLoad(useCallback(async (): Promise<Load<number | null>> => (aktif
-        ? ambilFk("/api/form-kontrol/noo?status=menunggu_spv",
-            (j) => (Array.isArray(j.rows) ? j.rows as { boleh?: { putuskan?: boolean } }[] : []).filter((r) => r.boleh?.putuskan).length, "")
+        ? ambilFk("/api/form-kontrol/noo?status=menunggu_spv,menunggu_tax,disetujui",
+            (j) => (Array.isArray(j.rows) ? j.rows as { boleh?: { putuskan?: boolean; pajak?: boolean; tautkan?: boolean } }[] : []).filter((r) => r.boleh?.putuskan || r.boleh?.pajak || r.boleh?.tautkan).length, "")
         : { status: "siap", data: null }), [aktif]));
     useEffect(() => {
         if (!aktif) return;
