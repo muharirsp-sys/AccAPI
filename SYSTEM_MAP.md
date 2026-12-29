@@ -1508,6 +1508,14 @@ AccAPI/_github_clean/
 | `scripts/guardian/system-map-issues.mjs` | `extractRisks`, `planIssueSync`, `stabilizeCreatePlan`, `fetchManagedIssues`, `applyIssuePlan` | Sinkronisasi issue berbasis stable ID + label otoritatif, timeout API, spam guard, dan lifecycle tanpa auto-close |
 | `tests/guardian/*.test.mjs` | simulasi classifier/report/sync | Self-check pure Node tanpa GitHub API atau DB production |
 
+### Alur kerja agen (Claude Code, laptop dan cloud)
+
+| File | Fungsi Utama | Peran |
+|---|---|---|
+| `CLAUDE.md` (mengimpor `AGENTS.md`) | aturan kerja, cabang dan rilis, area butuh persetujuan pemilik | Dimuat setiap sesi Claude Code |
+| `.claude/skills/verify/SKILL.md` | `/verify` | Langkah uji per jenis perubahan, sama dengan gerbang CI ditambah uji layar |
+| `playwright.cloud.config.ts` | proyek `chromium` + `webServer` | Uji layar di Linux/cloud; `playwright.config.ts` tetap untuk Edge di laptop |
+
 ### Auth & Session
 
 | File | Fungsi Utama | Peran |
