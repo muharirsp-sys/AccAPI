@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fakturKeHistory } from "./accurate";
+import { fakturKeHistory, HAPUS_SALINAN, SUMBER_ACCURATE } from "./accurate";
 
 // Potongan nyata INV/2605/HZ00075 (produksi) — nilai harapan = baris berkas closing Mei 2026 untuk faktur yang sama.
 const faktur = {
@@ -30,4 +30,17 @@ test("ADNA SENTRAL NIAGA disatukan ke GUMINDO BOGAMANIS; tanpa rincian = null", 
     assert.equal(h?.principal, "GUMINDO BOGAMANIS, PT");
     assert.equal(fakturKeHistory({ ...faktur, detailItem: undefined }, principal, new Set()), null);
     assert.equal(fakturKeHistory({ ...faktur, number: "SR/2605/1" }, principal, new Set()), null);
+});
+
+test("menghapus salinan satu faktur mencari lewat nomor faktur dan tidak menyentuh baris berkas closing", async () => {
+    process.env.SALES_HISTORY_DATABASE_URL = ":memory:";
+    const { ensureSalesHistorySchema, salesClient } = await import("./db");
+    await ensureSalesHistorySchema();
+    for (const [ref, asal] of [["INV/1", SUMBER_ACCURATE], ["INV/1", "closing.csv"], ["INV/2", SUMBER_ACCURATE]]) await salesClient.execute({
+        sql: `INSERT INTO sales_history_item (referensi, nomor_faktur, tanggal, customer_nama, customer_npwp, kode_objek, nama_produk, qty, harga_satuan, harga_total, diskon_rp, dpp, ppn, source_file)
+              VALUES (?, '', '2026-01-01', 'TOKO A', '', 'X1', 'BARANG A', 1, 1, 1, 0, 1, 0, ?)`, args: [ref, asal] });
+    const args = ["INV/1", SUMBER_ACCURATE], cara = (await salesClient.execute({ sql: `EXPLAIN QUERY PLAN ${HAPUS_SALINAN}`, args })).rows.map((r) => String(r.detail)).join();
+    assert.match(cara, /idx_shi_referensi/, cara);
+    await salesClient.execute({ sql: HAPUS_SALINAN, args });
+    assert.deepEqual((await salesClient.execute("SELECT referensi, source_file FROM sales_history_item ORDER BY id")).rows.map((r) => [r.referensi, r.source_file]), [["INV/1", "closing.csv"], ["INV/2", SUMBER_ACCURATE]]);
 });

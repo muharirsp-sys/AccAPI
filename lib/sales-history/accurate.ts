@@ -2,7 +2,7 @@
  * Tujuan: Ubah satu faktur Accurate (`sales_invoice.raw_data`, jawaban detail.do) menjadi baris History Penjualan.
  * Caller: app/api/cron/sales-history-accurate/route.ts.
  * Dependensi: tidak ada — murni, tanpa DB/jaringan.
- * Main Functions: fakturKeHistory, namaPrincipal.
+ * Main Functions: fakturKeHistory, namaPrincipal, HAPUS_SALINAN.
  * Side Effects: tidak ada.
  * Catatan: pemetaan dicocokkan baris-per-baris dengan data closing Mei 2026 di produksi (14 Okt 2026):
  *   grossAmount = NILAI_JUAL, itemCashDiscount = POTONGAN (sudah termasuk diskon persen), dppAmount = DPP,
@@ -11,6 +11,11 @@
  */
 
 export const SUMBER_ACCURATE = "accurate";
+/**
+ * Buang salinan Accurate satu faktur sebelum ditulis ulang. Tanda "+" melarang SQLite memakai indeks source_file: tanpa itu ia membaca semua
+ * baris berasal Accurate (816 ribu, 0,2 detik) untuk tiap faktur. Diukur di produksi 29 Des 2026; dijaga accurate.test.ts.
+ */
+export const HAPUS_SALINAN = "DELETE FROM sales_history_item WHERE referensi = ? AND +source_file = ?";
 
 // Perusahaan yang berganti nama: data lama dan baru disatukan ke nama baru (owner 14 Okt 2026).
 const ALIAS: Record<string, string> = { "ADNA SENTRAL NIAGA, PT": "GUMINDO BOGAMANIS, PT" };

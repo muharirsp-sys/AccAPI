@@ -1,6 +1,6 @@
 /*
  * Tujuan: Salin faktur Accurate (Postgres `sales_invoice`, rincian dari detail.do) ke History Penjualan (SQLite) — bertahap, idempoten.
- * Caller: cron VPS (Bearer CRON_SECRET), sesudah sync-accurate / webhook-backfill.
+ * Caller: cron VPS (Bearer CRON_SECRET), 05.45 dan 18.45 WITA (owner 29 Des 2026), sesudah sync-accurate / webhook-backfill.
  * Dependensi: lib/db (Postgres, baca saja), lib/sales-history/{db,accurate}.
  * Main Functions: GET.
  * Side Effects: Tulis sales-history-inv.db: invoice_map (INSERT OR REPLACE), sales_history_item source_file='accurate'
@@ -16,15 +16,16 @@ import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { requireCronSecret } from "@/lib/api-security";
 import { ensureSalesHistorySchema, salesClient } from "@/lib/sales-history/db";
-import { ALIAS_PRINCIPAL, fakturKeHistory, SUMBER_ACCURATE } from "@/lib/sales-history/accurate";
+import { ALIAS_PRINCIPAL, fakturKeHistory, HAPUS_SALINAN, SUMBER_ACCURATE } from "@/lib/sales-history/accurate";
 import { rute } from "@/lib/otomatis/catat";
 
 export const runtime = "nodejs";
 export const maxDuration = 3600;
 
-const POTONG = 500;
+/** Kecil supaya satu tulisan SQLite singkat: selama menulis, seluruh web menunggu. */
+const POTONG = 50;
 /** Potongan tanpa data baru yang boleh lewat sebelum kursor ditulis (tiap tulis = satu fsync SQLite yang menahan proses). */
-const KURSOR_TIAP = 20;
+const KURSOR_TIAP = 200;
 const GILIRAN_MAKS_MS = 250;
 /** Lepas proses web selama `ms` (minimal satu putaran event loop) supaya permintaan pengguna dilayani di sela pekerjaan SQLite. */
 const beriGiliran = (ms: number) => new Promise<void>((r) => (ms >= 1 ? setTimeout(r, Math.min(GILIRAN_MAKS_MS, ms)) : setImmediate(r)));
@@ -56,6 +57,8 @@ export const GET = rute("riwayat", async (req) => {
     //  2. Kursor hanya ditulis bersama data, tiap KURSOR_TIAP potongan, dan di akhir (mengulang potongan tak berubah itu aman).
     //  3. Sesudah tiap sentuhan SQLite proses memberi giliran selama waktu yang sama (maks. GILIRAN_MAKS_MS), jadi permintaan pengguna
     //     tetap dilayani di sela-selanya.
+    //  4. Satu potongan hanya 50 faktur. 29 Des 2026 17.45 WITA web berhenti 97, 113, dan 90 detik karena satu potongan 500 faktur ditulis sekaligus
+    //     dan hapusnya membaca semua baris Accurate untuk tiap faktur (lihat HAPUS_SALINAN).
     const salinan = new Map((await salesClient.execute("SELECT referensi, last_update FROM accurate_copy")).rows
         .map((r) => [String(r.referensi), String(r.last_update)]));
     await beriGiliran(GILIRAN_MAKS_MS);
@@ -97,7 +100,7 @@ export const GET = rute("riwayat", async (req) => {
                 let f;
                 try { f = fakturKeHistory(raw, (kode) => principalBarang.get(kode) ?? "", dikenal); } catch { f = null; }
                 if (!f) { tanpaRincian += 1; continue; }
-                tulis.push({ sql: "DELETE FROM sales_history_item WHERE referensi = ? AND source_file = ?", args: [f.referensi, SUMBER_ACCURATE] });
+                tulis.push({ sql: HAPUS_SALINAN, args: [f.referensi, SUMBER_ACCURATE] });
                 tulis.push({ sql: "INSERT OR REPLACE INTO invoice_map (referensi, kode_cust, principal, tanggal) VALUES (?,?,?,?)", args: [f.referensi, f.kodeCust, f.principal, f.tanggal] });
                 for (const i of f.items) {
                     tulis.push({
