@@ -15,6 +15,7 @@
  *   sebelumnya) + tombol "Tandai semua kembali" per form.
  * Owner 22 Des 2026: jam sisa tagihan terakhir dicocokkan dengan Accurate + jam form disusun tampil di layar dan PDF; peringatan bila tarikan pagi
  *   belum berhasil.
+ * Owner 30 Des 2026 (akun Incaso): server sudah menyaring; `tersusun` = form tanggal itu ada walau tidak ada bagian akun ini, `rebutan` = hitungan server.
  * Owner 30 Des 2026 (disiapkan dan dicetak H-1): tanggal mendatang disusun lewat tombol "Siapkan form", bukan otomatis. Yang berubah sesudah form disusun
  *   (lunas, sisa berubah, nota baru, nota dipegang salesman lain) disebut di atas daftar; "Lengkapi semua form" menarik nota baru sekaligus.
  */
@@ -47,7 +48,7 @@ type BelumKembali = { formId: number; fakturId: number; nomor: string; custCode:
 /** Sapuan sisa tagihan terakhir (lib/sync SapuanSisa); `berlaku` = masih cukup baru (server yang menilai). */
 type DataTagihan = { sapuan: { mulai: string; selesai: string } | null; berlaku: boolean };
 type DipegangLain = { formId: number; fakturId: number; nomor: string; custCode: string; salesCode: string; pemegang: string; sejak: string };
-type Jawaban = { form: Form[]; bolehUbah: boolean; hariIni: string; belumKembali: BelumKembali[]; dipegangLain: DipegangLain[]; data: DataTagihan };
+type Jawaban = { form: Form[]; bolehUbah: boolean; hariIni: string; belumKembali: BelumKembali[]; dipegangLain: DipegangLain[]; data: DataTagihan; tersusun: boolean; rebutan?: ReturnType<typeof notaRebutanMenunggu> };
 
 function LabelHasil({ h, hariIni }: { h: Hasil; hariIni: boolean }) {
     switch (h.hasil) {
@@ -65,7 +66,7 @@ export default function FormTagihan({ tanggal, pilih, cari, pembagianTerbaca }: 
             const r = await fetch(`/api/form-kontrol/tagihan/form?${new URLSearchParams({ tanggal })}`, { credentials: "include", cache: "no-store" });
             const d = await r.json().catch(() => null) as (Jawaban & { ok?: boolean; error?: string }) | null;
             if (r.ok && d?.ok && Array.isArray(d.form)) return { status: "siap", data: { form: d.form, bolehUbah: d.bolehUbah === true, hariIni: d.hariIni,
-                belumKembali: Array.isArray(d.belumKembali) ? d.belumKembali : [], dipegangLain: Array.isArray(d.dipegangLain) ? d.dipegangLain : [], data: d.data ?? { sapuan: null, berlaku: false } } };
+                belumKembali: Array.isArray(d.belumKembali) ? d.belumKembali : [], dipegangLain: Array.isArray(d.dipegangLain) ? d.dipegangLain : [], data: d.data ?? { sapuan: null, berlaku: false }, tersusun: d.tersusun ?? d.form.length > 0, rebutan: d.rebutan } };
             return { status: "galat", error: d?.error ?? `Form tagihan gagal dimuat. ${sebabHttp(r.status)}` };
         } catch {
             return { status: "galat", error: `Form tagihan gagal dimuat. ${sebabHttp(0)}` };
@@ -135,7 +136,7 @@ export default function FormTagihan({ tanggal, pilih, cari, pembagianTerbaca }: 
     const total = (xs: NotaForm[], f: (n: NotaForm) => number) => xs.reduce((a, n) => a + f(n), 0);
     const tertagih = (n: NotaForm) => (n.hasil.hasil === "tertagih" ? n.hasil.nominal : 0);
     // Dihitung dari semua form dulu: nota yang sudah dibawa sales Incaso lain bukan rebutan lagi.
-    const semuaRebutan = notaRebutanMenunggu(data.form), menunggu = new Set(semuaRebutan.map((r) => r.fakturId));
+    const semuaRebutan = data.rebutan ?? notaRebutanMenunggu(data.form), menunggu = new Set(semuaRebutan.map((r) => r.fakturId));
     const tokoNota = new Map(data.form.flatMap((f) => f.nota.map((n) => [n.fakturId, n.custCode] as const)));
     const rebutan = semuaRebutan.filter((r) => r.pengklaim.some((p) => milik({ custCode: tokoNota.get(r.fakturId) ?? "" }, p.salesCode)));
     const diLuar = ditambah ? data.form.flatMap((f) => f.nota.filter((n) => n.nomor.toUpperCase() === ditambah && !n.dibuangPada && !milik(n, f.salesCode)).map((n) => cari(n.custCode, f.salesCode)))[0] : undefined;
@@ -146,14 +147,14 @@ export default function FormTagihan({ tanggal, pilih, cari, pembagianTerbaca }: 
         <div className="grid gap-3">
 
             <p className="fi-small" role="status">
-                {data.form.length === 0 ? (hariIni ? "Belum ada salesman dengan rute JKS hari ini." : mendatang ? `Form Tagihan ${tanggalPanjang(tanggal)} belum disiapkan.` : `Tidak ada Form Tagihan pada ${tanggalPanjang(tanggal)}.`)
+                {!data.tersusun ? (hariIni ? "Belum ada salesman dengan rute JKS hari ini." : mendatang ? `Form Tagihan ${tanggalPanjang(tanggal)} belum disiapkan.` : `Tidak ada Form Tagihan pada ${tanggalPanjang(tanggal)}.`)
                     : form.length === 0 ? `Tidak ada nota yang dipegang ${pilih || "sales yang belum dibagi"} pada ${tanggalPanjang(tanggal)}.`
                     : <>{form.length} salesman · {semua.length} nota · sisa {rupiah(total(semua, (n) => Number(n.sisa)))} · tertagih {rupiah(total(semua, tertagih))}
                         {" "}· {semua.filter((n) => n.kembaliPada).length} nota kembali</>}
                 {(hariIni || mendatang) && data.data.berlaku && <><br /><span className="fi-subtle">Data terakhir dicocokkan dengan Accurate {waktuWita(data.data.sapuan?.mulai)} WITA. Sisa = saat form disusun;
                     yang berubah sesudahnya diberi keterangan &quot;sekarang&quot;.</span></>}
             </p>
-            {mendatang && data.form.length === 0 && (data.bolehUbah
+            {mendatang && !data.tersusun && (data.bolehUbah
                 ? <div className="grid justify-items-start gap-2">
                     <p className="fi-small">Form disusun untuk semua salesman dari toko rute hari itu, dengan sisa tagihan saat tombol ditekan. Siapkan sesudah pelunasan hari ini banyak yang masuk supaya angkanya paling baru.</p>
                     <Button variant="primary" busy={sibuk === "siapkan"} onClick={() => { setTanpaRute(false); void kirim("siapkan", { aksi: "siapkan" }).then((d) => setTanpaRute(!!d)); }}>Siapkan form</Button>

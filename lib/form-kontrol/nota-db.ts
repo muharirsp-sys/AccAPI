@@ -437,10 +437,10 @@ export async function kembaliSemua(formId: number, oleh: string, fakturId: reado
 
 /** Sisip nota form per 500 baris (17 kolom × 500 jauh di bawah batas 65.535 parameter Postgres); nota yang sudah ada dilewati. */
 async function sisipNota(tx: Pick<typeof db, "insert">, semua: readonly IsiNota[]) {
-    const baru: { formId: number; nomor: string }[] = [];
+    const baru: { formId: number; nomor: string; custCode: string }[] = [];
     for (let i = 0; i < semua.length; i += 500) {
         baru.push(...await tx.insert(formTagihanNota).values(semua.slice(i, i + 500)).onConflictDoNothing()
-            .returning({ formId: formTagihanNota.formId, nomor: formTagihanNota.nomor }));
+            .returning({ formId: formTagihanNota.formId, nomor: formTagihanNota.nomor, custCode: formTagihanNota.custCode }));
     }
     return baru;
 }
@@ -538,7 +538,7 @@ async function susunForm(tanggal: string, oleh?: string): Promise<number> {
  * dibuang Incaso tetap dibuang, yang sudah ada tidak diubah. Kembali = nota baru per form, atau null bila tidak ada form itu pada tanggal itu.
  * Rute dan nota dibaca sekali untuk semua form yang diminta.
  */
-export async function lengkapiNota(formIds: readonly number[], tanggal: string): Promise<{ formId: number; nomor: string }[] | null> {
+export async function lengkapiNota(formIds: readonly number[], tanggal: string): Promise<{ formId: number; nomor: string; custCode: string; salesCode: string }[] | null> {
     const forms = await db.select({ id: formTagihan.id, salesCode: formTagihan.salesCode }).from(formTagihan)
         .where(and(inArray(formTagihan.id, [...formIds]), eq(formTagihan.tanggal, tanggal)));
     if (forms.length === 0) return null;
@@ -550,7 +550,8 @@ export async function lengkapiNota(formIds: readonly number[], tanggal: string):
         const hasil = await unikForm(tx, tanggal, kandidat, new Map(forms.map((f) => [f.id, f.salesCode])), pengklaimNota(isi));
         // Baris rebutan tersimpan (dibuang) di form ini DAN form pengklaim lain supaya terlihat di Incaso; yang dihitung = nota baru yang dibawa.
         await catatRebutan(tx, tanggal, hasil, isi);
-        return sisipNota(tx, hasil.filter((x) => !x.dibuangPada));
+        const sales = new Map(forms.map((f) => [f.id, f.salesCode]));
+        return (await sisipNota(tx, hasil.filter((x) => !x.dibuangPada))).map((x) => ({ ...x, salesCode: sales.get(x.formId) ?? "" }));
     });
 }
 export const lengkapiFormTagihan = async (formId: number, tanggal: string) => (await lengkapiNota([formId], tanggal))?.length ?? null;
@@ -664,9 +665,9 @@ export async function ubahNotaForm(aksi: AksiNotaForm, formId: number, fakturId:
 
 /**
  * Tambah nota ke form lewat nomornya (owner: "Incaso membuang/menambah"): faktur harus ada di cache dan masih bersisa. Toko = pelanggan faktur
- * (kode pelanggan lengkap; hasil kunjungan tetap cocok dengan kode JKS-nya), principal = cabang pelanggan. Kembali = galat berkalimat atau null.
+ * (kode pelanggan lengkap; hasil kunjungan tetap cocok dengan kode JKS-nya), principal = cabang pelanggan. `milik` = batas akun Incaso. Kembali = galat berkalimat atau null.
  */
-export async function tambahNotaForm(formId: number, nomor: string, tanggal: string, oleh: string): Promise<string | null> {
+export async function tambahNotaForm(formId: number, nomor: string, tanggal: string, oleh: string, milik?: (custCode: string | null, salesCode: string) => boolean): Promise<string | null> {
     const [f] = await db.select({ id: formTagihan.id, salesCode: formTagihan.salesCode }).from(formTagihan).where(and(eq(formTagihan.id, formId), eq(formTagihan.tanggal, tanggal)));
     if (!f) return "Form tagihan tidak ditemukan.";
     const [inv] = await db.select({ id: salesInvoiceCache.id, number: salesInvoiceCache.number, transDate: salesInvoiceCache.transDate,
@@ -674,6 +675,7 @@ export async function tambahNotaForm(formId: number, nomor: string, tanggal: str
         customerNo: salesInvoiceCache.customerNo, customerName: salesInvoiceCache.customerName })
         .from(salesInvoiceCache).where(sql`upper(btrim(${salesInvoiceCache.number})) = ${nomor.trim().toUpperCase()}`).limit(1);
     const [n] = inv ? notaDariBaris([inv], tanggal) : [];
+    if (milik && !milik(inv?.customerNo ?? null, f.salesCode)) return `Nota ${nomor} tidak ditemukan di bagian Incaso Anda.`;
     if (!inv || !n) return `Nota ${nomor} tidak ditemukan sebagai nota belum lunas (data sinkron).`;
     const [pel] = await db.select({ branch: customer.branchName }).from(customer).where(eq(customer.customerNo, inv.customerNo ?? "")).limit(1);
     if (!pel?.branch) return `Pelanggan nota ${nomor} tidak ditemukan di data sinkron.`;
