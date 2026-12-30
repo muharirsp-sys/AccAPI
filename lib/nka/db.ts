@@ -13,7 +13,6 @@ import { nkaAkun as NA, nkaCek as NC, nkaHubungan as NH, nkaTitik as NT, nkaUrus
 import { periksaGps } from "@/lib/form-kontrol/gps";
 import { hariTeks } from "@/lib/form-kontrol/omzet-barang";
 import { kodeDasar, kunciPrincipal as P } from "@/lib/form-kontrol/peluang-db";
-import { RADIUS_M } from "@/lib/form-kontrol/radius";
 import { periksaCekOutlet, tambahHari } from "@/lib/form-kontrol/saran-stok";
 import type { resolveScope } from "@/lib/form-kontrol/scope";
 import { polaLike } from "@/lib/order-cabang";
@@ -108,7 +107,9 @@ export async function daftarAkun(a: Akun, hariIni: string): Promise<{ rows: Bari
 // ---- satu jaringan
 export type Hubungan = { id: string; status: "menunggu" | "sah"; label: string; /** nama dan alamat di Accurate, untuk dicocokkan pengesah */ ket: string; dibuatNama: string; /** yang mengganti nama titiknya sesudah dihubungkan */ gantiNama: string | null; milikSaya: boolean };
 export type Beli = { titikId: string; faktur: number; nilai: number; retur: number; nilaiRetur: number; terakhir: string | null; so: number; soDari: string | null; menunggu: number; diterima: number; sebagian: number; gagal: number };
-export type Titik = { id: string; jenis: JenisTitik; nama: string; alamat: string; aktif: boolean; kode: Hubungan | null; gudang: (Hubungan & { gudangId: string }) | null; beli: Beli | null; cekTerakhir: string | null; cekOleh: string | null; /** jauhnya lokasi dua cek terakhir, bila lebih dari 100 m */ lompatM: number | null };
+/** Dua cek terakhir satu outlet berjarak lebih dari ini = lokasinya ditandai berpindah. Lepas dari radius check-in Sales. */
+const LOMPAT_M = 100;
+export type Titik = { id: string; jenis: JenisTitik; nama: string; alamat: string; aktif: boolean; kode: Hubungan | null; gudang: (Hubungan & { gudangId: string }) | null; beli: Beli | null; cekTerakhir: string | null; cekOleh: string | null; /** jauhnya lokasi dua cek terakhir, bila lebih dari LOMPAT_M */ lompatM: number | null };
 export type ButirCek = { id: string; sumber: "cek" | "kunjungan"; titikId: string; principal: string; tanggal: string; oleh: string; butir: string; hasil: "sesuai" | "perlu_tindakan"; catatan: string | null; berfoto: boolean };
 export type Urusan = { id: string; jenis: JenisUrusan; principal: string; judul: string; pjId: string; pjNama: string; batas: string; status: StatusUrusan; catatan: string; dokumen: string; putusTanggal: string | null; berlakuSampai: string | null; habis: boolean; dibuatNama: string; dibuatPada: string; versi: string; barang: { kode: string; nama: string; pantau: Pantauan | null }[] };
 export type RincianAkun = { akun: BarisAkun; titik: Titik[]; cek: ButirCek[]; urusan: Urusan[] };
@@ -141,7 +142,7 @@ export async function rincianAkun(id: string, a: Akun, hariIni: string): Promise
     return { akun, cek,
         titik: titik.map((t) => {
             const c = cek.find((x) => x.titikId === t.id), [l1, l2] = [1, 2].map((n) => lokasi.find((x) => x.titikId === t.id && x.n === n)), jauh = l1 && l2 ? Math.round(haversineM(l1, l2)) : 0;
-            return { ...t, cekTerakhir: c?.tanggal ?? null, cekOleh: c?.oleh ?? null, lompatM: jauh > RADIUS_M.validasi ? jauh : null, beli: t.aktif && t.kode?.status === "sah" ? Object.assign({ ...nol, titikId: t.id }, ...[faktur, retur, so, kirim, terakhir].map((x) => x.find((v) => v.titikId === t.id) ?? {})) as Beli : null };
+            return { ...t, cekTerakhir: c?.tanggal ?? null, cekOleh: c?.oleh ?? null, lompatM: jauh > LOMPAT_M ? jauh : null, beli: t.aktif && t.kode?.status === "sah" ? Object.assign({ ...nol, titikId: t.id }, ...[faktur, retur, so, kirim, terakhir].map((x) => x.find((v) => v.titikId === t.id) ?? {})) as Beli : null };
         }),
         urusan: urusan.map((u) => ({ ...u, barang: u.barang.map((kode) => ({ kode, nama: nama.get(kode) ?? kode, pantau: u.status === "disetujui" && adaKode ? pantauListing(u.putusTanggal!, pantau.find((p) => p.id === u.id && p.kode === kode)?.beli ?? [], hariIni) : null })) })) };
 }

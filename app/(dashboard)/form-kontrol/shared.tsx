@@ -142,7 +142,7 @@ export const TABS: { key: TabKey; label: string; roles: string[] }[] = [
     { key: "koordinat", label: "Koordinat Toko", roles: ["admin", "manager", "admin_sales"] },
     // Owner 29 Des 2026: nomor telepon toko yang dipastikan Sales saat kunjungan pertama.
     { key: "telepon", label: "Telepon Toko", roles: ["admin", "manager", "admin_sales", "sm", "spv"] },
-    // Validasi lokasi (owner 14 Nov 2026): radius check-in 20/100 m, pengajuan ke IT, antrean perbaikan titik toko.
+    // Validasi lokasi (owner 14 Nov 2026): radius check-in 100/150 m, pengajuan ke IT, antrean perbaikan titik toko.
     { key: "lokasi", label: "Validasi Lokasi", roles: ["admin", "manager", "admin_sales"] },
     // Item Super (owner 13 Nov 2026): daftar saran item per principal × channel; Admin mengunggah, SPV/SM melihat isinya.
     { key: "item-super", label: "Item Super", roles: ["admin", "manager", "admin_sales", "sm", "spv"] },

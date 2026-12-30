@@ -50,9 +50,10 @@ test("Validasi Lokasi: ringkasan, setujui + pindah titik, tolak beralasan, tetap
     const r = page.getByRole("region", { name: "Validasi lokasi toko" });
     await expect(r.getByRole("heading", { name: "Validasi Lokasi" })).toBeVisible(NAV);
     await expect(r.getByText("Pengajuan menunggu IT")).toBeVisible();
+    await expect(r.getByText("maks. 100 m untuk titik fix, 150 m untuk titik yang perlu validasi")).toBeVisible();
     const tabel = r.getByRole("table", { name: "Pengajuan lokasi" });
     const a = tabel.getByRole("row").filter({ hasText: "TOKO A" });
-    await expect(a).toContainText("85 m (batas 20 m)");
+    await expect(a).toContainText("85 m (batas 20 m)"); // pengajuan lama tetap memakai batas saat diajukan
     await expect(a).toContainText("Titik fix · akurasi GPS ±12 m");
     await expect(a.getByRole("link", { name: "Titik salesman" })).toHaveAttribute("href", /query=-5\.147700,119\.433500/);
     await page.screenshot({ path: "test-results/lokasi/validasi-lokasi.png", fullPage: true });
