@@ -2598,7 +2598,7 @@ export const tokoKoordinat = pgTable("toko_koordinat", {
     diperbaruiPada: timestamp("diperbarui_pada", { withTimezone: true }).notNull().defaultNow(),
     diperbaruiOleh: text("diperbarui_oleh").notNull(),
     /**
-     * Owner 14 Nov 2026 (0042): radius check-in/check-out — 'fix' 20 m, 'validasi' 100 m (lib/form-kontrol/radius.ts). Unggahan berkas selisih titik
+     * Owner 14 Nov 2026 (0042): radius check-in/check-out — 'fix' 100 m, 'validasi' 150 m (30 Des 2026) (lib/form-kontrol/radius.ts). Unggahan berkas selisih titik
      * (sheet SANGAT BERBEDA / BERBEDA / ALAMAT KELIRU) menandai 'validasi'; IT menyetujui pengajuan + pindah titik / Admin menetapkan titik = 'fix'.
      */
     status: text("status").notNull().default("fix"),

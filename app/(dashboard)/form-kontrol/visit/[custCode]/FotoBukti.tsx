@@ -14,7 +14,7 @@
  *   Tanpa `luring` (merchandising): foto hanya bertahan selama layar ini terbuka.
  * Owner 14 Nov 2026: `wajibLokasi` (check-in & check-out) — lokasi dibaca SEBELUM unggah lewat ambilLokasi; GPS mati/ditolak = foto tetap di
  *   layar dengan kalimat cara menyalakan GPS (PESAN_GPS_KUNJUNGAN) + Coba lagi (membaca lokasi ulang), tidak ada unggahan/tulis tanpa titik.
- *   Radius titik toko (fix 20 m / validasi 100 m): server menjawab 409 DI_LUAR_RADIUS (kalimat berisi jarak) -> Coba lagi membaca GPS ulang, atau
+ *   Radius titik toko (fix 100 m / validasi 150 m): server menjawab 409 DI_LUAR_RADIUS (kalimat berisi jarak) -> Coba lagi membaca GPS ulang, atau
  *   salesman menulis alasan dan "Ajukan ke IT & lanjutkan" (onPersist dengan alasan; kunjungan tersimpan bertanda menunggu persetujuan IT).
  */
 "use client";

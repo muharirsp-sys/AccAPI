@@ -1,4 +1,4 @@
-/* Uji murni validasi lokasi (owner 14 Nov 2026): radius check-in/check-out fix 20 m / validasi 100 m, alasan pengajuan IT, berkas status titik,
+/* Uji murni validasi lokasi (owner 14 Nov 2026): radius check-in/check-out fix 100 m / validasi 150 m, alasan pengajuan IT, berkas status titik,
  * titik tengah check-in. Data generik. */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -9,20 +9,20 @@ const TOKO = { lat: -5.1477, lng: 119.4327 };
 /** Titik ±n meter ke utara dari TOKO (1° lintang ≈ 111 195 m). */
 const utara = (m: number) => ({ lat: TOKO.lat + m / 111_195, lng: TOKO.lng });
 
-test("radius: fix 20 m, validasi 100 m; tanpa titik toko = tanpa batas; status tak dikenal = validasi (longgar)", () => {
-    assert.deepEqual(RADIUS_M, { fix: 20, validasi: 100 });
-    assert.deepEqual(periksaRadius(utara(15), { ...TOKO, status: "fix" }), { dalam: true, jarakM: 15, radiusM: 20 });
-    const luar = periksaRadius(utara(35), { ...TOKO, status: "fix" });
-    assert.ok(!luar.dalam && luar.jarakM === 35 && luar.radiusM === 20 && luar.statusTitik === "fix");
-    assert.ok(periksaRadius(utara(35), { ...TOKO, status: "validasi" }).dalam, "35 m masih dalam 100 m");
-    const jauh = periksaRadius(utara(150), { ...TOKO, status: "validasi" });
-    assert.ok(!jauh.dalam && jauh.radiusM === 100);
+test("radius: fix 100 m, validasi 150 m; tanpa titik toko = tanpa batas; status tak dikenal = validasi (longgar)", () => {
+    assert.deepEqual(RADIUS_M, { fix: 100, validasi: 150 });
+    assert.deepEqual(periksaRadius(utara(56), { ...TOKO, status: "fix" }), { dalam: true, jarakM: 56, radiusM: 100 });
+    const luar = periksaRadius(utara(135), { ...TOKO, status: "fix" });
+    assert.ok(!luar.dalam && luar.jarakM === 135 && luar.radiusM === 100 && luar.statusTitik === "fix");
+    assert.ok(periksaRadius(utara(135), { ...TOKO, status: "validasi" }).dalam, "135 m masih dalam 150 m");
+    const jauh = periksaRadius(utara(200), { ...TOKO, status: "validasi" });
+    assert.ok(!jauh.dalam && jauh.radiusM === 150);
     assert.deepEqual(periksaRadius(utara(5_000), null), { dalam: true, jarakM: null, radiusM: null });
     assert.equal(statusTitik("fix"), "fix");
     assert.equal(statusTitik("aneh"), "validasi");
     if (!luar.dalam) {
         const k = kalimatLuarRadius(luar, 12.4, "check-in");
-        assert.match(k, /check-in Anda ±35 m dari titik toko\. Batasnya 20 m, ditambah 0 m karena akurasi GPS ponsel ±12 m\./);
+        assert.match(k, /check-in Anda ±135 m dari titik toko\. Batasnya 100 m, ditambah 0 m karena akurasi GPS ponsel ±12 m\./);
         assert.match(k, /ajukan ke IT/);
     }
 });
@@ -30,13 +30,13 @@ test("radius: fix 20 m, validasi 100 m; tanpa titik toko = tanpa batas; status t
 test("toleransi akurasi GPS (owner 14 Nov 2026): jarak − min(akurasi, 15 m) ≤ batas; akurasi tak ada = tanpa toleransi", () => {
     assert.equal(TOLERANSI_AKURASI_M, 15);
     const fix = { ...TOKO, status: "fix" as const };
-    assert.ok(periksaRadius({ ...utara(30), accuracy: 12 }, fix).dalam, "30 − 12 = 18 ≤ 20");
-    const a = periksaRadius({ ...utara(35), accuracy: 12 }, fix);
-    assert.ok(!a.dalam && a.toleransiM === 12, "35 − 12 = 23 > 20");
-    assert.ok(periksaRadius({ ...utara(35), accuracy: 500 }, fix).dalam, "akurasi buruk dibatasi 15 m: 35 − 15 = 20");
-    assert.ok(!periksaRadius({ ...utara(36), accuracy: 500 }, fix).dalam, "36 − 15 = 21 > 20");
-    assert.ok(!periksaRadius({ ...utara(21), accuracy: null }, fix).dalam);
-    assert.ok(periksaRadius({ ...utara(110), accuracy: 10 }, { ...TOKO, status: "validasi" }).dalam, "110 − 10 = 100");
+    assert.ok(periksaRadius({ ...utara(110), accuracy: 12 }, fix).dalam, "110 − 12 = 98 ≤ 100");
+    const a = periksaRadius({ ...utara(115), accuracy: 12 }, fix);
+    assert.ok(!a.dalam && a.toleransiM === 12, "115 − 12 = 103 > 100");
+    assert.ok(periksaRadius({ ...utara(115), accuracy: 500 }, fix).dalam, "akurasi buruk dibatasi 15 m: 115 − 15 = 100");
+    assert.ok(!periksaRadius({ ...utara(116), accuracy: 500 }, fix).dalam, "116 − 15 = 101 > 100");
+    assert.ok(!periksaRadius({ ...utara(101), accuracy: null }, fix).dalam);
+    assert.ok(periksaRadius({ ...utara(160), accuracy: 10 }, { ...TOKO, status: "validasi" }).dalam, "160 − 10 = 150");
 });
 
 test("alasan pengajuan IT: dirapikan, 10–300 huruf; selain itu null", () => {
