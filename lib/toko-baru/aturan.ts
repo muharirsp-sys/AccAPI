@@ -12,12 +12,13 @@ const UMUM = new Set(["TOKO", "TK", "UD", "CV", "PT", "KIOS"]);
 const kataNama = (nama: string) => { const semua = kata(nama), inti = semua.filter((k) => !UMUM.has(k)); return inti.length ? inti : semua; };
 
 /**
- * Huruf sesudah "C-": tiga huruf pertama kata pertama nama toko; kata pertama yang hanya 1 atau 2 huruf memakai satu huruf saja (owner 29 Des 2026).
+ * Huruf sesudah "C-": tiga huruf pertama kata pertama nama toko; kata pertama yang hanya 1 atau 2 huruf memakai huruf yang ada: C MART = C-C00001,
+ * AL CONTOH = C-AL0001 (owner 30 Des 2026).
  * Nama yang diawali angka memakai tiga huruf pertama nama lengkapnya (TOKO 88 = TOK), sama dengan kode yang sudah ada di Accurate.
  */
 export function awalanKode(nama: string): string {
-    const huruf = (s: string) => s.replace(/[^A-Z]/g, ""), pakai = (h: string) => (h.length >= 3 ? h.slice(0, 3) : h.slice(0, 1));
-    return pakai(huruf(kataNama(nama)[0] ?? "")) || pakai(huruf(kata(nama).join(""))) || "TOK";
+    const huruf = (s: string) => s.replace(/[^A-Z]/g, ""), semua = kata(nama).join("");
+    return (huruf(kataNama(nama)[0] ?? "") || huruf(semua) || "TOK").slice(0, 3);
 }
 /** Kode outlet berikutnya: sesudah nomor tertinggi yang pernah dipakai; bila angkanya habis, nomor kosong terkecil. Panjangnya selalu enam sesudah "C-". */
 export function kodeBerikut(awalan: string, terpakai: Iterable<string>): string {

@@ -1,8 +1,8 @@
 /*
  * Tujuan: Tab "Toko Baru (NOO)" Form Kontrol (owner 13 Okt 2026), satu layar per peran (hak dari server, `row.boleh`):
  *   salesman = pengajuan saya (status, alasan tolak, kode pelanggan, "Kunjungi hari ini");
- *   SPV tim / SM pengganti / Admin = menunggu persetujuan → rincian (foto toko, koordinat + peta, bendera GPS, NIK tersamar, "Lihat KTP"
- *     tercatat) → Setujui (semua butir BUTIR_SPV; duplikat WAJIB centang "pemilik toko memang sama") / Tolak (alasan wajib);
+ *   SPV tim / SM pengganti = menunggu persetujuan → rincian (foto toko, koordinat + peta, bendera GPS, NIK tersamar, "Lihat KTP"
+ *     tercatat, wajib dibuka dulu) → Setujui (semua butir BUTIR_SPV; duplikat WAJIB centang "pemilik toko memang sama") / Tolak (alasan wajib);
  *   Tax (izin form_kontrol.noo_pajak, owner 29 Des 2026) = PeriksaKtp: foto KTP di samping isiannya, NIK diuraikan, salah ketik dibetulkan → teruskan / tolak;
  *   grup Admin (izin form_kontrol.noo_tautkan) = DaftarkanAccurate (kode, akhiran divisi, dan batas piutang dari server) → terdaftar, atau tolak; cadangan:
  *     hubungkan pelanggan yang telanjur didaftarkan langsung di Accurate. Manager/Admin Sales melihat tanpa KTP dan tanpa aksi.
@@ -31,7 +31,7 @@ import { IzinFkCtx, NOO_BERUBAH, ambilFk, hariIniWita, type Scope } from "../sha
 import { GagalKirim, kirimFk } from "../lapangan";
 import { DaftarSama } from "./NooFormulir";
 
-type Boleh = { putuskan: boolean; pajak: boolean; ktp: boolean; tautkan: boolean; kunjungi: boolean };
+type Boleh = { putuskan: boolean; /** Tahap SPV; Admin boleh menolak tanpa boleh menyetujui. */ tolak?: boolean; pajak: boolean; ktp: boolean; tautkan: boolean; kunjungi: boolean };
 type Tahap = "spv" | "tax" | "admin";
 type NooRingkas = {
     id: string; kode: string; salesCode: string; salesName: string | null; principle: string; branchName: string | null; tanggal: string;
@@ -158,6 +158,8 @@ function RincianNoo({ id, onBerubah }: { id: string; onBerubah: () => void }) {
     const [pemilikSama, setPemilikSama] = useState(false);
     const [pilih, setPilih] = useState<Saran | null>(null);
     const [ktpBuka, setKtpBuka] = useState(false);
+    // Server memeriksa hal yang sama dari catatan `lihat_ktp`.
+    const [ktpDilihat, setKtpDilihat] = useState(false);
     const [pesan, setPesan] = useState("");
     const [galat, setGalat] = useState("");
     const [fotoKe, setFotoKe] = useState(0);
@@ -288,9 +290,19 @@ function RincianNoo({ id, onBerubah }: { id: string; onBerubah: () => void }) {
             {r.boleh.putuskan && (
                 <Section title="Keputusan SPV">
                     <div className="fi-sect-in fi-btnrow">
-                        <Button variant="primary" icon={<CheckCircle2 className="fi-icon" aria-hidden />} disabled={Boolean(kunciAksi)} disabledReason={kunciAksi}
+                        <Button variant="primary" icon={<CheckCircle2 className="fi-icon" aria-hidden />} disabled={Boolean(kunciAksi) || !ktpDilihat} disabledReason={kunciAksi ?? "Buka Lihat KTP dulu"}
                             onClick={() => { setPemilikSama(false); setButir([]); setDialog("setujui"); }}>Setujui</Button>
                         <Button icon={<XCircle className="fi-icon" aria-hidden />} disabled={Boolean(kunciAksi)} disabledReason={kunciAksi} onClick={() => setDialog("tolak")}>Tolak…</Button>
+                        {!ktpDilihat && !kunciAksi && <span className="fi-small fi-why">Buka Lihat KTP dulu, baru bisa menyetujui.</span>}
+                    </div>
+                </Section>
+            )}
+
+            {r.boleh.tolak && !r.boleh.putuskan && (
+                <Section title="Menunggu SPV">
+                    <div className="fi-sect-in grid gap-2">
+                        <p className="fi-small">Hanya SPV atau SM Sales ini yang bisa menyetujui. Bila Sales ini belum punya SPV, isi dulu di tab Struktur Tim.</p>
+                        <div className="fi-btnrow"><Button icon={<XCircle className="fi-icon" aria-hidden />} disabled={Boolean(kunciAksi)} disabledReason={kunciAksi} onClick={() => setDialog("tolak")}>Tolak…</Button></div>
                     </div>
                 </Section>
             )}
@@ -360,7 +372,7 @@ function RincianNoo({ id, onBerubah }: { id: string; onBerubah: () => void }) {
                 description="Status menjadi terdaftar. Satu pelanggan Accurate hanya untuk satu toko baru, dan ini tidak bisa dibatalkan dari layar ini."
                 facts={[["Toko baru", `${r.kode} · ${r.namaToko}`], ["Pelanggan", `${pilih?.customerNo ?? ""} · ${pilih?.name ?? ""}`], ["Cabang", r.branchName ?? KOSONG]]}
                 confirmLabel="Hubungkan" onConfirm={() => kirim({ aksi: "tautkan", customerId: pilih?.id }, `${r.kode} terdaftar sebagai ${pilih?.customerNo}.`, "Hubungkan")} />
-            <DialogKtp open={ktpBuka} id={id} kode={r.kode} onClose={() => setKtpBuka(false)} />
+            <DialogKtp open={ktpBuka} id={id} kode={r.kode} onClose={() => setKtpBuka(false)} onTerbuka={() => setKtpDilihat(true)} />
             <PeriksaKtp open={periksa} r={r} onClose={() => setPeriksa(false)} onTeruskan={(isi) => kirim({ aksi: "setujui_tax", ...isi }, `KTP ${r.kode} sesuai, diteruskan ke Admin.`, "Teruskan ke Admin")} />
         </div>
     );
@@ -461,18 +473,18 @@ function IsianTax({ awal, onClose, onTeruskan }: { awal: Ktp; onClose: () => voi
  * "Lihat KTP": `<dialog>` SELALU terpasang (close() pada node tersambung → fokus kembali ke tombol "Lihat KTP"); isinya
  * (satu POST — server mencatat audit lebih dulu — lalu NIK + foto) hanya terpasang selama terbuka, jadi KTP hilang dari DOM/state saat ditutup.
  */
-function DialogKtp({ open, id, kode, onClose }: { open: boolean; id: string; kode: string; onClose: () => void }) {
+function DialogKtp({ open, id, kode, onClose, onTerbuka }: { open: boolean; id: string; kode: string; onClose: () => void; onTerbuka: () => void }) {
     const judul = useId();
     return (
         <Dialog open={open} onClose={onClose} labelledBy={judul} className="fi-dialog">
             <header><div><h2 id={judul}>KTP {kode}</h2></div></header>
-            {open && <IsiKtp id={id} kode={kode} />}
+            {open && <IsiKtp id={id} kode={kode} onTerbuka={onTerbuka} />}
             <footer><Button onClick={onClose}>Tutup</Button></footer>
         </Dialog>
     );
 }
 
-function IsiKtp({ id, kode, kaki, onClose }: { id: string; kode: string; kaki?: (k: Ktp) => ReactNode; onClose?: () => void }) {
+function IsiKtp({ id, kode, kaki, onClose, onTerbuka }: { id: string; kode: string; kaki?: (k: Ktp) => ReactNode; onClose?: () => void; onTerbuka?: () => void }) {
     const [load] = useLoad(useCallback(async (): Promise<Load<Ktp>> => {
         try {
             const res = await fetch(`/api/form-kontrol/noo/${encodeURIComponent(id)}/ktp`, { method: "POST", cache: "no-store" });
@@ -489,7 +501,7 @@ function IsiKtp({ id, kode, kaki, onClose }: { id: string; kode: string; kaki?: 
                 {load.data && (
                     <>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={load.data.foto} alt={`Foto KTP ${kode}`} style={{ width: "100%", borderRadius: "var(--r-md)" }} />
+                        <img onLoad={onTerbuka} src={load.data.foto} alt={`Foto KTP ${kode}`} style={{ width: "100%", borderRadius: "var(--r-md)" }} />
                         {kaki ? kaki(load.data) : <KeyValues items={[["NIK", <span key="n" className="fi-mono">{load.data.nik}</span>], ["Nama sesuai KTP", load.data.namaKtp], ["Alamat sesuai KTP", load.data.alamatKtp || KOSONG]]} />}
                         <p className="fi-small fi-muted">Nama Anda tercatat sebagai yang membuka KTP ini. Jangan memotret atau membagikan layar ini.</p>
                     </>
