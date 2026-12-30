@@ -67,6 +67,7 @@ test("PG H-1: pagi tidak menggandakan atau mengembalikan yang dibuang, nota baru
     assert.equal(await nota.pastikanFormTagihan(RABU, { perlu: "S-B" }), 0);
     assert.equal(await nota.pastikanFormTagihan(RABU), 0);
     assert.deepEqual(await isi(RABU), ["S-B:2", "S-B:3:buang"]);
+    assert.deepEqual(await nota.lengkapiNota([fRabu], RABU, () => false), [], "akun Incaso tidak menarik nota Incaso lain");
     assert.deepEqual((await nota.lengkapiNota([fRabu], RABU))?.map((x) => x.nomor), ["INV/2701/UJ4"]);
     assert.deepEqual(await isi(RABU), ["S-B:2", "S-B:3:buang", "S-B:4"]);
     // Nota 1 ditandai kembali -> ikut lewat lengkapi; tanda kembali dibatalkan -> terbaca dipegang salesman lain.

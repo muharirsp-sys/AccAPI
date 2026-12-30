@@ -32,14 +32,15 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
     const gate = await resolveRequestPermissions(req);
     if (gate.response) return gate.response;
-    if (!IZIN_UBAH_FORM_TAGIHAN.some((k) => gate.perms?.has(k))) return tolak(403, "TIDAK_DIIZINKAN", "Pembagian Incaso hanya bisa diubah Admin Incaso dan Admin Sales.");
     const b = await req.json().catch(() => null) as { aksi?: unknown; rows?: unknown; dari?: unknown; ke?: unknown; userId?: unknown; incaso?: unknown } | null;
+    // Mengaitkan akun = urusan pengelola user, bukan izin mengubah pembagian.
+    if (b?.aksi === "akun" ? !gate.perms?.has("users.manage") : !IZIN_UBAH_FORM_TAGIHAN.some((k) => gate.perms?.has(k)))
+        return tolak(403, "TIDAK_DIIZINKAN", b?.aksi === "akun" ? "Mengaitkan akun hanya untuk pengelola user." : "Pembagian Incaso hanya bisa diubah Admin Incaso dan Admin Sales.");
     const oleh = { id: gate.session!.user.id, nama: gate.session!.user.name || gate.session!.user.id }, teks = (x: unknown) => x === null || typeof x === "string";
     try {
         if (await batasIncaso(gate.session!.user.id, gate.perms)) return tolak(403, "TIDAK_DIIZINKAN", "Pembagian Incaso diatur Admin.");
         let hasil: string | { berubah: number };
         if (b?.aksi === "akun" && typeof b.userId === "string" && teks(b.incaso)) {
-            if (!gate.perms?.has("users.manage")) return tolak(403, "TIDAK_DIIZINKAN", "Mengaitkan akun hanya untuk pengelola user.");
             hasil = await simpanAkunIncaso(b.userId, (b.incaso as string | null) || null, oleh);
         } else if (b?.aksi === "simpan" && Array.isArray(b.rows) && b.rows.length <= 2000 && b.rows.every((r) => typeof r?.kode === "string" && teks(r.incaso))) hasil = await simpanPembagian(b.rows, oleh);
         else if (b?.aksi === "ganti_nama" && typeof b.dari === "string" && typeof b.ke === "string") hasil = await gantiNamaIncaso(b.dari, b.ke, oleh);

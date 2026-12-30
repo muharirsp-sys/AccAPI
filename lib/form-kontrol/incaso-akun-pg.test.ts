@@ -85,10 +85,16 @@ test("belum dikaitkan = semua; hanya pengelola user yang mengaitkan", { skip: pg
 
 test("dikaitkan: baca hanya bagiannya, toko khusus Incaso lain tidak ikut", { skip: pgSkip }, async () => {
     const d = await panggil("u-inc", r.form);
-    assert.deepEqual([nota(d), d.tersusun], [["S-A:11,31,32"], true]);
+    assert.deepEqual([nota(d), d.tersusun, d.tujuanLain], [["S-A:11,31,32"], true, []]);
     assert.deepEqual(d.rebutan.map((x: any) => [x.fakturId, x.pengklaim.map((p: any) => p.salesCode)]), [[31, ["S-A"]]]);
     assert.deepEqual(toko(await panggil("u-inc", r.hasil)), ["C-1"]);
     assert.deepEqual((await panggil("u-inc", r.kasir)).rows.map((x: any) => x.kode), [["S-A"]]);
+    // S-A dilipat ke kode baru S-A2 bulan itu; setorannya tercatat di sana dan tetap terlihat walau tidak ada kunjungan S-A pada tanggal itu.
+    await pool.query(`INSERT INTO sales_code_merge (id, period_month, period_year, prefix, from_sales_code, to_sales_code, decision, created_at, updated_at) VALUES ('m1', 1, 2027, 'S', 'S-A', 'S-A2', 'merge', now(), now())`);
+    await pool.query(`INSERT INTO kasir_setoran (tanggal, salesman_kode, revisi, tunai, transfer, giro, no_form_kasir, dicatat_oleh) VALUES ('2027-01-05', 'S-A2', 1, 50, 0, 0, 'F1', 'UJI'), ('2027-01-05', 'S-B', 1, 50, 0, 0, 'F1', 'UJI')`);
+    sesi = "u-inc";
+    const k = await (await r.kasir(new Request("http://app.test/uji?tanggal=2027-01-05"))).json();
+    assert.deepEqual(k.rows.map((x: any) => x.kode), [["S-A2"]]);
     const b = await panggil("u-inc", r.bagi);
     assert.deepEqual([b.batas, b.bolehUbah, b.bagian.map((x: any) => x.kode)], ["Incaso 1", false, ["S-A"]]);
     // Akun lain dan pengelola user tidak berubah.
@@ -113,6 +119,16 @@ test("ganti nama ikut ke akunnya; dilepas = semua lagi", { skip: pgSkip }, async
     assert.equal((await panggil("u-admin", r.bagiTulis, { aksi: "simpan", rows: [{ kode: "S-A", incaso: "Incaso 2" }] })).status, 200);
     const d = await panggil("u-inc", r.form);
     assert.deepEqual([d.form, d.tersusun, toko(await panggil("u-inc", r.hasil))], [[], true, []]);
-    await panggil("u-admin", r.bagiTulis, { aksi: "akun", userId: "u-inc", incaso: null });
+    // Nama yang hanya tersisa di akun tidak boleh diam-diam mendapat bagian Incaso lain.
+    assert.match((await panggil("u-admin", r.bagiTulis, { aksi: "ganti_nama", dari: "Incaso 2", ke: "Sari" })).error, /masih dikaitkan ke sebuah akun/);
+    // Memegang toko khusus C-9 = bisa menambah notanya ke form sales mana pun, dan akun nonaktif tetap bisa dilepas.
+    await pool.query(`UPDATE incaso_bagian SET incaso = 'Sari' WHERE kode = 'C-9'`);
+    const t = await panggil("u-inc", r.form);
+    assert.deepEqual([nota(t), t.tujuanLain.map((x: any) => x.formId)], [["S-A:12"], [1, 2]]);
+    await pool.query(`UPDATE "user" SET banned = true WHERE id = 'u-inc'`);
+    assert.equal((await panggil("u-admin", r.bagiTulis, { aksi: "akun", userId: "u-inc", incaso: null })).berubah, 1);
+    // Blokir yang sudah lewat waktunya = akun aktif, jadi tetap bisa dikaitkan.
+    await pool.query(`UPDATE "user" SET "banExpires" = now() - interval '1 day' WHERE id = 'u-inc'`);
+    assert.ok((await panggil("u-admin", r.bagi)).akun.some((a: any) => a.id === "u-inc"));
     assert.deepEqual(toko(await panggil("u-inc", r.hasil)), ["C-1", "C-2", "C-9"]);
 });

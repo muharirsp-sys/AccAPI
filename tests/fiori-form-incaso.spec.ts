@@ -129,7 +129,7 @@ test("Pembagian Incaso tanpa izin mengubah: hanya lihat", async ({ page }) => {
 });
 
 test("Akun yang dikaitkan ke satu Incaso: hanya bagiannya, tanpa pilihan Incaso", async ({ page }) => {
-    await pasang(page, false, { batas: "Incaso 1", bagian: [BAGIAN[0]] }, [{ ...FORM[0], nota: [FORM[0].nota[0]] }], { tersusun: true, rebutan: [] });
+    await pasang(page, false, { batas: "Incaso 1", bagian: [BAGIAN[0]] }, [{ ...FORM[0], nota: [FORM[0].nota[0]] }], { tersusun: true, rebutan: [], tujuanLain: [{ formId: 1, salesCode: "S-01", salesName: "SALES A" }, { formId: 2, salesCode: "S-02", salesName: "SALES B" }] });
     await page.route(/\/api\/form-kontrol\/tagihan\?/, (r) => r.fulfill(json({ ok: true, tanggal: HARI_INI, rows: [KUNJUNGAN[0]] })));
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/tagihan-kunjungan", NAV);
@@ -140,7 +140,11 @@ test("Akun yang dikaitkan ke satu Incaso: hanya bagiannya, tanpa pilihan Incaso"
     await expect(main.getByRole("button", { name: "Pembagian Incaso", exact: true })).toHaveCount(0);
     await main.getByRole("button", { name: "Form Tagihan", exact: true }).click();
     await expect(main.getByText("INV/2612/UJ11").filter({ visible: true }).first()).toBeVisible();
-    await expect(main.getByLabel("Tambah nota ke form").locator("option")).toHaveText(["SALES A (S-01)"]);
+    await expect(main.getByLabel("Tambah nota ke form").locator("option")).toHaveText(["SALES A (S-01)", "SALES B (S-02)"]);
+    // Muat ulang halaman ikut memuat ulang Form Tagihan.
+    const lagi = page.waitForRequest("**/api/form-kontrol/tagihan/form**");
+    await main.getByRole("button", { name: "Muat ulang" }).first().click();
+    await lagi;
     await muat(page);
     await potret(page, "akun-390");
 });

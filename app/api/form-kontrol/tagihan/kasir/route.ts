@@ -22,8 +22,8 @@ export async function GET(req: Request) {
     const tanggal = new URL(req.url).searchParams.get("tanggal")?.trim() || witaToday();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) return NextResponse.json({ ok: false, kode: "INPUT_TIDAK_VALID", error: "Tanggal tidak terbaca. Pilih lagi tanggalnya." }, { status: 400 });
     try {
-        const batas = await batasIncaso(gate.session!.user.id, gate.perms), rows = await cocokKasirHari(tanggal);
-        return NextResponse.json({ ok: true, tanggal, rows: batas ? rows.filter((r) => r.kode.some((k) => batas.milik(null, k))) : rows });
+        const batas = await batasIncaso(gate.session!.user.id, gate.perms), rows = await cocokKasirHari(tanggal, batas?.sales);
+        return NextResponse.json({ ok: true, tanggal, rows });
     } catch (e) {
         console.error("[cocok-kasir] GET", e);
         return NextResponse.json({ ok: false, kode: "KASIR_GAGAL", error: "Data cocok kasir gagal dibaca." }, { status: 500 });

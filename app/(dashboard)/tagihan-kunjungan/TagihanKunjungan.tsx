@@ -90,6 +90,7 @@ export default function TagihanKunjungan({ hariIni, batasForm, tujuan }: { hariI
     }, [tanggal, mendatang]);
     const [load, muatUlang] = useLoad(loader);
     const [bagi, muatBagi] = useLoad(loaderPembagian);
+    const [putaran, setPutaran] = useState(0); // Muat ulang halaman juga memuat ulang Form Tagihan: penyaringannya di server
     const [pilihan, setPilihan] = useState<PilihanIncaso | undefined>(undefined);
     const cari = useMemo(() => pencariIncaso(bagi.data?.bagian ?? []), [bagi.data]);
     const namaIncaso = useMemo(() => [...new Set((bagi.data?.bagian ?? []).flatMap((b) => b.incaso ?? []))].sort((a, b) => a.localeCompare(b, "id", { numeric: true })), [bagi.data]);
@@ -148,7 +149,7 @@ export default function TagihanKunjungan({ hariIni, batasForm, tujuan }: { hariI
                 <div className="fi-page-bar">
                     <h1>Tagihan Kunjungan</h1>
                     <span className="fi-spacer" />
-                    <Button icon={<RefreshCw className="fi-icon" aria-hidden />} busy={load.status === "memuat" && Boolean(load.data)} onClick={() => { muatUlang(); muatBagi(); }}>Muat ulang</Button>
+                    <Button icon={<RefreshCw className="fi-icon" aria-hidden />} busy={load.status === "memuat" && Boolean(load.data)} onClick={() => { muatUlang(); muatBagi(); setPutaran((n) => n + 1); }}>Muat ulang</Button>
                 </div>
                 <p>
                     {bagian === "form" ? `Nota belum lunas yang dibawa tiap salesman pada ${tanggalPanjang(tanggal)}, ${mendatang ? "disiapkan dari toko rute hari itu" : "disusun otomatis dari toko rute hari itu"}.`
@@ -188,7 +189,7 @@ export default function TagihanKunjungan({ hariIni, batasForm, tujuan }: { hariI
                     {belumDibagi.slice(0, 5).map((b) => b.nama).join(", ")}{belumDibagi.length > 5 ? `, dan ${belumDibagi.length - 5} lagi` : ""}. <Button variant="tertiary" onClick={() => buka("incaso")}>Buka Pembagian Incaso</Button></MessageStrip>}
                 {bagiDibuka && bagi.data && <div hidden={bagian !== "incaso"}><PembagianIncaso bagian={bagi.data.bagian} nama={namaIncaso} bolehUbah={bagi.data.bolehUbah} akun={bagi.data.akun} muatUlang={muatBagi} /></div>}
                 {bagian !== "kasir" && tungguBagi && <p className="fi-small fi-subtle" role="status">Memuat pembagian Incaso…</p>}
-                {bagian === "form" && !tungguBagi && <FormTagihan key={tanggal} tanggal={tanggal} pilih={pilih} cari={cari} pembagianTerbaca={!!bagi.data} />}
+                {bagian === "form" && !tungguBagi && <FormTagihan key={`${tanggal}|${batas === null ? "" : putaran}`} tanggal={tanggal} pilih={pilih} cari={cari} pembagianTerbaca={!!bagi.data} />}
                 {bagian === "kasir" && <CocokKasir tanggal={tanggal} />}
                 {bagian === "hasil" && <>
                 <div className="fi-segs" role="group" aria-label="Filter kunjungan" style={{ justifySelf: "start", flexWrap: "nowrap", overflowX: "auto", maxWidth: "100%" }}>

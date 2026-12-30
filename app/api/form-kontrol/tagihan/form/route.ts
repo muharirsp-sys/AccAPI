@@ -9,7 +9,7 @@
  *   yang menyusunnya. { tanggal, aksi: "lengkapi_semua", formIds } -> { ok, ditambah: { formId, nomor }[] }. Tanda kembali hanya sampai hari ini. GET juga
  *   `dipegangLain`: nota di form itu yang masih dipegang salesman lain.
  *   Owner 30 Des 2026 (akun Incaso, lib/form-kontrol/incaso-akun): akun yang dikaitkan hanya membaca dan mengubah nota bagiannya (403 BUKAN_BAGIAN_ANDA). GET lalu
- *   membawa `rebutan` yang sudah disaring dan `tersusun` (form tanggal itu ada, walau tidak ada bagiannya). Menyiapkan form tetap untuk semua salesman.
+ *   membawa `rebutan` yang sudah disaring, `tujuanLain` (nama form lain, bila memegang toko khusus), dan `tersusun` (form tanggal itu ada, walau tidak ada bagiannya). Menyiapkan form tetap untuk semua salesman.
  * Caller: app/(dashboard)/tagihan-kunjungan/FormTagihan.tsx.
  * Dependensi: lib/rbac/resolve, lib/rbac (IZIN_TAGIHAN_KUNJUNGAN baca, IZIN_UBAH_FORM_TAGIHAN ubah), lib/form-kontrol/{nota-db,batas-form}, lib/beranda witaToday.
  * Side Effects: SELECT; tulis form_tagihan(+_nota) saja (tanpa DELETE). Tidak menulis ke Accurate.
@@ -72,14 +72,14 @@ export async function POST(req: Request) {
             if (b.tanggal < hariIni) return galat(409, "SUDAH_LEWAT", "Form tanggal yang sudah lewat tidak bisa dilengkapi.");
             if (!idSah(b.formIds)) return galat(400, "INPUT_TIDAK_VALID", "Muat ulang halaman, lalu lengkapi lagi.");
             if (batas && !await bolehForm(batas, b.formIds)) return bukanBagian();
-            const baru = await lengkapiNota(b.formIds, b.tanggal) ?? [];
-            return NextResponse.json({ ok: true, ditambah: baru.filter((n) => !batas || batas.milik(n.custCode, n.salesCode)).map(({ formId, nomor }) => ({ formId, nomor })) });
+            const baru = await lengkapiNota(b.formIds, b.tanggal, batas?.milik) ?? [];
+            return NextResponse.json({ ok: true, ditambah: baru });
         }
         if (aksi === "lengkapi") {
             // Nota rute yang belum ada di form (cache belum segar saat disusun / nota baru); hari ini atau form yang disiapkan H-1.
             if (b.tanggal < hariIni) return galat(409, "SUDAH_LEWAT", "Form tanggal yang sudah lewat tidak bisa dilengkapi.");
             if (batas && !await bolehForm(batas, [formId])) return bukanBagian();
-            const n = await lengkapiFormTagihan(formId, b.tanggal);
+            const n = await lengkapiFormTagihan(formId, b.tanggal, batas?.milik);
             return n === null ? galat(404, "FORM_TIDAK_ADA", "Form tagihan tidak ditemukan.") : NextResponse.json({ ok: true, ditambah: n });
         }
         if ((aksi === "kembali_semua" || aksi === "kembali" || aksi === "batal_kembali") && b.tanggal > hariIni) return galat(409, "BELUM_HARINYA", "Nota di form ini belum dibawa salesman.");

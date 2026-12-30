@@ -6,7 +6,7 @@
  * Main Functions: batasIncaso, saringForm, bolehNota, bolehForm, muatAkunIncaso, simpanAkunIncaso.
  * Side Effects: SELECT; simpanAkunIncaso menulis incaso_bagian (jenis akun) + kontrol_audit_log. Tidak menulis ke Accurate.
  */
-import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { formTagihan, formTagihanNota, groupPermission, incasoBagian, user, userGroup } from "@/db/schema";
 import { db } from "@/lib/db";
 import { tulisJejak } from "@/lib/pemulihan/jejak";
@@ -16,7 +16,7 @@ import { pencariIncaso, type AkunIncaso } from "./incaso";
 import type { FormTagihanSales } from "./nota-db";
 
 const PENGATUR = "users.manage";
-export type Batas = { incaso: string; /** Nota (atau salesnya saja, custCode null) dipegang Incaso akun ini. */ milik: (custCode: string | null, salesCode: string) => boolean };
+export type Batas = { incaso: string; /** Kode sales yang dipegang. */ sales: string[]; /** Memegang toko khusus, jadi notanya bisa ditambah ke form sales lain. */ tokoKhusus: boolean; /** Nota (atau salesnya saja, custCode null) dipegang Incaso akun ini. */ milik: (custCode: string | null, salesCode: string) => boolean };
 
 /** null = akun ini tidak dibatasi. Galat baca sengaja dilempar: layar gagal dimuat, bukan terbuka semuanya. */
 export async function batasIncaso(userId: string, perms: ReadonlySet<string> | null | undefined): Promise<Batas | null> {
@@ -27,7 +27,8 @@ export async function batasIncaso(userId: string, perms: ReadonlySet<string> | n
     // Semua bagian dibaca, bukan hanya miliknya: toko khusus Incaso lain menang atas sales yang dipegang akun ini.
     const bagian = await db.select({ jenis: incasoBagian.jenis, kode: incasoBagian.kode, incaso: incasoBagian.incaso }).from(incasoBagian).where(and(ne(incasoBagian.jenis, "akun"), isNotNull(incasoBagian.incaso)));
     const cari = pencariIncaso(bagian);
-    return { incaso, milik: (custCode, salesCode) => cari(custCode, salesCode) === incaso };
+    const punya = bagian.filter((b) => b.incaso === incaso);
+    return { incaso, sales: punya.filter((b) => b.jenis === "sales").map((b) => b.kode), tokoKhusus: punya.some((b) => b.jenis === "toko"), milik: (custCode, salesCode) => cari(custCode, salesCode) === incaso };
 }
 
 /**
@@ -37,6 +38,8 @@ export async function batasIncaso(userId: string, perms: ReadonlySet<string> | n
 export function saringForm(form: readonly FormTagihanSales[], b: Batas) {
     const toko = new Map(form.flatMap((f) => f.nota.map((n) => [n.fakturId, n.custCode] as const)));
     return {
+        // Nama form lain saja, tanpa notanya: tujuan "Tambah nota" untuk toko khusus.
+        tujuanLain: b.tokoKhusus ? form.map(({ formId, salesCode, salesName }) => ({ formId, salesCode, salesName })) : [],
         form: form.map((f) => ({ ...f, nota: f.nota.filter((n) => b.milik(n.custCode, f.salesCode)) })).filter((f) => f.nota.length > 0 || b.milik(null, f.salesCode)),
         rebutan: notaRebutanMenunggu(form).map((r) => ({ ...r, pengklaim: r.pengklaim.filter((p) => b.milik(toko.get(r.fakturId) ?? null, p.salesCode)) })).filter((r) => r.pengklaim.length > 0),
     };
@@ -64,7 +67,8 @@ export async function muatAkunIncaso(): Promise<AkunIncaso[]> {
         .from(user).leftJoin(userGroup, eq(userGroup.userId, user.id))
         .leftJoin(groupPermission, and(eq(groupPermission.groupId, userGroup.groupId), inArray(groupPermission.permissionKey, [...IZIN_TAGIHAN_KUNJUNGAN, PENGATUR])))
         .leftJoin(incasoBagian, and(eq(incasoBagian.jenis, "akun"), eq(incasoBagian.kode, user.id)))
-        .where(sql`${user.banned} IS NOT TRUE`).groupBy(user.id, incasoBagian.incaso).orderBy(user.name);
+        // Blokir yang sudah lewat waktunya = aktif. Akun nonaktif yang masih dikaitkan tetap tampil supaya kaitannya bisa dilepas.
+        .where(or(sql`${user.banned} IS NOT TRUE`, sql`${user.banExpires} <= now()`, isNotNull(incasoBagian.incaso))).groupBy(user.id, incasoBagian.incaso).orderBy(user.name);
     return rows.filter((r) => {
         const kunci = new Set(r.grup > 0 ? r.kunci : Object.entries(permissionMapForUser(r.role, r.permissions)).flatMap(([m, aksi]) => (aksi ?? []).map((x) => `${m}.${x}`)));
         return !kunci.has(PENGATUR) && (r.incaso !== null || IZIN_TAGIHAN_KUNJUNGAN.some((k) => kunci.has(k)));

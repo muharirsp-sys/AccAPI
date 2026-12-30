@@ -48,7 +48,7 @@ type BelumKembali = { formId: number; fakturId: number; nomor: string; custCode:
 /** Sapuan sisa tagihan terakhir (lib/sync SapuanSisa); `berlaku` = masih cukup baru (server yang menilai). */
 type DataTagihan = { sapuan: { mulai: string; selesai: string } | null; berlaku: boolean };
 type DipegangLain = { formId: number; fakturId: number; nomor: string; custCode: string; salesCode: string; pemegang: string; sejak: string };
-type Jawaban = { form: Form[]; bolehUbah: boolean; hariIni: string; belumKembali: BelumKembali[]; dipegangLain: DipegangLain[]; data: DataTagihan; tersusun: boolean; rebutan?: ReturnType<typeof notaRebutanMenunggu> };
+type Jawaban = { form: Form[]; bolehUbah: boolean; hariIni: string; belumKembali: BelumKembali[]; dipegangLain: DipegangLain[]; data: DataTagihan; tersusun: boolean; rebutan?: ReturnType<typeof notaRebutanMenunggu>; tujuanLain?: Pick<Form, "formId" | "salesCode" | "salesName">[] };
 
 function LabelHasil({ h, hariIni }: { h: Hasil; hariIni: boolean }) {
     switch (h.hasil) {
@@ -66,7 +66,7 @@ export default function FormTagihan({ tanggal, pilih, cari, pembagianTerbaca }: 
             const r = await fetch(`/api/form-kontrol/tagihan/form?${new URLSearchParams({ tanggal })}`, { credentials: "include", cache: "no-store" });
             const d = await r.json().catch(() => null) as (Jawaban & { ok?: boolean; error?: string }) | null;
             if (r.ok && d?.ok && Array.isArray(d.form)) return { status: "siap", data: { form: d.form, bolehUbah: d.bolehUbah === true, hariIni: d.hariIni,
-                belumKembali: Array.isArray(d.belumKembali) ? d.belumKembali : [], dipegangLain: Array.isArray(d.dipegangLain) ? d.dipegangLain : [], data: d.data ?? { sapuan: null, berlaku: false }, tersusun: d.tersusun ?? d.form.length > 0, rebutan: d.rebutan } };
+                belumKembali: Array.isArray(d.belumKembali) ? d.belumKembali : [], dipegangLain: Array.isArray(d.dipegangLain) ? d.dipegangLain : [], data: d.data ?? { sapuan: null, berlaku: false }, tersusun: d.tersusun ?? d.form.length > 0, rebutan: d.rebutan, tujuanLain: d.tujuanLain } };
             return { status: "galat", error: d?.error ?? `Form tagihan gagal dimuat. ${sebabHttp(r.status)}` };
         } catch {
             return { status: "galat", error: `Form tagihan gagal dimuat. ${sebabHttp(0)}` };
@@ -122,7 +122,7 @@ export default function FormTagihan({ tanggal, pilih, cari, pembagianTerbaca }: 
     const form = data.form.map((f) => { const nota = f.nota.filter((n) => milik(n, f.salesCode)); return { ...f, nota, lain: aktif(f).length - nota.filter((n) => !n.dibuangPada).length }; })
         .filter((f) => f.nota.length > 0 || cocokPilihan(pilih, cari(null, f.salesCode)));
     // Nota bisa ditambah ke form salesman mana pun; yang dipegang Incaso ini lebih dulu.
-    const tujuan = [...form, ...data.form.filter((f) => !form.some((x) => x.formId === f.formId))];
+    const tujuan = [...form, ...(data.tujuanLain ?? data.form).filter((f) => !form.some((x) => x.formId === f.formId))];
     // Form besok: nota yang masih dibawa salesman HARI INI wajar belum kembali, jadi cukup disebut jumlahnya; daftarnya untuk hari-hari sebelumnya.
     const belumSemua = data.belumKembali.filter((n) => milik(n, n.salesCode));
     const belumKembali = belumSemua.filter((n) => !mendatang || n.tanggal < data.hariIni), dibawaHariIni = belumSemua.length - belumKembali.length;

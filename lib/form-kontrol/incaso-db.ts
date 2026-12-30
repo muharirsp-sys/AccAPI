@@ -75,7 +75,8 @@ export async function gantiNamaIncaso(dari: string, ke: string, oleh: Aktor): Pr
     if (baru.length > PANJANG_NAMA) return `Nama Incaso paling panjang ${PANJANG_NAMA} huruf.`;
     return db.transaction(async (tx) => {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('incaso_bagian'))`);
-        const [ada] = await tx.select({ incaso: incasoBagian.incaso }).from(incasoBagian).where(sql`lower(${incasoBagian.incaso}) = ${baru.toLowerCase()} AND ${incasoBagian.incaso} <> ${dari}`).limit(1);
+        const [ada] = await tx.select({ incaso: incasoBagian.incaso, jenis: incasoBagian.jenis }).from(incasoBagian).where(sql`lower(${incasoBagian.incaso}) = ${baru.toLowerCase()} AND ${incasoBagian.incaso} <> ${dari}`).orderBy(sql`${incasoBagian.jenis} = 'akun'`).limit(1);
+        if (ada?.jenis === "akun") return `Nama ${ada.incaso} masih dikaitkan ke sebuah akun. Minta pengelola user mengubahnya di Akun Incaso dulu.`;
         if (ada) return `Nama ${ada.incaso} sudah dipakai Incaso lain.`;
         const r = await tx.update(incasoBagian).set({ incaso: baru, olehNama: oleh.nama, pada: new Date() }).where(eq(incasoBagian.incaso, dari)).returning({ kode: incasoBagian.kode });
         if (!r.length) return `Incaso ${dari} tidak ditemukan. Muat ulang halaman.`;
