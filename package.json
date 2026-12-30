@@ -9,7 +9,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test \"lib/**/*.test.ts\" \"components/**/*.test.ts\" \"scripts/**/*.test.ts\"",
+    "test": "tsx --test \"lib/**/*.test.ts\" \"components/**/*.test.ts\" \"scripts/**/*.test.ts\" \"robot/**/*.test.ts\"",
     "test:python": "python python_backend/run_checks.py",
     "generate-icons": "node scripts/generate-icons.js",
     "test:reconciliation": "tsx --test lib/off-program-control/*.test.ts",
