@@ -2,7 +2,7 @@
  * Tujuan: Validasi Lokasi Form Kontrol (owner 14 Nov 2026; Admin/IT = form_kontrol.manage):
  *   GET  ?bagian=ringkasan | pengajuan (&status=menunggu|disetujui|ditolak) | antrean.
  *   POST multipart `file` = berkas audit selisih titik Web-LL (sheet 1_SANGAT_BERBEDA / 2_BERBEDA / 3_ALAMAT_KELIRU) -> titik toko 'validasi'
- *        (radius 100 m), baris ber-LATITUDE/LONGITUDE BENAR -> titik baru 'fix' (20 m). Satu baris bermasalah = tidak ada yang ditulis.
+ *        (radius 150 m), baris ber-LATITUDE/LONGITUDE BENAR -> titik baru 'fix' (100 m). Satu baris bermasalah = tidak ada yang ditulis.
  *   POST JSON {aksi:"putuskan", id, keputusan:"disetujui"|"ditolak", pindahTitik, catatan} | {aksi:"tetapkan", custCode, lat, lng}.
  * Caller: app/(dashboard)/form-kontrol/tabs/TabLokasi.tsx.
  * Dependensi: lib/form-kontrol/{lokasi,lokasi-db}, lib/supervisor-review/ringkasan (BATAS_LAT/LNG), xlsx, writeKontrolAudit.

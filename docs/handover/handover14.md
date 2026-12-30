@@ -41,7 +41,7 @@ Berkas kunci: `lib/form-kontrol/{db,constants,jks-webll,item-super,item-super-db
 - Minggu = nomor minggu per tahun; 13 Nov 2026 = minggu 46 = **M2**, 16 Nov = M3, 30 Nov = M1 (`ACUAN_MINGGU_GENAP` di `constants.ts`).
 - Sales input di sistem principal: KINO, RECKITT, GODREJ, HEINZ, MOTASA, CUSSONS. TARGET TOKO Web-LL **termasuk PPN**.
 - JKS baru mengganti JKS lama per principal; varian item super (13 digit sama) = satu saran.
-- Radius: titik fix 20 m, perlu validasi 100 m, toleransi akurasi GPS maks. 15 m; di luar radius → ajukan ke IT, kunjungan lanjut.
+- Radius (sejak 30 Des 2026): titik fix 100 m, perlu validasi 150 m (semula 20/100 m), toleransi akurasi GPS maks. 15 m; di luar radius → ajukan ke IT, kunjungan lanjut.
   Toko tanpa titik: tanpa radius, titik check-in pertama dikumpulkan lalu dinilai di Antrean perbaikan lokasi.
 - Status titik dari berkas `D:\Coding\Web-LL\data\selisih_titik_alamat_2026-11-11_baru.xlsx` (sheet 1_SANGAT_BERBEDA 188, 2_BERBEDA 147,
   3_ALAMAT_KELIRU 102 → validasi; kolom LATITUDE/LONGITUDE BENAR terisi → titik baru fix). 58 toko Kino/Primarasa termasuk.

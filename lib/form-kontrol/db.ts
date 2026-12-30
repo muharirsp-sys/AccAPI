@@ -1348,7 +1348,7 @@ export async function getVisitDetail(
         ao: aoRows[0] ?? null,
         merch: merchRows[0] ?? null,
         sumberOrder: (profil?.sumberOrder === "principal" ? "principal" : "accapi") as "principal" | "accapi",
-        /** Titik toko (toko_koordinat) + status radius (fix 20 m / validasi 100 m) untuk tombol Google Maps; null = cari alamat, tanpa radius. */
+        /** Titik toko (toko_koordinat) + status radius (fix 100 m / validasi 150 m) untuk tombol Google Maps; null = cari alamat, tanpa radius. */
         titik: titik(custCode) ?? null,
         /** Realisasi faktur Accurate bulan berjalan s.d. tanggal kunjungan (owner 14 Nov 2026). */
         realisasi: realisasi(custCode),
