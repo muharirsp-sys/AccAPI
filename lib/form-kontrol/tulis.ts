@@ -72,7 +72,7 @@ export async function tulisCheckin(body: Isi, c: KonteksTulis): Promise<Tolak | 
     if (adalahFotoLuring(photoUrl)) return FOTO_BELUM;
     // Owner 14 Nov 2026: GPS wajib saat check-in (titik salesman = bahan analisa kunjungan + briefing); tanpa titik = 400 berkode.
     // Owner 12 Des 2026: izin Admin lokasi_bebas = GPS tidak wajib, radius tidak diperiksa, koordinat tidak disimpan (lib/form-kontrol/gps.ts).
-    // Owner 14 Nov 2026: radius titik toko (fix 20 m / validasi 100 m); di luar radius = 409 DI_LUAR_RADIUS, atau ajuan ke IT bila beralasan.
+    // Owner 14 Nov 2026: radius titik toko (fix 100 m / validasi 150 m); di luar radius = 409 DI_LUAR_RADIUS, atau ajuan ke IT bila beralasan.
     const tempat = await periksaTempat(body, c, "checkin");
     if ("galat" in tempat) return tempat;
     const luring = luringDari(body, c);

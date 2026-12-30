@@ -1,6 +1,6 @@
 /*
- * Tujuan: Tab "Validasi Lokasi" (owner 14 Nov 2026; Admin/IT = form_kontrol.manage): radius check-in/check-out titik toko (fix 20 m, perlu validasi
- *   100 m). Empat bagian: ringkasan status titik; unggah berkas audit selisih titik Web-LL (sheet SANGAT BERBEDA / BERBEDA / ALAMAT KELIRU ->
+ * Tujuan: Tab "Validasi Lokasi" (owner 14 Nov 2026; Admin/IT = form_kontrol.manage): radius check-in/check-out titik toko (fix 100 m, perlu validasi
+ *   150 m; angkanya dari RADIUS_M). Empat bagian: ringkasan status titik; unggah berkas audit selisih titik Web-LL (sheet SANGAT BERBEDA / BERBEDA / ALAMAT KELIRU ->
  *   perlu validasi; LATITUDE/LONGITUDE BENAR terisi -> titik baru fix); pengajuan ke IT (check-in/check-out di luar radius: setujui — opsional
  *   pindah titik toko ke titik salesman — atau tolak beralasan); antrean perbaikan lokasi (toko tanpa titik fix + titik check-in salesman:
  *   tetapkan titik tengah atau satu titik check-in).
@@ -15,7 +15,7 @@ import { useCallback, useState } from "react";
 import { Check, MapPin, RefreshCw, Upload, X } from "lucide-react";
 import { Button, EmptyState, KeyValues, MessageStrip, ResponsiveTable, Section, StatusBadge, type Column, Nama } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactive";
-import { LABEL_STATUS_TITIK, type StatusTitik } from "@/lib/form-kontrol/radius";
+import { LABEL_STATUS_TITIK, RADIUS_M, type StatusTitik } from "@/lib/form-kontrol/radius";
 import { KOSONG, tanggalWita, waktuWita } from "@/lib/tampil";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { BarisPonsel } from "@/app/(dashboard)/pengiriman/bersama";
@@ -92,12 +92,12 @@ export default function TabLokasi({ scope }: { scope: Scope }) {
                 <Button variant="primary" icon={<Upload className="fi-icon" aria-hidden />} disabled={Boolean(izin)} disabledReason={izin}
                     onClick={() => { setBerkas(null); setUnggah(true); }}>Unggah status titik</Button>
             </div>
-            <p className="fi-small fi-muted">Salesman check-in dan check-out dekat titik toko: maks. 20 m untuk titik fix, 100 m untuk titik yang perlu validasi.</p>
+            <p className="fi-small fi-muted">Salesman check-in dan check-out dekat titik toko: maks. {RADIUS_M.fix} m untuk titik fix, {RADIUS_M.validasi} m untuk titik yang perlu validasi.</p>
             <details><summary>Di luar batas atau toko tanpa titik</summary><p className="fi-small">Di luar batas, salesman mengajukan alasan ke IT dan kunjungannya tetap berlanjut. Toko tanpa titik tidak dibatasi; titik check-in-nya
                 dikumpulkan di Antrean perbaikan lokasi untuk dipilih yang paling tepat.</p></details>
             {hasil && <MessageStrip tone="pos" title="Tersimpan." onClose={() => setHasil("")}>{hasil}</MessageStrip>}
             {ringkas.status === "galat" && <MessageStrip tone="neg" title="Ringkasan gagal dimuat.">{ringkas.error}</MessageStrip>}
-            {r && <KeyValues items={[["Toko JKS aktif", angka(r.tokoJks)], ["Titik fix (20 m)", angka(r.fix)], ["Perlu validasi (100 m)", angka(r.validasi)],
+            {r && <KeyValues items={[["Toko JKS aktif", angka(r.tokoJks)], [`Titik fix (${RADIUS_M.fix} m)`, angka(r.fix)], [`Perlu validasi (${RADIUS_M.validasi} m)`, angka(r.validasi)],
                 ["Tanpa titik", angka(r.tanpaTitik)], ["Pengajuan menunggu IT", angka(r.pengajuanMenunggu)]]} />}
 
             <Section title="Pengajuan lokasi ke IT" subtitle="check-in / check-out di luar batas titik toko">
@@ -157,7 +157,7 @@ export default function TabLokasi({ scope }: { scope: Scope }) {
             </Section>
 
             <ConfirmDialog open={unggah} onClose={() => setUnggah(false)} tag="Validasi Lokasi" title="Terapkan status titik toko?"
-                description="Toko di sheet 1_SANGAT_BERBEDA, 2_BERBEDA, dan 3_ALAMAT_KELIRU menjadi perlu validasi (100 m). Bila LATITUDE BENAR dan LONGITUDE BENAR terisi, titiknya diganti dan menjadi fix (20 m). Toko lain tidak berubah."
+                description={`Toko di sheet 1_SANGAT_BERBEDA, 2_BERBEDA, dan 3_ALAMAT_KELIRU menjadi perlu validasi (${RADIUS_M.validasi} m). Bila LATITUDE BENAR dan LONGITUDE BENAR terisi, titiknya diganti dan menjadi fix (${RADIUS_M.fix} m). Toko lain tidak berubah.`}
                 confirmLabel="Terapkan status" confirmDisabled={berkas ? undefined : "Pilih berkas dulu"}
                 onConfirm={async () => {
                     const fd = new FormData();
@@ -174,7 +174,7 @@ export default function TabLokasi({ scope }: { scope: Scope }) {
             </ConfirmDialog>
 
             <ConfirmDialog open={setuju !== null} onClose={() => setSetuju(null)} tag="Pengajuan lokasi" title={`Setujui ${setuju ? TAHAP[setuju.tahap].toLowerCase() : ""} di luar batas?`}
-                description="Kunjungan dianggap sah. Pindahkan titik toko hanya bila peta atau foto check-in menunjukkan salesman memang di toko itu. Titik baru menjadi fix (20 m)."
+                description={`Kunjungan dianggap sah. Pindahkan titik toko hanya bila peta atau foto check-in menunjukkan salesman memang di toko itu. Titik baru menjadi fix (${RADIUS_M.fix} m).`}
                 facts={setuju ? [["Toko", `${namaSaja(setuju.custName ?? setuju.custCode)} · ${setuju.custCode}`], ["Salesman", setuju.salesCode],
                     ["Jarak", `${angka(setuju.jarakM)} m dari titik toko (batas ${setuju.radiusM} m)`], ["Akurasi GPS salesman", `±${angka(setuju.akurasi)} m`]] : []}
                 confirmLabel="Setujui"
@@ -207,7 +207,7 @@ export default function TabLokasi({ scope }: { scope: Scope }) {
                 }} />
 
             <ConfirmDialog open={tetapkan !== null} onClose={() => setTetapkan(null)} tag="Antrean perbaikan lokasi" title="Tetapkan titik toko?"
-                description="Titik ini menjadi titik fix toko. Check-in dan check-out berikutnya harus dalam 20 m."
+                description={`Titik ini menjadi titik fix toko. Check-in dan check-out berikutnya harus dalam ${RADIUS_M.fix} m.`}
                 facts={tetapkan ? [["Toko", `${namaSaja(tetapkan.toko.custName)} · ${tetapkan.toko.custCode}`], ["Sumber", tetapkan.asal],
                     ["Titik", `${tetapkan.lat.toFixed(6)}, ${tetapkan.lng.toFixed(6)}`]] : []}
                 confirmLabel="Tetapkan titik"

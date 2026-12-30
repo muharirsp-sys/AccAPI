@@ -1,7 +1,7 @@
 /*
  * Tujuan: Validasi lokasi toko (owner 14 Nov 2026) — bagian MURNI:
  *   1) bacaStatusTitik: berkas audit "selisih titik vs alamat" Web-LL (sheet 1_SANGAT_BERBEDA, 2_BERBEDA, 3_ALAMAT_KELIRU) -> toko yang titiknya
- *      perlu VALIDASI (radius 100 m); baris yang LATITUDE BENAR + LONGITUDE BENAR-nya sudah diisi pemeriksa -> titik baru berstatus FIX (20 m).
+ *      perlu VALIDASI (radius 150 m); baris yang LATITUDE BENAR + LONGITUDE BENAR-nya sudah diisi pemeriksa -> titik baru berstatus FIX (100 m).
  *   2) ringkasTitikCheckin: toko tanpa titik fix -> kumpulan titik check-in salesman (owner: "check-in pertama sebagai data, nanti dinilai mana
  *      yang paling akurat") -> titik tengah (median) + sebaran, bahan Admin menetapkan titik toko.
  * Caller: lib/form-kontrol/lokasi-db.ts, app/api/form-kontrol/lokasi/route.ts, layar tabs/TabLokasi.tsx; uji ./peta.test.ts.
