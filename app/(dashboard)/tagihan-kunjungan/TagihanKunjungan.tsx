@@ -9,6 +9,7 @@
  * Main Functions: TagihanKunjungan. Owner 11 Des 2026: bagian Form Tagihan (./FormTagihan) + Cocok Kasir (./CocokKasir); rincian bayar per nota.
  * Owner 26 Des 2026: tiap Incaso memegang sales yang berbeda. Pilihan "Incaso" menyaring Hasil kunjungan dan Form Tagihan (./PembagianIncaso mengaturnya) dan diingat
  *   di perangkat. Cocok Kasir tetap semua sales: setoran dihitung per orang, bukan per Incaso.
+ * Owner 30 Des 2026: akun yang dikaitkan ke satu Incaso (`batas` dari server) hanya menerima bagiannya: tanpa pilihan Incaso dan tanpa Pembagian Incaso.
  * Owner 30 Des 2026: Form Tagihan disiapkan dan dicetak H-1, jadi di bagian itu tanggal bisa dipilih sampai `batasForm`; bagian lain tetap sampai hari ini.
  * Side Effects: HTTP baca saja; localStorage pilihan Incaso.
  */
@@ -24,7 +25,7 @@ import { CARA_BAYAR } from "@/lib/form-kontrol/nota";
 import FormTagihan from "./FormTagihan";
 import CocokKasir from "./CocokKasir";
 import PembagianIncaso from "./PembagianIncaso";
-import { cocokPilihan, pencariIncaso, type Bagian as BagianIncaso, type PilihanIncaso } from "@/lib/form-kontrol/incaso";
+import { cocokPilihan, pencariIncaso, type AkunIncaso, type Bagian as BagianIncaso, type PilihanIncaso } from "@/lib/form-kontrol/incaso";
 import { rupiah } from "@/lib/promo-ui";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { KOSONG, sebabHttp, tanggalWita, waktuWita } from "@/lib/tampil";
@@ -42,7 +43,7 @@ type Baris = {
     tagihPembayaran?: BagianBayar[] | null; buktiGanda?: string[];
 };
 type Bagian = "hasil" | "form" | "kasir" | "incaso";
-type Pembagian = { bagian: BagianIncaso[]; bolehUbah: boolean };
+type Pembagian = { bagian: BagianIncaso[]; bolehUbah: boolean; batas: string | null; akun?: AkunIncaso[] };
 type Saring = "tanpa_hasil" | "tidak" | "tertagih" | "semua";
 
 const KUNCI_INCASO = "accapi-tagihan-incaso";
@@ -52,7 +53,7 @@ const loaderPembagian = async (): Promise<Load<Pembagian>> => {
     try {
         const r = await fetch("/api/form-kontrol/tagihan/incaso", { credentials: "include", cache: "no-store" });
         const d = await r.json().catch(() => null) as (Pembagian & { ok?: boolean; error?: string }) | null;
-        if (r.ok && d?.ok && Array.isArray(d.bagian)) return { status: "siap", data: { bagian: d.bagian, bolehUbah: d.bolehUbah === true } };
+        if (r.ok && d?.ok && Array.isArray(d.bagian)) return { status: "siap", data: { bagian: d.bagian, bolehUbah: d.bolehUbah === true, batas: d.batas ?? null, akun: d.akun } };
         return { status: "galat", error: d?.error ?? `Pembagian Incaso gagal dimuat. ${sebabHttp(r.status)}` };
     } catch {
         return { status: "galat", error: `Pembagian Incaso gagal dimuat. ${sebabHttp(0)}` };
@@ -89,16 +90,19 @@ export default function TagihanKunjungan({ hariIni, batasForm, tujuan }: { hariI
     }, [tanggal, mendatang]);
     const [load, muatUlang] = useLoad(loader);
     const [bagi, muatBagi] = useLoad(loaderPembagian);
+    const [putaran, setPutaran] = useState(0); // Muat ulang halaman juga memuat ulang Form Tagihan: penyaringannya di server
     const [pilihan, setPilihan] = useState<PilihanIncaso | undefined>(undefined);
     const cari = useMemo(() => pencariIncaso(bagi.data?.bagian ?? []), [bagi.data]);
     const namaIncaso = useMemo(() => [...new Set((bagi.data?.bagian ?? []).flatMap((b) => b.incaso ?? []))].sort((a, b) => a.localeCompare(b, "id", { numeric: true })), [bagi.data]);
     const belumDibagi = (bagi.data?.bagian ?? []).filter((b) => b.jenis === "sales" && !b.incaso);
     // Pilihan tersimpan dibaca sesudah data tiba (di peramban). Nama yang sudah tidak ada = semua, supaya layar tidak diam-diam kosong.
+    const batas = bagi.data?.batas ?? null;
     const mau = pilihan !== undefined ? pilihan : bagi.data ? bacaPilihan() : null;
-    const pilih: PilihanIncaso = mau !== null && (mau === "" ? namaIncaso.length > 0 : namaIncaso.includes(mau)) ? mau : null;
+    const pilih: PilihanIncaso = batas ?? (mau !== null && (mau === "" ? namaIncaso.length > 0 : namaIncaso.includes(mau)) ? mau : null);
     // Selama pembagiannya belum terbaca, daftar ditahan: tombol "Tandai semua kembali" tidak boleh sempat mengenai nota Incaso lain.
     const tungguBagi = !bagi.data && bagi.status === "memuat";
     const rows = useMemo(() => (load.data ?? []).filter((b) => cocokPilihan(pilih, cari(b.custCode, b.salesCode))), [load.data, pilih, cari]);
+    const n0 = (jenis: BagianIncaso["jenis"]) => (bagi.data?.bagian ?? []).filter((b) => b.jenis === jenis).length;
     const tampil = rows.filter(COCOK[saring]);
     const n = (s: Saring) => rows.filter(COCOK[s]).length;
     const totalTertagih = rows.reduce((s, b) => s + (b.tagihStatus === "tertagih" ? b.tagihNominal ?? 0 : 0), 0);
@@ -145,7 +149,7 @@ export default function TagihanKunjungan({ hariIni, batasForm, tujuan }: { hariI
                 <div className="fi-page-bar">
                     <h1>Tagihan Kunjungan</h1>
                     <span className="fi-spacer" />
-                    <Button icon={<RefreshCw className="fi-icon" aria-hidden />} busy={load.status === "memuat" && Boolean(load.data)} onClick={() => { muatUlang(); muatBagi(); }}>Muat ulang</Button>
+                    <Button icon={<RefreshCw className="fi-icon" aria-hidden />} busy={load.status === "memuat" && Boolean(load.data)} onClick={() => { muatUlang(); muatBagi(); setPutaran((n) => n + 1); }}>Muat ulang</Button>
                 </div>
                 <p>
                     {bagian === "form" ? `Nota belum lunas yang dibawa tiap salesman pada ${tanggalPanjang(tanggal)}, ${mendatang ? "disiapkan dari toko rute hari itu" : "disusun otomatis dari toko rute hari itu"}.`
@@ -159,7 +163,7 @@ export default function TagihanKunjungan({ hariIni, batasForm, tujuan }: { hariI
                     {bagian !== "incaso" && <FormField label="Tanggal kunjungan">
                         {(a) => <input {...a} type="date" className="fi-input" value={tanggal} max={bagian === "form" ? batasForm : hariIni} onChange={(e) => e.target.value && setTanggal(e.target.value)} />}
                     </FormField>}
-                    {(bagian === "hasil" || bagian === "form") && namaIncaso.length > 0 && <FormField label="Incaso">
+                    {batas === null && (bagian === "hasil" || bagian === "form") && namaIncaso.length > 0 && <FormField label="Incaso">
                         {(a) => <select {...a} className="fi-input" value={pilih === null ? "semua" : `i:${pilih}`} onChange={(e) => { const v = e.target.value === "semua" ? null : e.target.value.slice(2); setPilihan(v); simpanPilihan(v); }}>
                             <option value="semua">Semua Incaso</option>
                             {namaIncaso.map((n) => <option key={n} value={`i:${n}`}>{n}</option>)}
@@ -167,7 +171,7 @@ export default function TagihanKunjungan({ hariIni, batasForm, tujuan }: { hariI
                         </select>}
                     </FormField>}
                     <div className="fi-segs" role="group" aria-label="Bagian tagihan">
-                        {([["hasil", "Hasil kunjungan"], ["form", "Form Tagihan"], ["kasir", "Cocok Kasir"], ["incaso", "Pembagian Incaso"]] as const).map(([k, label]) => (
+                        {([["hasil", "Hasil kunjungan"], ["form", "Form Tagihan"], ["kasir", "Cocok Kasir"], ["incaso", "Pembagian Incaso"]] as const).filter(([k]) => k !== "incaso" || batas === null).map(([k, label]) => (
                             <button key={k} type="button" aria-pressed={bagian === k} onClick={() => buka(k)} style={{ flex: "none", whiteSpace: "nowrap" }}>{label}</button>
                         ))}
                     </div>
@@ -177,12 +181,15 @@ export default function TagihanKunjungan({ hariIni, batasForm, tujuan }: { hariI
                         </p>
                     )}
                 </div>
-                {bagi.status === "galat" && <MessageStrip tone="neg" title="Pembagian Incaso gagal dimuat.">{bagi.error} {bagi.data ? "Yang dipakai pembagian sebelumnya." : "Untuk sementara semua sales ditampilkan."} <Button variant="tertiary" onClick={muatBagi}>Coba lagi</Button></MessageStrip>}
+                {bagi.status === "galat" && <MessageStrip tone="neg" title="Pembagian Incaso gagal dimuat.">{bagi.error} {bagi.data ? "Yang dipakai pembagian sebelumnya." : "Untuk sementara daftar tampil tanpa pilihan Incaso."} <Button variant="tertiary" onClick={muatBagi}>Coba lagi</Button></MessageStrip>}
+                {batas !== null && (bagi.data?.bagian.length
+                    ? <p className="fi-small fi-subtle">Hanya bagian {batas} yang tampil: {[[n0("sales"), "sales"], [n0("toko"), "toko khusus"]].filter(([x]) => x).map(([x, l]) => `${x} ${l}`).join(" dan ")}.</p>
+                    : <MessageStrip tone="warn" title={`Belum ada sales yang dibagi ke ${batas}.`}>Minta Admin mengisi Pembagian Incaso.</MessageStrip>)}
                 {(bagian === "hasil" || bagian === "form") && namaIncaso.length > 0 && belumDibagi.length > 0 && pilih === null && <MessageStrip tone="warn" title={`${belumDibagi.length} sales belum dibagi ke Incaso.`}>
                     {belumDibagi.slice(0, 5).map((b) => b.nama).join(", ")}{belumDibagi.length > 5 ? `, dan ${belumDibagi.length - 5} lagi` : ""}. <Button variant="tertiary" onClick={() => buka("incaso")}>Buka Pembagian Incaso</Button></MessageStrip>}
-                {bagiDibuka && bagi.data && <div hidden={bagian !== "incaso"}><PembagianIncaso bagian={bagi.data.bagian} nama={namaIncaso} bolehUbah={bagi.data.bolehUbah} muatUlang={muatBagi} /></div>}
+                {bagiDibuka && bagi.data && <div hidden={bagian !== "incaso"}><PembagianIncaso bagian={bagi.data.bagian} nama={namaIncaso} bolehUbah={bagi.data.bolehUbah} akun={bagi.data.akun} muatUlang={muatBagi} /></div>}
                 {bagian !== "kasir" && tungguBagi && <p className="fi-small fi-subtle" role="status">Memuat pembagian Incaso…</p>}
-                {bagian === "form" && !tungguBagi && <FormTagihan key={tanggal} tanggal={tanggal} pilih={pilih} cari={cari} pembagianTerbaca={!!bagi.data} />}
+                {bagian === "form" && !tungguBagi && <FormTagihan key={`${tanggal}|${batas === null ? "" : putaran}`} tanggal={tanggal} pilih={pilih} cari={cari} pembagianTerbaca={!!bagi.data} />}
                 {bagian === "kasir" && <CocokKasir tanggal={tanggal} />}
                 {bagian === "hasil" && <>
                 <div className="fi-segs" role="group" aria-label="Filter kunjungan" style={{ justifySelf: "start", flexWrap: "nowrap", overflowX: "auto", maxWidth: "100%" }}>

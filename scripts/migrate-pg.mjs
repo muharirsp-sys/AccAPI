@@ -6730,6 +6730,16 @@ DO $pt$ BEGIN
       RESET lock_timeout;
     `,
   },
+  {
+    // 0099: akun Incaso hanya melihat bagiannya sendiri (owner 30 Des 2026). Kembaran db/migrations/0099_incaso_akun.sql.
+    nama: "akun incaso",
+    sudahAda: `SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('incaso_bagian') AND conname = 'incaso_bagian_jenis' AND pg_get_constraintdef(oid) LIKE '%akun%'`,
+    sql: `
+      SET lock_timeout = '5s';
+      ALTER TABLE incaso_bagian DROP CONSTRAINT IF EXISTS incaso_bagian_jenis, ADD CONSTRAINT incaso_bagian_jenis CHECK (jenis IN ('sales', 'toko', 'akun'));
+      RESET lock_timeout;
+    `,
+  },
 ];
 
 async function main() {

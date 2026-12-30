@@ -2775,17 +2775,17 @@ export const formTagihanNota = pgTable("form_tagihan_nota", {
 
 /**
  * Pembagian Incaso (owner 26 Des 2026: "setiap Incaso menangani sales yang berbeda"; 0076). Toko menang atas sales: toko jaringan dipegang satu
- * Incaso, siapa pun salesnya. `incaso` NULL = dilepas. Aturan: lib/form-kontrol/incaso.ts.
+ * Incaso, siapa pun salesnya. `incaso` NULL = dilepas. Jenis 'akun' (0099): kode = user.id, akun itu hanya melihat bagian `incaso`. Aturan: lib/form-kontrol/incaso.ts.
  */
 export const incasoBagian = pgTable("incaso_bagian", {
-    jenis: text("jenis").$type<"sales" | "toko">().notNull(),
+    jenis: text("jenis").$type<"sales" | "toko" | "akun">().notNull(),
     kode: text("kode").notNull(),
     incaso: text("incaso"),
     olehNama: text("oleh_nama").notNull(),
     pada: timestamp("pada", { withTimezone: true }).notNull(),
 }, (t) => [
     primaryKey({ name: "incaso_bagian_pkey", columns: [t.jenis, t.kode] }),
-    check("incaso_bagian_jenis", sql`${t.jenis} IN ('sales', 'toko')`),
+    check("incaso_bagian_jenis", sql`${t.jenis} IN ('sales', 'toko', 'akun')`),
     check("incaso_bagian_isi", sql`btrim(${t.kode}) <> '' AND (${t.incaso} IS NULL OR btrim(${t.incaso}) <> '')`),
 ]);
 

@@ -1,5 +1,6 @@
 /*
  * Tujuan: Baca dan simpan pembagian Incaso (owner 26 Des 2026): sales dan toko khusus yang dipegang tiap Incaso.
+ *   Kaitan akun (jenis akun) diatur ./incaso-akun; ganti nama di sini ikut mengubahnya.
  * Caller: app/api/form-kontrol/tagihan/incaso/route.ts. Uji: ./incaso-pg.test.ts.
  * Dependensi: ./incaso, db/schema (incasoBagian), lib/pemulihan/jejak. Main Functions: muatPembagian, simpanPembagian, gantiNamaIncaso.
  * Side Effects: tulis incaso_bagian + kontrol_audit_log. Tidak menulis ke Accurate.
@@ -67,14 +68,15 @@ export async function simpanPembagian(isi: readonly { kode: string; incaso: stri
     });
 }
 
-/** Incaso berganti orang atau namanya dibetulkan: semua sales dan tokonya ikut. */
+/** Incaso berganti orang atau namanya dibetulkan: semua sales, toko, dan akunnya ikut. */
 export async function gantiNamaIncaso(dari: string, ke: string, oleh: Aktor): Promise<string | { berubah: number }> {
     const baru = rapikanNama(ke);
     if (!baru || baru === "-") return "Isi nama yang baru.";
     if (baru.length > PANJANG_NAMA) return `Nama Incaso paling panjang ${PANJANG_NAMA} huruf.`;
     return db.transaction(async (tx) => {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('incaso_bagian'))`);
-        const [ada] = await tx.select({ incaso: incasoBagian.incaso }).from(incasoBagian).where(sql`lower(${incasoBagian.incaso}) = ${baru.toLowerCase()} AND ${incasoBagian.incaso} <> ${dari}`).limit(1);
+        const [ada] = await tx.select({ incaso: incasoBagian.incaso, jenis: incasoBagian.jenis }).from(incasoBagian).where(sql`lower(${incasoBagian.incaso}) = ${baru.toLowerCase()} AND ${incasoBagian.incaso} <> ${dari}`).orderBy(sql`${incasoBagian.jenis} = 'akun'`).limit(1);
+        if (ada?.jenis === "akun") return `Nama ${ada.incaso} masih dikaitkan ke sebuah akun. Minta pengelola user mengubahnya di Akun Incaso dulu.`;
         if (ada) return `Nama ${ada.incaso} sudah dipakai Incaso lain.`;
         const r = await tx.update(incasoBagian).set({ incaso: baru, olehNama: oleh.nama, pada: new Date() }).where(eq(incasoBagian.incaso, dari)).returning({ kode: incasoBagian.kode });
         if (!r.length) return `Incaso ${dari} tidak ditemukan. Muat ulang halaman.`;

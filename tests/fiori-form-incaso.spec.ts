@@ -1,6 +1,7 @@
 /*
  * Tujuan: Form Tagihan terbagi per Incaso (owner 26 Des 2026: "setiap Incaso menangani sales yang berbeda"): pilihan Incaso menyaring form per nota (toko khusus
  *   menang atas sales), "Tandai semua kembali" hanya nota yang tampil, pilihan diingat, dan bagian Pembagian Incaso (ubah, tempel Excel, hanya lihat).
+ *   Akun yang dikaitkan (owner 30 Des 2026): tanpa pilihan Incaso dan tanpa Pembagian Incaso; pengelola user mengaitkan akun di Pembagian Incaso.
  * Caller: Playwright lokal (LOCAL_AUTH_BYPASS=true): `PLAYWRIGHT_BASE_URL=http://localhost:3107 npx playwright test tests/fiori-form-incaso.spec.ts`.
  *   SHOT_DIR = folder tangkapan. Dependensi: /api/form-kontrol/* di-mock (page.route), data generik. Tidak menyentuh DB.
  */
@@ -23,16 +24,16 @@ const BAGIAN = [{ jenis: "sales", kode: "S-01", nama: "SALES A", incaso: "Incaso
 const KUNJUNGAN = FORM.map((f) => ({ salesCode: f.salesCode, salesName: f.salesName, custCode: f.nota[0].custCode, custName: f.nota[0].custName, principle: "CABANG A", status: "not_order", noOrderReasonCode: null,
     checkinAt: jam, checkoutAt: jam, tagihStatus: "tidak_tertagih", tagihNominal: null, tagihAlasan: "JANJI_BAYAR", tagihCatatan: null, nota: { jumlah: 1, nilai: 400_000, tertagih: 0, sisa: 400_000, umurMaks: 5, lewatTempo: 0 } }));
 
-async function pasang(page: Page, bolehUbah = true) {
+async function pasang(page: Page, bolehUbah = true, lain: object = {}, form = FORM, formLain: object = {}) {
     const tulis: Request[] = [];
     await page.route("**/api/form-kontrol/tagihan**", (r) => r.fulfill(json({ ok: true, tanggal: HARI_INI, rows: KUNJUNGAN })));
     await page.route("**/api/form-kontrol/tagihan/form**", (r) => {
         if (r.request().method() === "POST") { tulis.push(r.request()); return r.fulfill(json({ ok: true, ditandai: 1 })); }
-        return r.fulfill(json({ ok: true, hariIni: HARI_INI, bolehUbah: true, form: FORM, belumKembali: [] }));
+        return r.fulfill(json({ ok: true, hariIni: HARI_INI, bolehUbah: true, form, belumKembali: [], ...formLain }));
     });
     await page.route("**/api/form-kontrol/tagihan/incaso", (r) => {
         if (r.request().method() === "POST") { tulis.push(r.request()); return r.fulfill(json({ ok: true, berubah: 1 })); }
-        return r.fulfill(json({ ok: true, bolehUbah, bagian: BAGIAN }));
+        return r.fulfill(json({ ok: true, bolehUbah, bagian: BAGIAN, ...lain }));
     });
     return tulis;
 }
@@ -125,4 +126,52 @@ test("Pembagian Incaso tanpa izin mengubah: hanya lihat", async ({ page }) => {
     await main.getByRole("button", { name: "Pembagian Incaso", exact: true }).click();
     await expect(main.getByText("Hanya bisa dilihat.")).toBeVisible(NAV);
     await expect(main.locator("input, textarea")).toHaveCount(0);
+});
+
+test("Akun yang dikaitkan ke satu Incaso: hanya bagiannya, tanpa pilihan Incaso", async ({ page }) => {
+    await pasang(page, false, { batas: "Incaso 1", bagian: [BAGIAN[0]] }, [{ ...FORM[0], nota: [FORM[0].nota[0]] }], { tersusun: true, rebutan: [], tujuanLain: [{ formId: 1, salesCode: "S-01", salesName: "SALES A" }, { formId: 2, salesCode: "S-02", salesName: "SALES B" }] });
+    await page.route(/\/api\/form-kontrol\/tagihan\?/, (r) => r.fulfill(json({ ok: true, tanggal: HARI_INI, rows: [KUNJUNGAN[0]] })));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/tagihan-kunjungan", NAV);
+    const main = page.locator("main");
+    await expect(main.getByText("Hanya bagian Incaso 1 yang tampil: 1 sales.")).toBeVisible(NAV);
+    await expect(main.getByText("1 kunjungan bernota")).toBeVisible();
+    await expect(main.getByLabel("Incaso", { exact: true })).toHaveCount(0);
+    await expect(main.getByRole("button", { name: "Pembagian Incaso", exact: true })).toHaveCount(0);
+    await main.getByRole("button", { name: "Form Tagihan", exact: true }).click();
+    await expect(main.getByText("INV/2612/UJ11").filter({ visible: true }).first()).toBeVisible();
+    await expect(main.getByLabel("Tambah nota ke form").locator("option")).toHaveText(["SALES A (S-01)", "SALES B (S-02)"]);
+    // Muat ulang halaman ikut memuat ulang Form Tagihan.
+    const lagi = page.waitForRequest("**/api/form-kontrol/tagihan/form**");
+    await main.getByRole("button", { name: "Muat ulang" }).first().click();
+    await lagi;
+    await muat(page);
+    await potret(page, "akun-390");
+});
+
+test("Akun yang dikaitkan tanpa bagian: form yang sudah ada tidak disebut belum disiapkan", async ({ page }) => {
+    await pasang(page, false, { batas: "Sari", bagian: [] }, [], { tersusun: true, rebutan: [] });
+    await page.goto("/tagihan-kunjungan", NAV);
+    const main = page.locator("main");
+    await expect(main.getByText("Belum ada sales yang dibagi ke Sari.")).toBeVisible(NAV);
+    await main.getByRole("button", { name: "Form Tagihan", exact: true }).click();
+    await expect(main.getByText(/Tidak ada nota yang dipegang Sari/)).toBeVisible();
+});
+
+test("Pengelola user mengaitkan akun ke Incaso", async ({ page }) => {
+    const tulis = await pasang(page, true, { batas: null, akun: [{ id: "u1", nama: "PETUGAS A", email: "a@contoh.test", incaso: null }, { id: "u2", nama: "PETUGAS B", email: "b@contoh.test", incaso: "Lama" }] });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/tagihan-kunjungan", NAV);
+    const main = page.locator("main");
+    await main.getByRole("button", { name: "Pembagian Incaso", exact: true }).click();
+    await expect(main.getByText(/Lama tidak memegang sales/).filter({ visible: true })).toBeVisible(NAV);
+    await main.getByLabel("Incaso akun PETUGAS A").filter({ visible: true }).selectOption({ label: "Hanya Incaso 1" });
+    await expect.poll(() => tulis.length).toBe(1);
+    expect(tulis[0].postDataJSON()).toEqual({ aksi: "akun", userId: "u1", incaso: "Incaso 1" });
+    await potret(page, "akun-atur-1280");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await muat(page);
+    await potret(page, "akun-atur-390");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await potret(page, "akun-atur-gelap-390");
 });

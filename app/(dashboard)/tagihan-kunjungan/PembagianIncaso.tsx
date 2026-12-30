@@ -1,6 +1,7 @@
 /*
  * Tujuan: Pembagian Incaso (owner 26 Des 2026: "setiap Incaso menangani sales yang berbeda"): sales mana yang dipegang tiap Incaso, dan toko khusus yang
  *   dipegang satu Incaso siapa pun salesnya. Diubah per baris, ditempel dari Excel, atau ganti nama Incaso sekaligus.
+ *   Pemegang users.manage juga mengaitkan akun ke Incaso (owner 30 Des 2026): akun itu lalu hanya melihat bagiannya. Tersimpan begitu dipilih.
  * Caller: ./TagihanKunjungan.tsx (bagian "Pembagian Incaso"). Dependensi: POST /api/form-kontrol/tagihan/incaso, lib/form-kontrol/incaso, components/fiori.
  * Main Functions: PembagianIncaso (default). Side Effects: HTTP tulis pembagian.
  */
@@ -9,12 +10,12 @@
 import { useState } from "react";
 import { Button, ListItem, MessageStrip, Nama, ResponsiveTable, Section, StatusBadge } from "@/components/fiori/core";
 import { FormField, useUnsavedGuard } from "@/components/fiori/interactive";
-import { PANJANG_NAMA, rapikanNama, uraiTempelan, type Bagian } from "@/lib/form-kontrol/incaso";
+import { PANJANG_NAMA, rapikanNama, uraiTempelan, type AkunIncaso, type Bagian } from "@/lib/form-kontrol/incaso";
 import { sebabHttp } from "@/lib/tampil";
 
 const DAFTAR = "daftar-incaso";
 
-export default function PembagianIncaso({ bagian, nama, bolehUbah, muatUlang }: { bagian: Bagian[]; nama: string[]; bolehUbah: boolean; muatUlang: () => void }) {
+export default function PembagianIncaso({ bagian, nama, bolehUbah, akun, muatUlang }: { bagian: Bagian[]; nama: string[]; bolehUbah: boolean; /** Hanya dikirim ke pengelola user. */ akun?: AkunIncaso[]; muatUlang: () => void }) {
     const [draf, setDraf] = useState<Record<string, string>>({}), [tempel, setTempel] = useState(""), [dari, setDari] = useState(""), [ke, setKe] = useState("");
     const [sibuk, setSibuk] = useState(""), [salah, setSalah] = useState(""), [kabar, setKabar] = useState("");
     const kunci = (b: Bagian) => `${b.jenis}|${b.kode}`, isi = (b: Bagian) => draf[kunci(b)] ?? b.incaso ?? "";
@@ -33,6 +34,14 @@ export default function PembagianIncaso({ bagian, nama, bolehUbah, muatUlang }: 
     const isian = (b: Bagian) => bolehUbah
         ? <input className="fi-input" list={DAFTAR} maxLength={PANJANG_NAMA} aria-label={`Incaso untuk ${b.nama}`} placeholder="Belum dibagi" value={isi(b)} onChange={(e) => setDraf({ ...draf, [kunci(b)]: e.target.value })} />
         : b.incaso ?? <StatusBadge tone="warn">Belum dibagi</StatusBadge>;
+    const pilihAkun = (a: AkunIncaso) => <>
+        <select className="fi-input" aria-label={`Incaso akun ${a.nama}`} value={a.incaso ?? ""} disabled={sibuk !== ""}
+            onChange={(e) => void kirim(`akun-${a.id}`, { aksi: "akun", userId: a.id, incaso: e.target.value || null }, () => undefined)}>
+            <option value="">Lihat semua</option>
+            {[...new Set([...nama, ...(a.incaso ? [a.incaso] : [])])].map((n) => <option key={n} value={n}>Hanya {n}</option>)}
+        </select>
+        {a.incaso && !nama.includes(a.incaso) && <StatusBadge tone="warn" wrap>{a.incaso} tidak memegang sales, akun ini melihat daftar kosong</StatusBadge>}
+    </>;
     const tabel = (jenis: Bagian["jenis"], judul: string, ket: string, kosong: { title: string; message: string }) => {
         const rows = bagian.filter((b) => b.jenis === jenis).sort((a, b) => Number(Boolean(a.incaso)) - Number(Boolean(b.incaso)) || (a.incaso ?? "").localeCompare(b.incaso ?? "", "id", { numeric: true }) || a.nama.localeCompare(b.nama, "id"));
         return <ResponsiveTable<Bagian> title={judul} count={rows.length} rows={rows} rowKey={kunci} actions={<span className="fi-small">{ket}</span>} empty={kosong}
@@ -50,6 +59,11 @@ export default function PembagianIncaso({ bagian, nama, bolehUbah, muatUlang }: 
                     <Button variant="tertiary" onClick={() => setDraf({})}>Batal</Button></span></MessageStrip>}
             {tabel("sales", "Sales", "Semua nota yang dibawa sales ini dipegang Incaso tersebut, kecuali nota toko khusus.", { title: "Belum ada sales", message: "Sales muncul di sini sesudah rute JKS-nya aktif." })}
             {tabel("toko", "Toko khusus", "Dipegang satu Incaso, siapa pun salesnya. Kosongkan untuk mengembalikan toko ke Incaso salesnya.", { title: "Belum ada toko khusus", message: "Tambahkan lewat tempelan dari Excel di bawah." })}
+            {akun && <ResponsiveTable<AkunIncaso> title="Akun Incaso" count={akun.length} rows={akun} rowKey={(a) => a.id}
+                actions={<span className="fi-small">Akun yang dikaitkan hanya melihat dan mengubah tagihan yang dipegang Incaso itu. Tersimpan begitu dipilih.</span>}
+                empty={{ title: "Belum ada akun", message: "Akun muncul di sini sesudah punya izin membuka Tagihan Kunjungan." }}
+                columns={[{ key: "akun", header: "Akun", cell: (a) => <><b>{a.nama}</b><div className="fi-small fi-subtle">{a.email}</div></> }, { key: "incaso", header: "Yang dilihat", cell: pilihAkun }]}
+                mobileItem={(a) => <ListItem title={a.nama} doc={a.email} meta={pilihAkun(a)} />} />}
             {bolehUbah && <Section title="Tempel dari Excel" subtitle="Dua kolom: kode sales atau kode toko, lalu nama Incaso">
                 <form className="fi-sect-in grid grid-cols-1 gap-3" onSubmit={(e) => { e.preventDefault(); void kirim("tempel", { aksi: "simpan", rows: hasilTempel.rows }, () => setTempel("")); }}>
                     <FormField label="Isi dua kolom" help="Hanya dua kolom pertama yang dibaca. Nama kosong atau tanda - berarti pembagiannya dilepas." error={hasilTempel.ganda.length ? `Kode ini tertulis dua kali dengan Incaso berbeda: ${hasilTempel.ganda.slice(0, 8).join(", ")}.` : undefined}>
@@ -59,7 +73,7 @@ export default function PembagianIncaso({ bagian, nama, bolehUbah, muatUlang }: 
                         {hasilTempel.rows.length ? `Simpan ${hasilTempel.rows.length} baris` : "Simpan"}</Button></span>
                 </form>
             </Section>}
-            {bolehUbah && nama.length > 0 && <Section title="Ganti nama Incaso" subtitle="Semua sales dan tokonya ikut">
+            {bolehUbah && nama.length > 0 && <Section title="Ganti nama Incaso" subtitle="Semua sales, toko, dan akunnya ikut">
                 <form className="fi-sect-in flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); void kirim("nama", { aksi: "ganti_nama", dari: dari || nama[0], ke }, () => { setKe(""); setDari(""); }); }}>
                     <FormField label="Nama sekarang">{(a) => <select {...a} className="fi-input" value={dari || nama[0]} onChange={(e) => setDari(e.target.value)}>{nama.map((n) => <option key={n}>{n}</option>)}</select>}</FormField>
                     <FormField label="Nama baru">{(a) => <input {...a} className="fi-input" maxLength={PANJANG_NAMA} value={ke} onChange={(e) => setKe(e.target.value)} />}</FormField>
