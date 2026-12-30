@@ -9,6 +9,7 @@
  * Main Functions: TagihanKunjungan. Owner 11 Des 2026: bagian Form Tagihan (./FormTagihan) + Cocok Kasir (./CocokKasir); rincian bayar per nota.
  * Owner 26 Des 2026: tiap Incaso memegang sales yang berbeda. Pilihan "Incaso" menyaring Hasil kunjungan dan Form Tagihan (./PembagianIncaso mengaturnya) dan diingat
  *   di perangkat. Cocok Kasir tetap semua sales: setoran dihitung per orang, bukan per Incaso.
+ * Owner 30 Des 2026: Form Tagihan disiapkan dan dicetak H-1, jadi di bagian itu tanggal bisa dipilih sampai `batasForm`; bagian lain tetap sampai hari ini.
  * Side Effects: HTTP baca saja; localStorage pilihan Incaso.
  */
 "use client";
@@ -67,14 +68,16 @@ const COCOK: Record<Saring, (b: Baris) => boolean> = {
 };
 
 /** `tujuan` = tanggal dari tautan Penutupan Hari: langsung ke Form Tagihan, tempat nota dicatat kembali. */
-export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string; tujuan: string | null }) {
+export default function TagihanKunjungan({ hariIni, batasForm, tujuan }: { hariIni: string; batasForm: string; tujuan: string | null }) {
     const [tanggal, setTanggal] = useState(tujuan ?? hariIni);
     const [saring, setSaring] = useState<Saring>("tanpa_hasil");
     const [bagian, setBagian] = useState<Bagian>(tujuan ? "form" : "hasil");
     // Sekali dibuka, Pembagian Incaso tetap terpasang (disembunyikan): isian yang belum disimpan tidak hilang saat pindah bagian.
     const [bagiDibuka, setBagiDibuka] = useState(false);
-    const buka = (k: Bagian) => { setBagian(k); if (k === "incaso") setBagiDibuka(true); };
+    const buka = (k: Bagian) => { setBagian(k); if (k !== "form" && tanggal > hariIni) setTanggal(hariIni); if (k === "incaso") setBagiDibuka(true); };
+    const mendatang = tanggal > hariIni;
     const loader = useCallback(async (): Promise<Load<Baris[]>> => {
+        if (mendatang) return { status: "siap", data: [] }; // belum ada kunjungan
         try {
             const r = await fetch(`/api/form-kontrol/tagihan?${new URLSearchParams({ tanggal })}`, { credentials: "include", cache: "no-store" });
             const d = await r.json().catch(() => null) as { ok?: boolean; rows?: Baris[]; error?: string } | null;
@@ -83,7 +86,7 @@ export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string;
         } catch {
             return { status: "galat", error: `Data tagihan kunjungan gagal dimuat. ${sebabHttp(0)}` };
         }
-    }, [tanggal]);
+    }, [tanggal, mendatang]);
     const [load, muatUlang] = useLoad(loader);
     const [bagi, muatBagi] = useLoad(loaderPembagian);
     const [pilihan, setPilihan] = useState<PilihanIncaso | undefined>(undefined);
@@ -145,7 +148,7 @@ export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string;
                     <Button icon={<RefreshCw className="fi-icon" aria-hidden />} busy={load.status === "memuat" && Boolean(load.data)} onClick={() => { muatUlang(); muatBagi(); }}>Muat ulang</Button>
                 </div>
                 <p>
-                    {bagian === "form" ? `Nota belum lunas yang dibawa tiap salesman pada ${tanggalPanjang(tanggal)}, disusun otomatis dari toko rute pagi itu.`
+                    {bagian === "form" ? `Nota belum lunas yang dibawa tiap salesman pada ${tanggalPanjang(tanggal)}, ${mendatang ? "disiapkan dari toko rute hari itu" : "disusun otomatis dari toko rute hari itu"}.`
                         : bagian === "kasir" ? `Tertagih lapangan dibanding setoran Kasir pada ${tanggalPanjang(tanggal)}.`
                         : bagian === "incaso" ? "Sales dan toko yang dipegang tiap Incaso. Form Tagihan dan Hasil kunjungan mengikutinya."
                         : `Toko bernota belum lunas yang dikunjungi salesman pada ${tanggalPanjang(tanggal)}. Kolom nota menunjukkan sisa saat ini.`}
@@ -154,7 +157,7 @@ export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string;
             <div className="grid grid-cols-1 gap-3">
                 <div className="flex flex-wrap items-end gap-3">
                     {bagian !== "incaso" && <FormField label="Tanggal kunjungan">
-                        {(a) => <input {...a} type="date" className="fi-input" value={tanggal} max={hariIni} onChange={(e) => e.target.value && setTanggal(e.target.value)} />}
+                        {(a) => <input {...a} type="date" className="fi-input" value={tanggal} max={bagian === "form" ? batasForm : hariIni} onChange={(e) => e.target.value && setTanggal(e.target.value)} />}
                     </FormField>}
                     {(bagian === "hasil" || bagian === "form") && namaIncaso.length > 0 && <FormField label="Incaso">
                         {(a) => <select {...a} className="fi-input" value={pilih === null ? "semua" : `i:${pilih}`} onChange={(e) => { const v = e.target.value === "semua" ? null : e.target.value.slice(2); setPilihan(v); simpanPilihan(v); }}>
@@ -179,7 +182,7 @@ export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string;
                     {belumDibagi.slice(0, 5).map((b) => b.nama).join(", ")}{belumDibagi.length > 5 ? `, dan ${belumDibagi.length - 5} lagi` : ""}. <Button variant="tertiary" onClick={() => buka("incaso")}>Buka Pembagian Incaso</Button></MessageStrip>}
                 {bagiDibuka && bagi.data && <div hidden={bagian !== "incaso"}><PembagianIncaso bagian={bagi.data.bagian} nama={namaIncaso} bolehUbah={bagi.data.bolehUbah} muatUlang={muatBagi} /></div>}
                 {bagian !== "kasir" && tungguBagi && <p className="fi-small fi-subtle" role="status">Memuat pembagian Incaso…</p>}
-                {bagian === "form" && !tungguBagi && <FormTagihan tanggal={tanggal} pilih={pilih} cari={cari} pembagianTerbaca={!!bagi.data} />}
+                {bagian === "form" && !tungguBagi && <FormTagihan key={tanggal} tanggal={tanggal} pilih={pilih} cari={cari} pembagianTerbaca={!!bagi.data} />}
                 {bagian === "kasir" && <CocokKasir tanggal={tanggal} />}
                 {bagian === "hasil" && <>
                 <div className="fi-segs" role="group" aria-label="Filter kunjungan" style={{ justifySelf: "start", flexWrap: "nowrap", overflowX: "auto", maxWidth: "100%" }}>
