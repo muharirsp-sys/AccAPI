@@ -2,15 +2,18 @@
 name: AccAPI — Kaca Tenang
 description: Ruang kerja operasional distributor CV. Surya Perkasa di atas Accurate Online; padat, tenang, jujur soal status.
 colors:
-  primary: "#0071e3"
-  primary-hover: "#0064cb"
-  primary-active: "#0056b0"
+  primary: "#1b1b1f"
+  primary-hover: "#35353b"
+  primary-active: "#000000"
   on-primary: "#ffffff"
-  brand-text: "#005fc4"
-  logo: "#004c97"
+  brand-text: "#151517"
+  logo: "#dc0105"
+  accent: "#d00005"
+  on-accent: "#ffffff"
+  shell: "#0d0d0f"
   track: "#e9e9ec"
-  brand-tint: "#e6f1fe"
-  brand-tint-strong: "#d3e6fd"
+  brand-tint: "#e9e9ec"
+  brand-tint-strong: "#dcdce0"
   canvas: "#f6f6f7"
   surface: "#ffffff"
   surface-2: "#f1f1f3"
@@ -164,7 +167,7 @@ Side Effects: Tidak ada. Bila app/fiori.css berubah, frontmatter ini ikut diperb
 
 AccAPI adalah meja kerja, bukan etalase. Setiap layar dipakai berjam-jam oleh fakturist, kasir, admin klaim, finance,
 dan supervisor untuk memindahkan dokumen yang berakibat akuntansi nyata di Accurate. Karena itu sistemnya tenang dan
-padat: satu aksen biru, kartu putih bulat di kanvas abu netral, tipografi Inter yang rapat, dan angka tabular. Ekspresi merek ada di presisi, bukan dekorasi. Acuannya pola SAP Fiori (List Report, Object Page, Worklist,
+padat: kontrol hitam, satu aksen merah merek, kartu putih bulat di kanvas abu netral, tipografi Inter yang rapat, dan angka tabular. Ekspresi merek ada di presisi, bukan dekorasi. Acuannya pola SAP Fiori (List Report, Object Page, Worklist,
 Flexible Column Layout) yang disetujui owner pada 6 Okt 2026.
 
 Yang paling keras dalam sistem ini adalah kejujuran status: memuat, kosong, dan galat tidak pernah tampil sama; status
@@ -177,8 +180,11 @@ kartu 18 px berbayang lembut, kontrol segmen berpil putih, tombol utama berpijar
 dan kaca dari 6 Okt 2026. Yang tidak berubah: pola halaman Fiori, kerapatan (kontrol 32 px, baris 36 px), kejujuran status, dialog untuk
 semua aksi tulis, dan kontras AA.
 
+**Revisi 30 Des 2026 (hitam merah).** Pemilik mengganti logo CV. Surya Perkasa menjadi lambang SP merah di atas hitam dan meminta temanya
+mengikuti. Biru dihapus: kontrol dan tautan menjadi hitam, bilah atas dan panel masuk hitam, menu aktif merah. Bentuk, kerapatan, dan alur tidak berubah.
+
 **Key Characteristics:**
-- Satu aksen biru (aksi `#0071e3`, teks `#005fc4`; logo dan panel masuk tetap Biru SP `#004c97`), semantik terpisah dari merek.
+- Hitam untuk kontrol (`#1b1b1f`), merah merek (`#d00005`) hanya untuk identitas; semantik terpisah dari merek.
 - Padat di mouse (kontrol 32 px), lega di layar sentuh (44 px) lewat kerapatan Otomatis.
 - Kartu diam berbayang tipis; kaca (tembus + kabur) hanya untuk lapisan yang dilewati isi saat digulir.
 - Angka tabular dan nomor dokumen mono; nominal rata kanan.
@@ -186,17 +192,20 @@ semua aksi tulis, dan kontras AA.
 
 ## Colors
 
-Palet netral dan tertahan: satu biru, abu tanpa rona, dan lima nada semantik yang tidak pernah dipinjam merek.
+Palet netral dan tertahan: hitam, satu merah merek, abu tanpa rona, dan lima nada semantik yang tidak pernah dipinjam merek.
 
 ### Primary
-- **Biru Aksi** (`primary`): isi tombol utama (satu per kelompok aksi), cincin fokus, langkah aktif, kotak centang. Hover dan tekan
-  menggelap (`primary-hover`, `primary-active`).
-- **Biru Teks** (`brand-text`, token CSS `--brand`): tautan dan teks biru; lebih gelap supaya tetap ≥ 4,5:1 di atas Biru Kabut.
-- **Biru SP** (`logo`, token CSS `--brand-600`): logo, panel merek halaman masuk, warna PWA. Tidak dipakai untuk kontrol.
-- **Biru Kabut** (`brand-tint`, `brand-tint-strong`): latar hover tombol tersier, baris terpilih, navigasi aktif, ikon tile.
+- **Hitam Aksi** (`primary`; putih di mode gelap): isi tombol utama (satu per kelompok aksi), cincin fokus, langkah aktif, kotak centang. Hover dan tekan
+  bergeser tipis (`primary-hover`, `primary-active`).
+- **Tinta Tautan** (`brand-text`, token CSS `--brand`/`--link`): tautan dan tombol tersier. Sewarna teks, jadi tautan di kalimat dan tabel selalu
+  bergaris bawah.
+- **Merah SP** (`accent`, token CSS `--accent`; warna logo sendiri `logo`): menu aktif (samping dan bawah) dan titik kabar SuPer AI. Tidak dipakai
+  untuk tombol, angka, isian, atau baris.
+- **Hitam Bilah** (`shell`, token CSS `--shell`): bilah atas, panel merek halaman masuk, alas ikon, warna PWA; sama di dua mode.
+- **Abu Pilih** (`brand-tint`, `brand-tint-strong`): latar hover tombol tersier, baris terpilih, ikon tile.
 
 ### Neutral
-- **Kanvas** (`canvas`): latar halaman, bilah atas, dan di belakang menu samping.
+- **Kanvas** (`canvas`): latar halaman dan di belakang menu samping.
 - **Trek** (`track`): alas kontrol segmen; pilihan aktifnya pil putih.
 - **Kertas** (`surface`), **Kertas Bayang** (`surface-2`, `surface-3`): panel, sel kepala tabel, isian baca-saja.
 - **Tinta** (`ink`), **Tinta Redup** (`ink-muted`), **Tinta Halus** (`ink-subtle`): teks utama, label, meta.
@@ -209,10 +218,11 @@ Palet netral dan tertahan: satu biru, abu tanpa rona, dan lima nada semantik yan
   **Abu Netral** (`neu`): belum mulai, nonaktif. Masing-masing punya `-bg` (latar badge/strip) dan `-solid` (ikon, grafik).
 
 ### Named Rules
-**The One Voice Rule.** Biru adalah satu-satunya aksen. Tidak ada gradien, tidak ada aksen kedua, tidak ada ungu
+**The One Voice Rule.** Merah SP adalah satu-satunya aksen. Tidak ada gradien, tidak ada aksen kedua, tidak ada ungu
 dekoratif. Nila `info` hanya muncul sebagai nada status.
 
-**The Brand ≠ Status Rule.** Status tidak pernah memakai biru merek, dan tombol tidak pernah memakai hijau/merah kecuali
+**The Brand ≠ Status Rule.** Merah SP tidak pernah menandai status: ia hanya ada di logo dan navigasi, sedangkan merah di isi halaman selalu
+berarti Merah Tolak (`neg`). Tombol tidak pernah memakai hijau/merah kecuali
 aksi merusak (`negative`).
 
 **The No-Hex Rule.** Halaman tidak menulis warna heksa atau kelas warna Tailwind mentah; hanya token.
@@ -288,8 +298,8 @@ layar; implementasinya `components/fiori/core.tsx` dan `components/fiori/interac
 
 ### Buttons
 - **Shape:** 10 px, tinggi = `--ctl-h` (32/44 px); ditekan menyusut ke 97%.
-- **Primary:** Biru Aksi berpijar, teks putih, satu per kelompok aksi; label kata kerja.
-- **Secondary / Tertiary:** kertas bertinta hitam + bayangan kontrol / teks biru transparan.
+- **Primary:** Hitam Aksi berpijar, teks putih (terbalik di mode gelap), satu per kelompok aksi; label kata kerja.
+- **Secondary / Tertiary:** kertas bertinta hitam + bayangan kontrol / teks hitam transparan.
 - **Negative:** teks merah di latar merah muda, hanya untuk aksi merusak.
 - **Busy / Disabled:** ikon berputar; nonaktif selalu disertai alasan tertulis.
 
@@ -308,10 +318,10 @@ layar; implementasinya `components/fiori/core.tsx` dan `components/fiori/interac
 
 ### Inputs / Fields
 - **Style:** garis `field-border`, 9 px, label di atas (Label), tanda wajib merah.
-- **Focus:** garis + cincin 1 px Biru Aksi + lingkar lembut 4 px. **Error:** garis merah + garis bawah 2 px + pesan berikon.
+- **Focus:** garis + cincin 1 px hitam + lingkar lembut 4 px. **Error:** garis merah + garis bawah 2 px + pesan berikon.
 
 ### Navigation
-- Shell bar 52/56 px di atas kanvas dengan tombol menu samping, logo resmi, cari menu (Ctrl K), menu profil (Mode, Kerapatan, Bantuan, Keluar); navigasi
+- Shell bar 52/56 px berwarna hitam di dua mode dengan tombol menu samping, logo resmi, cari menu (Ctrl K), menu profil (Mode, Kerapatan, Bantuan, Keluar); navigasi
   samping berkelompok dari izin berupa kartu mengambang; ponsel: drawer + navigasi bawah berupa pil (Beranda + 3 pintasan peran) dan
   tombol Menu bulat terpisah, tetap di alur halaman (tidak menutupi isi).
 

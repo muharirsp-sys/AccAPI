@@ -474,6 +474,8 @@ Validasi: `npx playwright test tests/fiori-ui-kit.spec.ts` pada server developme
 baseline di `tests/fiori-ui-kit.spec.ts-snapshots/`. Aturan: `docs/UI_DESIGN_SYSTEM.md`.
 Rupa "Kaca Tenang" (23 Des 2026): token dan kelas `fi-*` di app/fiori.css, `Flow` (container query), `AnchorBar` (penanda bagian saat digulir),
 `NavToggle`; halaman dan logic tidak berubah. Penjaga: components/fiori/kaca-tenang.test.ts menolak warna langsung di layar. Baseline `tests/fiori-ui-kit.spec.ts-snapshots/` perlu direkam ulang di Edge/Windows.
+Warna hitam merah (30 Des 2026) mengikuti logo baru: `--shell` (bilah atas, panel masuk), `--accent` (menu aktif), kontrol hitam. Induk logo
+`public/brand/logo_SP.png` -> `npm run generate-icons` (scripts/generate-icons.js) -> lambang, logo mendatar, `public/icons/*`, `app/favicon.ico`.
 Arah visual tunggal untuk agen/skill desain: `DESIGN.md` (token + aturan, format design.md) dan `PRODUCT.md` (pengguna, prinsip).
 Audit desain 001 (25 Okt 2026, 151 temuan + laporan akhir): `docs/audit/audit-desain-001-2026-10-25.md`. Semua halaman dashboard
 kini Fiori (enam halaman lama master data/klaim/summary dimigrasi; spec `tests/fiori-master-lama.spec.ts`).

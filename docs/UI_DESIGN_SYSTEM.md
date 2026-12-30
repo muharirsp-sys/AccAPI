@@ -4,7 +4,7 @@ Sumber yang disetujui owner: UI kit Tahap 2 (aksen Biru SP, 6 Okt 2026) dan pake
 (`scratch/fiori-redesign/tahap4/`, di luar repo). Dokumen ini **menggantikan** konvensi tema lama (Surya, Office Calm,
 Neon, iOS) untuk setiap halaman yang sudah dimigrasi. Aturan kerja per layar tetap di `AGENTS.md` › UI/UX Rule.
 
-Rupa direvisi 23 Des 2026 menjadi "Kaca Tenang" mengikuti gambar referensi komponen (lihat `DESIGN.md` › Overview). Hanya token, kelas
+Warna diganti menjadi hitam merah pada 30 Des 2026 mengikuti logo baru (lihat `DESIGN.md` › Overview). Rupa direvisi 23 Des 2026 menjadi "Kaca Tenang" mengikuti gambar referensi komponen (lihat `DESIGN.md` › Overview). Hanya token, kelas
 `fi-*`, dan komponen bersama yang berubah; halaman, alur, dan logic tidak.
 
 Contoh hidup: `/dev/ui-kit` (hanya `npm run dev`; 404 di build produksi). Baseline visual: `tests/fiori-ui-kit.spec.ts`.
@@ -47,7 +47,7 @@ di `:root`. Setelah halaman terakhir dimigrasi, kelas `.fiori` dipindah ke `<bod
 
 | Kelompok | Token |
 |---|---|
-| Brand | `--brand-50..900` (600 = `#004C97` logo; hanya logo, panel masuk, PWA), `--brand` (teks biru), `--brand-tint`, `--brand-tint-strong` |
+| Brand | `--shell` (bilah atas, panel masuk, PWA), `--accent`/`--on-accent` (merah merek: menu aktif, titik kabar), `--brand` (teks tautan, hitam), `--brand-tint`, `--brand-tint-strong` |
 | Aksi | `--primary`, `--primary-hover`, `--primary-active`, `--on-primary`, `--link`, `--focus` |
 | Permukaan & tinta | `--bg`, `--surface`, `--surface-2`, `--surface-3`, `--ink`, `--ink-muted`, `--ink-subtle`, `--ink-disabled`, `--line`, `--line-strong`, `--field-bg`, `--field-border`, `--scrim` |
 | Semantik (terpisah dari brand) | `--pos/-bg/-solid`, `--neg/-bg/-solid`, `--warn/-bg/-solid`, `--info/-bg/-solid`, `--neu/-bg/-solid` |
@@ -61,8 +61,8 @@ di `:root`. Setelah halaman terakhir dimigrasi, kelas `.fiori` dipindah ke `<bod
 ### Kontras
 
 Dihitung untuk semua pasangan token di dua mode: teks ≥ 4,5:1 (termasuk `--brand` di atas `--brand-tint-strong` dan `--ink-muted` di atas
-`--surface-3`), tepi isian dan fokus ≥ 3:1. Karena itu isi tombol memakai `--primary` `#0071e3` (4,70:1 dengan putih) dan teks biru memakai
-`--brand` `#005fc4`; jangan menukar keduanya.
+`--surface-3`), tepi isian dan fokus ≥ 3:1. `--accent` `#d00005` = 5,70:1 dengan putih, tetapi hanya 3:1 di atas
+permukaan gelap: pakai sebagai latar, bukan sebagai warna teks. Mode gelap membalik `--primary` menjadi putih, jadi isinya selalu `--on-primary`.
 
 Breakpoint: S < 600 · M 600–1023 · L 1024–1439 · XL ≥ 1440. Tabel memakai container query (lebar wadahnya, bukan layar).
 
@@ -78,7 +78,8 @@ Breakpoint: S < 600 · M 600–1023 · L 1024–1439 · XL ≥ 1440. Tabel memak
 - Tema Neon, Office Calm, dan iOS pensiun (keputusan owner 6 Okt 2026); CSS-nya dihapus dari `app/globals.css` (audit desain 001
   No 148). Tema Surya dan atribut `data-theme` ikut dihapus (audit desain 001 usulan D).
 - Pengalih Mode/Kerapatan ada di menu profil shell (`SchemeSwitcher`). Mode mengubah semua isi di dalam `.fiori`.
-- Logo resmi CV. Surya Perkasa tetap (`public/brand/surya-perkasa-logo-horizontal.png`). Warna PWA: `#004c97`.
+- Logo resmi CV. Surya Perkasa (30 Des 2026): induk `public/brand/logo_SP.png`; lambang, logo mendatar, ikon PWA, dan favicon dibuat ulang dengan
+  `npm run generate-icons`. Warna PWA: `#0d0d0f`.
 
 ## Komponen
 

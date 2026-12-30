@@ -36,7 +36,9 @@ const STATUS: Record<StatusToko, { warna: string; huruf: string; label: string }
 /** Status di luar kontrak (data baru / rusak): tetap digambar abu-abu, tidak boleh membuat peta gagal. */
 const LAIN = { warna: "var(--neu-solid)", huruf: "?", label: "Status tidak dikenal", kelas: "lain" };
 const URUT: StatusToko[] = ["ec", "tanpa_ec", "belum", "faktur_tanpa_checkin"];
-const TITIK_CHECKIN = "var(--primary)";
+/** Hitam berisi putih di dua mode: ubin peta selalu terang, jadi warna yang ikut mode gelap akan hilang di atasnya. */
+const TITIK_CHECKIN = "var(--shell)";
+const ISI_CHECKIN = "var(--on-accent)";
 
 interface Gambar {
     pen: PenandaToko[];
@@ -107,7 +109,7 @@ export default function Peta({ penanda, kunjungan, salesCodeTerpilih }: PetaProp
                 }
                 for (const k of data.titik) {
                     const jauh = k.jarakKeTokoM != null && k.jarakKeTokoM > JARAK_JAUH_M;
-                    L.circleMarker([k.lat!, k.lng!], { radius: 5, color: TITIK_CHECKIN, weight: 2.5, fillColor: "var(--surface)", fillOpacity: 1, className: "peta-checkin" })
+                    L.circleMarker([k.lat!, k.lng!], { radius: 5, color: TITIK_CHECKIN, weight: 2.5, fillColor: ISI_CHECKIN, fillOpacity: 1, className: "peta-checkin" })
                         .bindPopup(popup(k.namaToko, `Check-in ${jam(k.mulai)}`, ...(jauh ? [`Jauh dari toko (${Math.round(k.jarakKeTokoM!)} m)`] : []))).addTo(peta);
                 }
                 if (data.garis && data.titik.length > 1) {
@@ -147,7 +149,7 @@ export default function Peta({ penanda, kunjungan, salesCodeTerpilih }: PetaProp
                     </li>
                 ))}
                 <li className="flex items-center gap-1">
-                    <span aria-hidden className="inline-block w-3 h-3 rounded-full" style={{ background: "var(--surface)", border: `2.5px solid ${TITIK_CHECKIN}` }} />
+                    <span aria-hidden className="inline-block w-3 h-3 rounded-full" style={{ background: ISI_CHECKIN, border: `2.5px solid ${TITIK_CHECKIN}` }} />
                     Titik check-in <b className="fi-tnum">{data.titik.length}</b>
                 </li>
                 {data.garis && <li>Garis putus-putus: urutan check-in salesman terpilih</li>}

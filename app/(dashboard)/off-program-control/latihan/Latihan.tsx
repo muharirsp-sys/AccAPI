@@ -77,7 +77,7 @@ function langkahTurLatihan(t: Tahap): LangkahTur[] {
     };
     return [
         { judul: "Selamat datang di mode latihan", isi: "Anda akan menjalankan satu pengajuan contoh dari awal sampai selesai, memerankan semua bagian secara bergantian. Tidak ada data yang tersimpan atau terkirim, jadi bebas mencoba." },
-        { target: "lat-alur", judul: "Alur pengajuan", isi: "Pengajuan berjalan dari kiri ke kanan. Langkah biru adalah bagian yang sedang memegang pengajuan." },
+        { target: "lat-alur", judul: "Alur pengajuan", isi: "Pengajuan berjalan dari kiri ke kanan. Langkah dengan angka di lingkaran penuh adalah bagian yang sedang memegang pengajuan." },
         { target: "lat-misi", judul: "Misi saat ini", isi: "Kotak ini memberi tahu peran Anda sekarang dan apa yang harus dikerjakan." },
         ...(perTahap[t] ?? []),
         { target: "lat-log", judul: "Riwayat aktivitas", isi: "Setiap langkah tercatat di sini, sama seperti riwayat pada pengajuan sungguhan." },

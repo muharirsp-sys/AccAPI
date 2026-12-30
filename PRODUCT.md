@@ -43,7 +43,7 @@ nyata. Input berasal dari surat promo principal (PDF/OCR), file Excel principal,
 
 ## Brand Commitments
 
-- Logo resmi CV. Surya Perkasa (`public/brand/`), warna PWA `#004c97`.
+- Logo resmi CV. Surya Perkasa (`public/brand/`), warna PWA `#0d0d0f`.
 - Bahasa tugas Indonesia; istilah Accurate dan principal dipertahankan.
 - Data contoh generik: PRINCIPLE A/B, CABANG A, SALES A — bukan nama principal atau orang nyata (owner 8 Okt 2026).
 

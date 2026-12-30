@@ -94,7 +94,7 @@ export default function UiKit() {
                 <header className="grid grid-cols-1 gap-4">
                     <div className="grid gap-1">
                         <h1 className="fi-title-1">UI kit Fiori</h1>
-                        <p className="fi-muted max-w-[80ch]">Komponen inti dari UI kit Tahap 2 (aksen Biru SP) di enam keadaan layar. Halaman internal, hanya di development. Data contoh generik, bukan data nyata. Halaman ini dipakai Playwright sebagai baseline visual.</p>
+                        <p className="fi-muted max-w-[80ch]">Komponen inti dari UI kit Tahap 2 (hitam merah) di enam keadaan layar. Halaman internal, hanya di development. Data contoh generik, bukan data nyata. Halaman ini dipakai Playwright sebagai baseline visual.</p>
                     </div>
                     <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
                         <SchemeSwitcher />

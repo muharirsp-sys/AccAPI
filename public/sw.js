@@ -18,6 +18,7 @@ const BATAS_MS = 3000;
 const DATA_CEPAT = /^\/api\/(form-kontrol\/(my-scope|ao-control|reasons|visit|stok|item-super\/saran|nota|retur|pengiriman|keberatan)|pengiriman)$/;
 const HALAMAN_CEPAT = /^\/(form-kontrol(\/visit\/.+)?|pengiriman\/jalan|saya)?$/;
 
+// Isi offline.html dan ikon berganti 30 Des 2026 (hitam merah): baris ini membuat ponsel memasang ulang berkas pracache tanpa menaikkan VERSION.
 const PRECACHE = ["/offline.html", "/icons/icon-192x192.png", "/icons/icon-512x512.png"];
 
 // Routes that must never be cached (dynamic data, auth-gated).

@@ -1,4 +1,11 @@
 <!DOCTYPE html>
+<!--
+Tujuan: Halaman pengganti saat perangkat tanpa sinyal, bergaya hitam merah seperti app/fiori.css.
+Caller: public/sw.js (PRECACHE dan cadangan navigasi).
+Dependensi: /icons/icon-192x192.png (juga di PRECACHE); tanpa CSS atau font luar supaya tetap tampil offline.
+Main Functions: pesan tanpa koneksi dan tombol Coba lagi.
+Side Effects: Memuat ulang halaman saat tombol ditekan.
+-->
 <html lang="id">
 <head>
   <meta charset="UTF-8">
@@ -8,8 +15,8 @@
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: linear-gradient(135deg, #fff8ea 0%, #f7efe1 44%, #f1dfbf 100%);
-      color: #2d241b;
+      background: #f6f6f7;
+      color: #151517;
       min-height: 100vh;
       display: flex;
       align-items: center;
@@ -20,74 +27,38 @@
       text-align: center;
       max-width: 400px;
       padding: 3rem 2rem;
-      background: rgba(255, 250, 239, 0.78);
-      border-radius: 1.5rem;
-      border: 1px solid rgba(176, 125, 43, 0.24);
-      box-shadow: 0 24px 80px rgba(122, 78, 32, 0.14), 0 10px 28px rgba(122, 78, 32, 0.08);
+      background: #ffffff;
+      border-radius: 1.125rem;
+      box-shadow: 0 0 0 1px rgba(18, 18, 23, .055), 0 8px 24px rgba(18, 18, 23, .045);
     }
-    .icon {
-      width: 80px;
-      height: 80px;
-      margin: 0 auto 1.5rem;
-      background: linear-gradient(135deg, #f2d28a, #c79a3f 52%, #7a4e20);
-      border-radius: 1.25rem;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .icon svg {
-      width: 40px;
-      height: 40px;
-      fill: none;
-      stroke: #3d2814;
-      stroke-width: 2;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-    h1 {
-      font-size: 1.5rem;
-      font-weight: 700;
-      margin-bottom: 0.75rem;
-      color: #2d241b;
-    }
-    p {
-      color: #5f5142;
-      line-height: 1.6;
-      margin-bottom: 2rem;
-    }
+    .icon { display: block; width: 80px; height: 80px; margin: 0 auto 1.5rem; }
+    h1 { font-size: 1.5rem; font-weight: 700; margin-bottom: 0.75rem; }
+    p { color: #55555d; line-height: 1.6; margin-bottom: 2rem; }
     .btn {
-      display: inline-block;
       padding: 0.75rem 2rem;
-      background: linear-gradient(135deg, #f2d28a, #c79a3f 52%, #7a4e20);
-      color: #3d2814;
+      background: #1b1b1f;
+      color: #ffffff;
+      font: inherit;
       font-weight: 600;
-      border-radius: 0.75rem;
-      text-decoration: none;
+      border-radius: 0.625rem;
       border: none;
       cursor: pointer;
-      font-size: 0.95rem;
-      transition: transform 0.2s, box-shadow 0.2s;
     }
-    .btn:hover {
-      transform: translateY(-1px);
-      box-shadow: 0 8px 24px rgba(199, 154, 63, 0.3);
+    .btn:hover { background: #35353b; }
+    .btn:focus-visible { outline: 2px solid #151517; outline-offset: 2px; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #0d0d0f; color: #f3f3f5; }
+      .container { background: #1a1a1d; box-shadow: 0 0 0 1px rgba(255, 255, 255, .075); }
+      p { color: #b6b6bf; }
+      .btn { background: #f3f3f5; color: #151517; }
+      .btn:hover { background: #dcdce0; }
+      .btn:focus-visible { outline-color: #f3f3f5; }
     }
-    .btn:active { transform: translateY(0); }
   </style>
 </head>
 <body>
   <div class="container">
-    <div class="icon">
-      <svg viewBox="0 0 24 24">
-        <line x1="1" y1="1" x2="23" y2="23"></line>
-        <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"></path>
-        <path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"></path>
-        <path d="M10.71 5.05A16 16 0 0 1 22.56 9"></path>
-        <path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"></path>
-        <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
-        <line x1="12" y1="20" x2="12.01" y2="20"></line>
-      </svg>
-    </div>
+    <img class="icon" src="/icons/icon-192x192.png" alt="CV. Surya Perkasa" width="80" height="80">
     <h1>Tidak ada koneksi</h1>
     <p>Perangkat sedang offline. Periksa koneksi internet, lalu coba lagi.</p>
     <button class="btn" onclick="window.location.reload()">Coba lagi</button>

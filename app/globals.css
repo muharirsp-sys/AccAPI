@@ -21,7 +21,7 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
-/* Di dalam .fiori --focus-ring = --focus (app/fiori.css); cadangan Biru SP untuk elemen di luar .fiori. */
+/* Di dalam .fiori --focus-ring = --focus (app/fiori.css); cadangan hitam untuk elemen di luar .fiori. */
 :where(
   button,
   a[href],
@@ -31,7 +31,7 @@ html {
   summary,
   [tabindex]:not([tabindex="-1"])
 ):focus-visible {
-  outline: 2px solid var(--focus-ring, #004c97);
+  outline: 2px solid var(--focus-ring, #151517);
   outline-offset: 2px;
 }
 
