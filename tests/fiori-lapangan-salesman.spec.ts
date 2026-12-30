@@ -88,8 +88,8 @@ async function mockFk(page: Page, opsi: Opsi) {
         if (p === "checkout" && opsi.checkoutGagal) { opsi.checkoutGagal--; return route.fulfill(json({ error: "Internal server error" }, 500)); }
         if (p === "checkin" && opsi.checkinLuarRadius) {
             return route.fulfill(req.postDataJSON().alasanLuarRadius ? json({ success: true, id: "x", diajukanKeIt: true })
-                : json({ ok: false, kode: "DI_LUAR_RADIUS", jarakM: 85, radiusM: 20, statusTitik: "fix",
-                    error: "Lokasi check-in Anda ±85 m dari titik toko. Batasnya 20 m, ditambah 0 m karena akurasi GPS ponsel ±12 m. Pastikan Anda di depan toko, lalu tekan Coba lagi. Bila titik tokonya yang salah, ajukan ke IT dengan alasannya." }, 409));
+                : json({ ok: false, kode: "DI_LUAR_RADIUS", jarakM: 185, radiusM: 100, statusTitik: "fix",
+                    error: "Lokasi check-in Anda ±185 m dari titik toko. Batasnya 100 m, ditambah 0 m karena akurasi GPS ponsel ±12 m. Pastikan Anda di depan toko, lalu tekan Coba lagi. Bila titik tokonya yang salah, ajukan ke IT dengan alasannya." }, 409));
         }
         if (req.method() === "POST" && opsi.tundaPostMs) await new Promise((r) => setTimeout(r, opsi.tundaPostMs));
         if (p === "reports" && req.method() === "GET") {
@@ -487,23 +487,23 @@ test("Kunjungan tanpa sinyal: check-in tersimpan di ponsel, kunjungan lanjut, se
 });
 
 test("Kunjungan di luar radius titik toko (owner 14 Nov 2026): jarak tampil, Coba lagi membaca GPS ulang, Ajukan ke IT butuh alasan lalu lanjut", async ({ page }) => {
-    const opsi: Opsi = { visit: { store: STORE, ao: null, merch: null, titik: { lat: -5.1470, lng: 119.4327, status: "fix" } } as Opsi["visit"], checkinLuarRadius: true };
+    const opsi: Opsi = { visit: { store: STORE, ao: null, merch: null, titik: { lat: -5.1460, lng: 119.4327, status: "fix" } } as Opsi["visit"], checkinLuarRadius: true };
     const m = await mockFk(page, opsi);
     await page.goto(`/form-kontrol/visit/C-03?salesCode=S-01&principle=GODREJ&date=${HARI_INI}`, NAV);
     const main = page.locator("main");
     const langkah = main.getByRole("list", { name: "Langkah kunjungan" }).locator('[aria-current="step"]');
-    await expect(main.getByText(/harus dalam 20 m dari titik toko \(titik fix\)/)).toBeVisible(NAV);
+    await expect(main.getByText(/harus dalam 100 m dari titik toko \(titik fix\)/)).toBeVisible(NAV);
     await main.getByRole("button", { name: "Ambil selfie check-in" }).click();
     const kamera = page.getByRole("dialog", { name: "Selfie check-in" });
     await kamera.locator('input[type="file"]').setInputFiles({ name: "toko.png", mimeType: "image/png", buffer: PNG });
     await kamera.getByRole("button", { name: /Gunakan/ }).click();
-    await expect(main.getByRole("alert")).toContainText("±85 m dari titik toko. Batasnya 20 m");
+    await expect(main.getByRole("alert")).toContainText("±185 m dari titik toko. Batasnya 100 m");
     await expect(langkah).toContainText("Check-in");
     const ajukan = main.getByRole("button", { name: "Ajukan ke IT & lanjutkan" });
     await expect(ajukan).toBeDisabled();
     // Coba lagi = kirim ulang (GPS dibaca ulang), masih di luar radius.
     await main.getByRole("button", { name: "Coba lagi" }).click();
-    await expect(main.getByRole("alert")).toContainText("±85 m");
+    await expect(main.getByRole("alert")).toContainText("±185 m");
     expect(postKe(m.tulis, "/checkin")).toHaveLength(2);
     await main.getByLabel(/Kenapa lokasi Anda jauh/).fill("titik toko di peta salah, toko di belakang pasar");
     await ajukan.click();

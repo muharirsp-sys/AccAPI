@@ -1,6 +1,6 @@
 /*
  * Tujuan: Validasi lokasi toko (owner 14 Nov 2026) — bagian Postgres:
- *   - periksaLokasiKunjungan: radius check-in/check-out (fix 20 m / validasi 100 m); di luar radius tanpa alasan = 409 DI_LUAR_RADIUS berkalimat,
+ *   - periksaLokasiKunjungan: radius check-in/check-out (fix 100 m / validasi 150 m); di luar radius tanpa alasan = 409 DI_LUAR_RADIUS berkalimat,
  *     dengan alasan = AjuanLokasi yang ditulis bersama kunjungan (db.ts saveCheckin/saveCheckout).
  *   - Layar Validasi Lokasi (form_kontrol.manage = Admin/IT): daftarPengajuan + putuskanPengajuan (setuju = opsional pindah titik toko ke titik
  *     salesman, status fix; tolak = kunjungan tidak sah), terapkanStatusTitik (unggahan berkas selisih titik), antreanLokasi (toko tanpa titik fix
