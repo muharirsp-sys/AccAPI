@@ -1,3 +1,10 @@
+/*
+ * Tujuan: Uji batas 4 permintaan Accurate berjalan bersama di lib/accurate-baca.
+ * Caller: npm test.
+ * Dependensi: lib/accurate-baca (ambil, rincian); fetch dipalsukan.
+ * Main Functions: dua laporan bersamaan tidak melebihi 4; galat melepas slot.
+ * Side Effects: tidak ada (tanpa jaringan).
+ */
 /* Insiden 16 Des 2026 21.30: Enigma + Unitama membaca detail.do bersamaan (4 + 4 pekerja) -> HTTP 429 "8 proses paralel per Token",
    dua-duanya gagal. Kunci: semua laporan bersama-sama tidak pernah melebihi 4 permintaan berjalan; galat tidak membocorkan slot. */
 import { test } from "node:test";

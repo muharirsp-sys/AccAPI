@@ -11,6 +11,7 @@
  * Pakai: node unitama.mjs [--kirim] [--tanggal YYYY-MM-DD] [--paksa]
  *   tanpa --kirim = uji kering: ambil Excel, login lapdis, cek header, TIDAK mengunggah.
  *   --paksa = unggah walau closing akhir bulan / tanggal itu sudah pernah terkirim.
+ * Main Functions: putaran, tungguJaringan (gagal menyambung diulang, total 10 menit; unggahan tidak pernah), pantauStatus, lapor.
  * Side Effects: unggah laporan ke lapdis (hanya dengan --kirim); tulis arsip/, status/, robot.log di folder ini; lapor ke server, termasuk
  *   perubahan status laporan kiriman robot di lapdis (On Checking -> Accepted / Need Revise; status/lapdis.json).
  */

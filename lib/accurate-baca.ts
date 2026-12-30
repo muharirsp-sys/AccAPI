@@ -1,6 +1,6 @@
 /*
  * Tujuan: Pembaca API Accurate untuk laporan principal terjadwal (ABCPI, Enigma/Marketama) — list.do lengkap, detail.do
- *   paralel terbatas di bawah satu jatah laju bersama.
+ *   paralel terbatas di bawah satu jatah laju bersama (≤4 permintaan/detik) dan paling banyak 4 permintaan berjalan sekaligus.
  * Caller: lib/abcpi/jalankan.ts, lib/enigma/jalankan.ts.
  * Dependensi: lib/sync (fetchAccurate: pembeda 401 token mati / sesi habis + buka ulang sesi sekali), lib/accurate-401, lib/accurate-redact.
  * Main Functions: ambil, daftar, rincian, giliran, hariIniWita, keAccurate.
