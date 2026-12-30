@@ -145,6 +145,16 @@ async function isiFormulir(page: Page, f: ReturnType<Page["getByRole"]>, o: Isia
     await expect(f.getByText("Tidak ada toko yang sama.")).toBeVisible(NAV);
     await isiPemilik(page, f, o);
 }
+/** SPV wajib membuka KTP sebelum Setujui terbuka (owner 29 Des 2026). */
+async function bukaKtp(page: Page, rinci: ReturnType<Page["getByRole"]>) {
+    await expect(rinci.getByRole("button", { name: "Setujui" })).toBeDisabled(NAV);
+    await expect(rinci).toContainText("Buka Lihat KTP dulu, baru bisa menyetujui.");
+    await rinci.getByRole("button", { name: "Lihat KTP" }).click();
+    const ktp = page.getByRole("dialog", { name: /^KTP NOO-/ });
+    await expect(ktp.getByRole("img", { name: /Foto KTP/ })).toBeVisible(NAV);
+    await ktp.getByRole("button", { name: "Tutup" }).click();
+    await expect(rinci.getByRole("button", { name: "Setujui" })).toBeEnabled();
+}
 const centangSemua = async (d: ReturnType<Page["getByRole"]>) => { for (const c of await d.getByRole("checkbox").all()) await c.check(); };
 
 test.describe.configure({ timeout: 150_000 });
@@ -358,6 +368,9 @@ test.describe("SPV ponsel 390 px", () => {
         await noOverflow(page);
         await page.screenshot({ path: "test-results/noo/spv-rincian.png", fullPage: true });
 
+        await expect(rinci.getByRole("button", { name: "Setujui" })).toBeDisabled();
+        await rinci.getByRole("button", { name: "Setujui" }).scrollIntoViewIfNeeded();
+        await page.screenshot({ path: "test-results/noo/spv-ktp-dulu.png" });
         await rinci.getByRole("button", { name: "Lihat KTP" }).click();
         const ktp = page.getByRole("dialog", { name: "KTP NOO-DUPL2222" });
         await expect(ktp).toContainText(NIK, NAV);
@@ -406,6 +419,23 @@ test.describe("SPV ponsel 390 px", () => {
         const rinci = page.getByRole("region", { name: "Rincian toko baru" });
         await expect(rinci.getByRole("button", { name: "Setujui" })).toBeVisible(NAV);
         await expect(rinci.getByRole("button", { name: "Lihat KTP" })).toBeVisible();
+    });
+
+    test("Admin di tahap SPV: tidak bisa menyetujui, hanya menolak; dijelaskan siapa yang bisa", async ({ page }) => {
+        const r = noo({ boleh: { ...BOLEH, tolak: true, ktp: true } });
+        const m = await mockFk(page, { scope: ADMIN, daftar: [r], rinci: { "n-1": r } });
+        await page.goto("/form-kontrol?tab=noo", NAV);
+        await page.getByRole("list", { name: "Menunggu SPV" }).getByRole("button", { name: /TOKO BARU A/ }).click(NAV);
+        const rinci = page.getByRole("region", { name: "Rincian toko baru" });
+        await expect(rinci).toContainText("Hanya SPV atau SM Sales ini yang bisa menyetujui.", NAV);
+        await expect(rinci.getByRole("button", { name: "Setujui" })).toHaveCount(0);
+        await rinci.getByRole("button", { name: "Tolak…" }).click();
+        const d = page.getByRole("dialog", { name: /Tolak toko baru/ });
+        await d.getByLabel("Alasan penolakan").fill("Sales belum punya SPV.");
+        await d.getByRole("button", { name: "Tolak" }).click();
+        await expect(d).toBeHidden(NAV);
+        expect(postKe(m.tulis, "/noo/n-1").map((q) => q.postDataJSON())).toEqual([{ aksi: "tolak", alasan: "Sales belum punya SPV." }]);
+        await noOverflow(page);
     });
 
     test("Manager: rincian tanpa Lihat KTP, tanpa Setujui/Tautkan", async ({ page }) => {
@@ -678,6 +708,7 @@ test.describe("putaran 2 — SPV/Admin 390 px", () => {
         const rinci = page.getByRole("region", { name: "Rincian toko baru" });
         await expect(rinci.getByRole("status").filter({ hasText: "Foto toko gagal dimuat." })).toBeVisible(NAV);
         await expect(rinci.getByRole("button", { name: "Muat ulang foto" })).toBeVisible();
+        await bukaKtp(page, rinci);
         rinciGagal = true;
         await rinci.getByRole("button", { name: "Setujui" }).click();
         const d = page.getByRole("dialog", { name: /Setujui toko baru/ });
@@ -842,6 +873,7 @@ test.describe("putaran 3 — 390 px", () => {
         expect(await nav.evaluate((n) => n.scrollLeft)).toBeGreaterThan(0);
         await page.getByRole("list", { name: "Menunggu SPV" }).getByRole("button", { name: /TOKO BARU A/ }).click();
         const rinci = page.getByRole("region", { name: "Rincian toko baru" });
+        await bukaKtp(page, rinci);
         await rinci.getByRole("button", { name: "Setujui" }).click(NAV);
         const d = page.getByRole("dialog", { name: /Setujui toko baru/ });
         await centangSemua(d);

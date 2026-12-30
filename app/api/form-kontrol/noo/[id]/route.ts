@@ -1,7 +1,7 @@
 /*
  * Tujuan: Satu NOO (toko baru, owner 13 Okt 2026). GET = rincian (NIK TERSAMAR, tanpa foto KTP) + pembanding duplikat + saran pelanggan
  *   untuk penautan (Admin, status disetujui; ?cari= = cari nama/kode di cabang NOO) + toko yang tampak sama (SPV, Admin). POST = aksi: setujui / tolak (SPV tim,
- *   SM atas SPV bawahannya, grup Admin), setujui_tax / tolak_tax (tim Tax), daftarkan ke Accurate / tolak_admin / tautkan (grup Admin), kunjungi (salesman
+ *   SM atas SPV bawahannya; KTP wajib dibuka dulu), setujui_tax / tolak_tax (tim Tax), daftarkan ke Accurate / tolak_admin / tautkan (grup Admin), kunjungi (salesman
  *   pengaju, hari ini). Owner 29 Des 2026.
  * Caller: app/(dashboard)/form-kontrol/tabs/TabNoo.tsx.
  * Dependensi: lib/toko-baru/{accurate,cek,daftar}, lib/form-kontrol/noo, lib/form-kontrol (getJksPrinciples), lib/order-cabang (cakupanCabang, jawabGalat), lib/beranda (witaToday).
