@@ -3,9 +3,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { awalanKode, bacaNik, bandingkanToko, bedaPelanggan, kirimanPelanggan, kodeBerikut, KOTA, miripNama, namaAccurate, provinsiKota, samaToko, terminTerketat, type DataPelanggan } from "./aturan.ts";
 
-test("kode outlet: tiga huruf kata pertama, satu huruf bila katanya 1 atau 2 huruf, TOKO dan sejenisnya dilewati", () => {
+test("kode outlet: tiga huruf kata pertama, atau huruf yang ada bila katanya 1 atau 2 huruf, TOKO dan sejenisnya dilewati", () => {
     const h = (n: string) => awalanKode(n);
-    assert.deepEqual(["TOKO CONTOH JAYA", "Contoh, TK", "UD. CONTOH", "AB CONTOH", "TK. A CONTOH", "TOKO 88", "88 CONTOH", "TOKO", "99"].map(h), ["CON", "CON", "CON", "A", "A", "TOK", "CON", "TOK", "TOK"]);
+    assert.deepEqual(["TOKO CONTOH JAYA", "Contoh, TK", "UD. CONTOH", "AB CONTOH", "TK. A CONTOH", "TOKO 88", "88 CONTOH", "TOKO", "99"].map(h), ["CON", "CON", "CON", "AB", "A", "TOK", "CON", "TOK", "TOK"]);
+    assert.deepEqual(["C Mart, Tk", "AL CONTOH"].map((n) => kodeBerikut(h(n), ["C-CON007", "C-AL0112-XX", "C-ALA900"])), ["C-C00001", "C-AL0113"], "owner 30 Des 2026");
 });
 test("kode outlet: nomor sesudah yang tertinggi di semua divisi, selalu enam karakter sesudah C-", () => {
     assert.equal(kodeBerikut("CON", []), "C-CON001");
