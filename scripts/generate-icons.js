@@ -1,100 +1,73 @@
 /**
- * Script untuk generate PWA icons PNG dari SVG template.
- * Jalankan: node scripts/generate-icons.js
- * Dependensi: sharp (devDependency)
+ * Tujuan: Membuat semua turunan logo CV. Surya Perkasa (lambang, logo mendatar, ikon PWA, favicon) dari satu berkas induk.
+ * Caller: npm run generate-icons, dijalankan tangan setelah logo induk diganti.
+ * Dependensi: sharp; public/brand/logo_SP.png (induk 1333 x 1101 px, transparan: lambang di atas, tulisan di bawah).
+ * Main Functions: ubin (lambang di atas ubin hitam), ico (favicon.ico berisi PNG), main.
+ * Side Effects: Menimpa public/brand/logo_SP_mark.png, public/brand/logo_SP_lockup.png, public/icons/icon-*.png, favicon-*.png,
+ *   apple-touch-icon.png, dan app/favicon.ico. Tangkapan layar PWA (screenshot-*.png) tidak dibuat di sini.
  */
 const fs = require("fs");
 const path = require("path");
 const sharp = require("sharp");
 
-const ICONS_DIR = path.join(__dirname, "..", "public", "icons");
+const AKAR = path.join(__dirname, "..");
+const BRAND = path.join(AKAR, "public", "brand");
+const ICONS = path.join(AKAR, "public", "icons");
+const INDUK = path.join(BRAND, "logo_SP.png");
+// Letak dua bagian di berkas induk; ikut berubah bila induknya diganti.
+const LAMBANG = { left: 205, top: 0, width: 1043, height: 933 };
+const TULISAN = { left: 0, top: 996, width: 1333, height: 105 };
+const HITAM = "#0d0d0f"; // sama dengan --shell di app/fiori.css
 
-if (!fs.existsSync(ICONS_DIR)) {
-  fs.mkdirSync(ICONS_DIR, { recursive: true });
+const bagian = (kotak, ukuran) => sharp(INDUK).extract(kotak).resize(ukuran).png().toBuffer();
+
+/** Lambang di tengah ubin hitam. `isi` = lebar lambang terhadap ubin; `lengkung` = radius sudut terhadap ubin. */
+async function ubin(sisi, isi, lengkung) {
+  const lambang = await bagian(LAMBANG, { width: Math.round(sisi * isi) });
+  const r = Math.round(sisi * lengkung);
+  const alas = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${sisi}" height="${sisi}"><rect width="${sisi}" height="${sisi}" rx="${r}" fill="${HITAM}"/></svg>`);
+  return sharp(alas).composite([{ input: lambang, gravity: "centre" }]).png().toBuffer();
 }
 
-const sizes = [72, 96, 128, 144, 152, 192, 384, 512];
-
-function generateSVG(size, maskable = false) {
-  const padding = maskable ? Math.round(size * 0.1) : 0;
-  const innerSize = size - padding * 2;
-  const cornerRadius = maskable ? 0 : Math.round(innerSize * 0.18);
-  const fontSize = Math.round(innerSize * 0.32);
-  const subFontSize = Math.round(innerSize * 0.12);
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
-  ${maskable ? `<rect width="${size}" height="${size}" fill="#f7efe1"/>` : ""}
-  <defs>
-    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#f2d28a"/>
-      <stop offset="52%" stop-color="#c79a3f"/>
-      <stop offset="100%" stop-color="#7a4e20"/>
-    </linearGradient>
-  </defs>
-  <rect x="${padding}" y="${padding}" width="${innerSize}" height="${innerSize}" rx="${cornerRadius}" fill="url(#g)"/>
-  <text x="${size / 2}" y="${size * 0.44}" text-anchor="middle" dominant-baseline="central" font-family="Arial,sans-serif" font-size="${fontSize}" font-weight="bold" fill="#3d2814">S</text>
-  <text x="${size / 2}" y="${size * 0.68}" text-anchor="middle" dominant-baseline="central" font-family="Arial,sans-serif" font-size="${subFontSize}" font-weight="700" fill="#5f4220">ERP</text>
-</svg>`;
+/** Bungkus PNG menjadi .ico (kepala 6 byte + 16 byte per gambar). */
+function ico(gambar) {
+  const kepala = Buffer.alloc(6 + 16 * gambar.length);
+  kepala.writeUInt16LE(1, 2);
+  kepala.writeUInt16LE(gambar.length, 4);
+  let letak = kepala.length;
+  gambar.forEach(({ sisi, png }, i) => {
+    const p = 6 + 16 * i;
+    kepala.writeUInt8(sisi % 256, p);
+    kepala.writeUInt8(sisi % 256, p + 1);
+    kepala.writeUInt16LE(1, p + 4);
+    kepala.writeUInt16LE(32, p + 6);
+    kepala.writeUInt32LE(png.length, p + 8);
+    kepala.writeUInt32LE(letak, p + 12);
+    letak += png.length;
+  });
+  return Buffer.concat([kepala, ...gambar.map((g) => g.png)]);
 }
 
 async function main() {
-  // Generate regular icons
-  for (const size of sizes) {
-    const svg = Buffer.from(generateSVG(size, false));
-    await sharp(svg).resize(size, size).png().toFile(path.join(ICONS_DIR, `icon-${size}x${size}.png`));
-    console.log(`✓ icon-${size}x${size}.png`);
-  }
+  const tulis = (nama, isi) => fs.writeFileSync(path.join(ICONS, nama), isi);
 
-  // Generate maskable icons
-  for (const size of [192, 512]) {
-    const svg = Buffer.from(generateSVG(size, true));
-    await sharp(svg).resize(size, size).png().toFile(path.join(ICONS_DIR, `icon-maskable-${size}x${size}.png`));
-    console.log(`✓ icon-maskable-${size}x${size}.png`);
-  }
+  fs.writeFileSync(path.join(BRAND, "logo_SP_mark.png"), await bagian(LAMBANG, { height: 128 }));
+  // Logo mendatar 720 x 120: lambang, lalu tulisan setinggi 44 px di tengah.
+  const lambang = await bagian(LAMBANG, { height: 120 });
+  const tulisan = await bagian(TULISAN, { height: 44 });
+  await sharp({ create: { width: 720, height: 120, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+    .composite([{ input: lambang, left: 0, top: 0 }, { input: tulisan, left: 158, top: 38 }])
+    .png().toFile(path.join(BRAND, "logo_SP_lockup.png"));
 
-  // Apple touch icon (180x180)
-  const appleSvg = Buffer.from(generateSVG(180, false));
-  await sharp(appleSvg).resize(180, 180).png().toFile(path.join(ICONS_DIR, "apple-touch-icon.png"));
-  console.log("✓ apple-touch-icon.png");
-
-  // Favicon 32x32
-  const favSvg = Buffer.from(generateSVG(32, false));
-  await sharp(favSvg).resize(32, 32).png().toFile(path.join(ICONS_DIR, "favicon-32x32.png"));
-  console.log("✓ favicon-32x32.png");
-
-  // Favicon 16x16
-  const fav16Svg = Buffer.from(generateSVG(16, false));
-  await sharp(fav16Svg).resize(16, 16).png().toFile(path.join(ICONS_DIR, "favicon-16x16.png"));
-  console.log("✓ favicon-16x16.png");
-
-  // Screenshot placeholder wide
-  const wideScreenshot = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
-    <rect width="1280" height="720" fill="#f7efe1"/>
-    <rect x="0" y="0" width="260" height="720" fill="rgba(255,250,239,0.95)" stroke="rgba(176,125,43,0.24)" stroke-width="1"/>
-    <rect x="0" y="0" width="1280" height="64" fill="rgba(255,250,239,0.88)" stroke="rgba(176,125,43,0.14)" stroke-width="1"/>
-    <text x="130" y="40" text-anchor="middle" font-family="Arial,sans-serif" font-size="18" font-weight="bold" fill="#2d241b">Smart ERP</text>
-    <text x="770" y="380" text-anchor="middle" font-family="Arial,sans-serif" font-size="28" fill="#5f5142">Dashboard Overview</text>
-  </svg>`;
-  await sharp(Buffer.from(wideScreenshot)).resize(1280, 720).png().toFile(path.join(ICONS_DIR, "screenshot-wide.png"));
-  console.log("✓ screenshot-wide.png");
-
-  // Screenshot placeholder narrow (mobile)
-  const narrowScreenshot = `<svg xmlns="http://www.w3.org/2000/svg" width="390" height="844" viewBox="0 0 390 844">
-    <rect width="390" height="844" fill="#f7efe1"/>
-    <rect x="0" y="0" width="390" height="56" fill="rgba(255,250,239,0.92)" stroke="rgba(176,125,43,0.14)" stroke-width="1"/>
-    <text x="195" y="36" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" font-weight="bold" fill="#2d241b">Smart ERP</text>
-    <text x="195" y="420" text-anchor="middle" font-family="Arial,sans-serif" font-size="20" fill="#5f5142">Dashboard</text>
-  </svg>`;
-  await sharp(Buffer.from(narrowScreenshot)).resize(390, 844).png().toFile(path.join(ICONS_DIR, "screenshot-narrow.png"));
-  console.log("✓ screenshot-narrow.png");
-
-  // Clean up SVG files
-  const svgFiles = fs.readdirSync(ICONS_DIR).filter((f) => f.endsWith(".svg"));
-  for (const f of svgFiles) {
-    fs.unlinkSync(path.join(ICONS_DIR, f));
-  }
-
-  console.log("\n✓ Semua PWA icons berhasil di-generate!");
+  for (const s of [72, 96, 128, 144, 152, 192, 384, 512]) tulis(`icon-${s}x${s}.png`, await ubin(s, 0.76, 0.18));
+  // Maskable: Android memotong sampai lingkaran 80%, jadi lambang lebih kecil dan alas penuh. iOS membulatkan sendiri.
+  for (const s of [192, 512]) tulis(`icon-maskable-${s}x${s}.png`, await ubin(s, 0.56, 0));
+  tulis("apple-touch-icon.png", await ubin(180, 0.76, 0));
+  const kecil = await Promise.all([16, 32, 48].map(async (sisi) => ({ sisi, png: await ubin(sisi, 0.9, 0.18) })));
+  tulis("favicon-16x16.png", kecil[0].png);
+  tulis("favicon-32x32.png", kecil[1].png);
+  fs.writeFileSync(path.join(AKAR, "app", "favicon.ico"), ico(kecil));
+  console.log("Logo dan ikon selesai dibuat.");
 }
 
-main().catch(console.error);
+main().catch((galat) => { console.error(galat); process.exitCode = 1; });
