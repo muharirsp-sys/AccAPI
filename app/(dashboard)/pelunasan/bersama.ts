@@ -5,12 +5,13 @@
  * Dependensi: GET /api/auth/accurate-session, POST /api/idempotency/lock {preview:true}, GET/POST /api/idempotency/resolve,
  *   GET /api/idempotency/summary?rows=1 (kontrak docs/handover/S6e2-KONTRAK-API.md); form-kontrol/lapangan (ambilJson);
  *   principal-order/bersama (baca); xlsx (dimuat saat unduh).
- * Main Functions: bacaSesi, postJson, pratinjauKunci, cariPenyelesaian, simpanPenyelesaian, muatRingkasan, labelDatabase, unduhExcel, ALASAN, tanggalTampil.
+ * Main Functions: bacaSesi, postJson, pratinjauKunci, cariPenyelesaian, simpanPenyelesaian, muatRingkasan, daftarNota, sebutNota, labelDatabase, unduhExcel, ALASAN, tanggalTampil.
  * Side Effects: fetch; unduhExcel menulis berkas lewat peramban.
  */
 import type { Load } from "@/components/fiori/interactive";
 import { ambilJson } from "@/app/(dashboard)/form-kontrol/lapangan";
 import { baca, sebab } from "@/app/(dashboard)/principal-order/bersama";
+import { KOSONG } from "@/lib/tampil";
 
 export type Sesi = { connected: boolean; databaseConnected: boolean; databaseId: string | null; databaseAlias: string | null };
 
@@ -149,6 +150,11 @@ export async function muatRingkasan(database?: string): Promise<Load<Ringkasan>>
     if (database && l.data.rowsDatabaseId !== database) return { status: "galat", error: "Daftar pelunasan gagal dimuat. Isinya bukan dari database yang diminta." };
     return { status: "siap", data: { rows: l.data.rows as BarisRingkasan[], rowsTruncated: l.data.rowsTruncated === true } };
 }
+
+/** Nomor nota satu kiriman (kolom `invoiceNo`, dipisah koma). Satu pelunasan bisa memuat ratusan nota. */
+export const daftarNota = (invoiceNo: string | null) => (invoiceNo ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+/** Sebutan pendek untuk label tombol dan pesan: satu nomor, sisanya jumlahnya. */
+export const sebutNota = (nota: readonly string[]) => nota.length > 1 ? `${nota[0]} dan ${nota.length - 1} nota lain` : nota[0] ?? KOSONG;
 
 /** Label database baris: database aktif sesi memakai alias; selebihnya id; NULL = lock sebelum S6e-2. */
 export const labelDatabase = (id: string | null, sesi: Sesi | undefined) => id === null ? "tidak tercatat (kiriman lama)"

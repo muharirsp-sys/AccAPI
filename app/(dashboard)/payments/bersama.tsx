@@ -126,7 +126,7 @@ export function RangkaPembayaran({ halaman, judul, deskripsi, aksi, permKeys, ch
     return (
         <div className="fi-page">
             <header className="fi-page-head">
-                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Keuangan</span></li><li><span aria-current="page">{ini.label}</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Keuangan</span></li><li><span>Pembayaran dan SPPD</span></li><li><span aria-current="page">{ini.label}</span></li></ol></nav>
                 <div className="fi-page-bar"><h1>{judul}</h1><span className="fi-spacer" />{aksi}</div>
                 {deskripsi && <p>{deskripsi}</p>}
             </header>
@@ -157,11 +157,14 @@ export function PeringatanTanggalLampau({ tanggal }: { tanggal: string }) {
 /**
  * Pendamping kerja: saran deterministik (lib/payments-supervisor) sebagai MessageStrip Fiori, masing-masing dengan SATU aksi
  * (`aksiLain` hanya bila user harus memilih salah satu dari dua, mis. jenis potongan).
- * Aksi tautan = Link; aksi lain diteruskan ke `onAksi` milik layar. Maks 3 terlihat, sisanya di balik "Tampilkan n saran lain".
+ * Aksi tautan = Link; aksi lain diteruskan ke `onAksi` milik layar. Maks 3 terlihat, sisanya di balik "Tampilkan n saran lain"; dengan `ringkas`
+ * (layar Rekaman) semuanya menjadi satu baris yang bisa dibuka.
  * Saran yang ditutup disembunyikan sampai isinya berubah (id + judul).
  */
-export function Pendamping({ saran, onAksi, label = "Saran pemeriksaan", onDicek, alasanDicek }: {
+export function Pendamping({ saran, onAksi, label = "Saran pemeriksaan", ringkas, onDicek, alasanDicek }: {
     saran: Saran[]; onAksi: (a: Aksi) => void; label?: string;
+    /** Dua saran atau lebih menjadi satu baris berisi jumlah dan yang paling berat; sisanya dibuka dengan "Lihat semua". */
+    ringkas?: boolean;
     /** Saran ber-`dicek` mendapat tombol "Tandai sudah dicek" (tersimpan di server, bukan hanya tutup sementara). */
     onDicek?: (s: Saran) => void; alasanDicek?: string;
 }) {
@@ -170,6 +173,18 @@ export function Pendamping({ saran, onAksi, label = "Saran pemeriksaan", onDicek
     const kunci = (s: Saran) => `${s.id}|${s.judul}`;
     const tampil = saran.filter((s) => !tutup.has(kunci(s)));
     if (tampil.length === 0) return null;
+    if (ringkas && !semua && tampil.length > 1) {
+        // Urutan saran = blokir, periksa, cepat: yang pertama yang paling berat, dan itulah yang langsung terbaca.
+        const nPeriksa = tampil.filter((s) => s.tingkat !== "cepat").length;
+        return (
+            <section aria-label={label}>
+                <MessageStrip tone={NADA[tampil[0].tingkat]} title={[nPeriksa && `${nPeriksa} hal perlu diperiksa`, tampil.length > nPeriksa && `${tampil.length - nPeriksa} saran`].filter(Boolean).join(" dan ") + "."}>
+                    {nPeriksa > 1 ? "Yang paling penting: " : ""}{tampil[0].judul}{" "}
+                    <Button variant="tertiary" aria-expanded={false} onClick={() => setSemua(true)}>Lihat semua</Button>
+                </MessageStrip>
+            </section>
+        );
+    }
     const terlihat = semua ? tampil : tampil.slice(0, 3);
     return (
         <section className="grid gap-2" aria-label={label}>
@@ -183,7 +198,7 @@ export function Pendamping({ saran, onAksi, label = "Saran pemeriksaan", onDicek
                     {s.dicek && onDicek && <Button variant="tertiary" disabled={Boolean(alasanDicek)} disabledReason={alasanDicek} onClick={() => onDicek(s)}>Tandai sudah dicek</Button>}
                 </MessageStrip>
             ))}
-            {tampil.length > 3 && <div><Button variant="tertiary" onClick={() => setSemua((v) => !v)} aria-expanded={semua}>{semua ? "Tampilkan lebih sedikit" : `Tampilkan ${tampil.length - 3} saran lain`}</Button></div>}
+            {(ringkas ? tampil.length > 1 : tampil.length > 3) && <div><Button variant="tertiary" onClick={() => setSemua((v) => !v)} aria-expanded={semua}>{semua ? (ringkas ? "Ringkas lagi" : "Tampilkan lebih sedikit") : `Tampilkan ${tampil.length - 3} saran lain`}</Button></div>}
         </section>
     );
 }
