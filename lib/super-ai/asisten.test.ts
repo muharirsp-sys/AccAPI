@@ -12,7 +12,7 @@ const FAKTA = { tugas: "Jelaskan.", fakta: { kasus: 3, sebab: [{ sandi: "B1", or
 const sop = (id: string, judul: string, isi: string, bolehAi = true): Artikel => ({ id: `sop:${id}`, judul, isi, kata: [], tautan: [], sumber: `SOP ${id} versi 2`, resmi: true, bolehAi });
 function alat(jawabAi: unknown = null, x: Partial<Alat> = {}) {
     const dibuka: Konteks[] = [], kirim: string[] = [], catat: string[] = [];
-    const a: Alat = { kerja: async (_, k) => { dibuka.push(k); return hasil({ fakta: FAKTA }); }, sop: async () => [], petugas: async () => ["Petugas Uji"], ...x,
+    const a: Alat = { kerja: async (kode, k) => { if (kode === "toko") return hasil({ status: "tidak_tahu" }); dibuka.push(k); return hasil({ fakta: FAKTA }); }, sop: async () => [], petugas: async () => ["Petugas Uji"], ...x,
         layanan: { kunci: jawabAi === null ? "" : "k", pintu: { tahan: async () => null, catat: async (c) => { catat.push(c.fitur); } }, ambil: (async (_u: string, o: RequestInit) => { kirim.push(String(o.body)); return new Response(JSON.stringify({ choices: [{ message: { content: typeof jawabAi === "string" ? jawabAi : JSON.stringify(jawabAi) } }] })); }) as unknown as typeof fetch } };
     return { a, dibuka, kirim, catat };
 }
@@ -80,6 +80,13 @@ test("perintah mengubah data tidak dijawab dengan data; \"bagaimana pencapaian\"
 test("menu: hanya halaman yang boleh dibuka akun", async () => {
     for (const ejaan of ["buka kasus antarbagian", "buka kasus antar bagian"]) assert.deepEqual((await tanyaSuperAi(t(ejaan), alat().a)).jawaban.tautan, [{ label: "Buka Kasus Antar Bagian", href: "/kasus" }]);
     assert.ok((await tanyaSuperAi(t("buka user dan izin"), alat().a)).jawaban.tautan.every((x) => x.href !== "/admin/users"));
+});
+test("hanya sebuah nama: dicari sebagai toko dulu; tidak ketemu, di luar izin, atau berupa pertanyaan = jalur biasa", async () => {
+    const cari: string[] = [], x = (status: Hasil["status"]) => alat(null, { kerja: async (kode, k) => { cari.push(`${kode}:${k.tanya}`); return hasil({ status, kalimat: ["TOKO UJI (C-UJI001) ada di rute hari ini."] }); } }).a;
+    for (const teks of ["sinar jaya", "buka toko sinar jaya", "dana jaya"]) assert.equal((await tanyaSuperAi(t(teks), x("jawab"))).jawaban.keahlian, "toko", teks);
+    assert.deepEqual(cari, ["toko:sinar jaya", "toko:toko sinar jaya", "toko:dana jaya"]);
+    const kosong = await tanyaSuperAi(t("sinar jaya"), x("tidak_tahu")); assert.deepEqual([kosong.jawaban.status, kosong.jawaban.keahlian], ["tidak_tahu", ""]); assert.match(kosong.jawaban.kalimat[2], /tidak ada di jadwal kunjungan/);
+    cari.length = 0; await tanyaSuperAi(t("sinar jaya", { akun: akun("kasus.order") }), x("jawab")); await tanyaSuperAi(t("apa itu JKS"), x("jawab")); assert.deepEqual(cari, []);
 });
 test("log server tidak memuat isi pertanyaan saat kueri gagal", async () => {
     const asli = console.error, log: string[] = []; console.error = (...a: unknown[]) => { log.push(a.join(" ")); };

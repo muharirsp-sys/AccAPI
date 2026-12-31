@@ -1,14 +1,14 @@
 /*
- * Tujuan: Isi 20 keahlian SuPer AI (P1.3): membaca data AccAPI yang SUDAH ada dengan izin dan cakupan akun yang bertanya, lalu menyusun kalimat. Semua angka dihitung di sini
+ * Tujuan: Isi 22 keahlian SuPer AI (P1.3): membaca data AccAPI yang SUDAH ada dengan izin dan cakupan akun yang bertanya, lalu menyusun kalimat. Semua angka dihitung di sini
  *   (Q1139), AI hanya menjelaskan `fakta` yang sudah disamarkan. Data yang tidak terbaca disebut tidak terbaca, bukan nol; data lama diberi peringatan.
  * Caller: ./asisten. Dependensi: lib/form-kontrol/{scope,beranda-sales,stok-db}, lib/kpi-sales-db, lib/kasus/{db,sumber}, lib/promo-persetujuan-db, lib/kas/lihat, lib/dana/lihat, lib/profil-principal/lihat, lib/manajemen/lihat, lib/buku/lihat, lib/periksa/lihat, lib/idempotency-summary,
- *   lib/order-cabang, lib/pemulihan/db, lib/off-program-control/access, ./jelaskan. Main Functions: KERJA, tugasSaya, masihBerhak. Uji: ./super-ai-pg.test.ts.
+ *   lib/order-cabang, lib/pemulihan/db, lib/off-program-control/access, ./{jelaskan,hasil,kegiatan-db,toko}. Main Functions: KERJA, tugasSaya, masihBerhak. Uji: ./super-ai-pg.test.ts.
  * Side Effects: SELECT saja. Tidak memanggil Accurate dan tidak punya jalur tulis.
  */
 import { and, desc, eq, ilike, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { branch, claimSubmission, claimWorkflow, invoiceOutbox, item, offBatch, salesInvoiceCache, syncState } from "@/db/schema";
-import { bolehMenugaskan, canAccessSales, divisiSalesSah, resolveScope } from "@/lib/form-kontrol/scope";
+import { bolehMenugaskan, canAccessSales, divisiSalesSah } from "@/lib/form-kontrol/scope";
 import { muatBeranda } from "@/lib/form-kontrol/beranda-sales";
 import { bacaBarangStok } from "@/lib/form-kontrol/stok-db";
 import { kinerjaSales, rincianSales, type BarisKinerja } from "@/lib/kpi-sales-db";
@@ -40,19 +40,14 @@ import { todayWita } from "@/lib/insentif-payment-date";
 import { sebabGalat } from "@/lib/sebab-galat";
 import { tersedia } from "@/lib/stok/db";
 import { tambahHari } from "@/lib/program-toko/aturan";
-import { rapikan, type Jawaban, type KodeKeahlian } from "./aturan";
-import { faktaDiagnosis, faktaSaran, type Fakta } from "./jelaskan";
+import { rapikan, type KodeKeahlian } from "./aturan";
+import { TANPA_SALES, angka, h, jamWita, langsung, lingkup, rupiah, tanggal, type Hasil, type Konteks } from "./hasil";
+import { kerjaKegiatan } from "./kegiatan-db";
+import { kerjaToko } from "./toko";
+import { faktaDiagnosis, faktaSaran } from "./jelaskan";
 import type { Akun, JejakJawaban } from "./db";
 
-export type Konteks = { akun: Akun; tanya: string; nomor: string[]; halaman: string; /** Parameter alamat halaman; hanya petunjuk, izinnya diperiksa ulang. */ kueri: URLSearchParams; kini: Date };
-export type Hasil = Pick<Jawaban, "kalimat" | "tautan" | "sumber" | "peringatan"> & Partial<Pick<Jawaban, "status" | "tabel" | "kandidat">> & JejakJawaban & { fakta?: Fakta };
-
-const angka = (n: number) => n.toLocaleString("id-ID"), rupiah = (n: number) => `Rp ${Math.round(n).toLocaleString("id-ID")}`;
-const TGL = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }), tanggal = (iso: string) => TGL.format(new Date(`${iso.slice(0, 10)}T00:00:00Z`));
-const JAM = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Makassar" });
-export const jamWita = (d: Date) => `${JAM.format(d)} WITA`;
-const h = (kalimat: string[], x: Partial<Hasil> = {}): Hasil => ({ kalimat, tautan: [], sumber: [], peringatan: [], izin: [], cakupan: [], ...x });
-const langsung = (nama: string, kini: Date) => ({ nama, per: jamWita(kini) });
+export type { Hasil, Konteks } from "./hasil";
 const LAMA_JAM = 24;
 /** Data salinan Accurate: jam terakhir disalin, dan peringatan bila lebih dari sehari. */
 async function salinan(modul: string, nama: string, kini: Date): Promise<Pick<Hasil, "sumber" | "peringatan">> {
@@ -62,7 +57,6 @@ async function salinan(modul: string, nama: string, kini: Date): Promise<Pick<Ha
     return { sumber: [{ nama, per: jamWita(s.pada) }], peringatan: jam >= LAMA_JAM ? [`${nama} terakhir disalin ${jam} jam lalu, bisa jadi sudah berubah.`] : [] };
 }
 const aktorKasus = (a: Akun): Aktor => ({ id: a.id, nama: a.nama, punya: (k) => a.izin.has(k) });
-const lingkup = (a: Akun) => resolveScope({ user: { id: a.id, name: a.nama, role: a.role } });
 const izinDipakai = (a: Akun, kunci: readonly string[]) => kunci.filter((k) => a.izin.has(k)).slice(0, 1);
 /** OFF Program Control: SPV hanya melihat pengajuan buatannya sendiri, sama dengan layarnya. */
 const semuaOff = (a: Akun) => normalizeOffRole(a.role) !== "supervisor";
@@ -130,6 +124,7 @@ export async function tugasSaya(a: Akun, kini = new Date()): Promise<{ tugas: Tu
 const TANPA_RUTE = "Akun Anda tidak punya rute sendiri. Rute tim ada di Supervisor Review.";
 async function kerjaRute(k: Konteks): Promise<Hasil> {
     const s = await lingkup(k.akun), dasar = { izin: ["form_kontrol.view"], sumber: [langsung("Rute JKS, kunjungan, dan nota", k.kini)] };
+    if (!s.salesCode && bolehMenugaskan(s) && /\bkunjungan\b/.test(rapikan(k.tanya))) return kerjaKegiatan(k);
     if (!s.salesCode) return h([TANPA_RUTE], { ...dasar, sumber: [], tautan: [{ label: "Buka Supervisor Review", href: "/supervisor-review" }] });
     const b = await muatBeranda({ salesCode: s.salesCode, salesName: s.salesName ?? s.salesCode, menggantikan: s.menggantikan ?? [] }, todayWita(k.kini)), cakupan = [...new Set([s.salesCode, ...b.berikutnya.map((t) => t.salesCode)])];
     const besok = /\bbesok\b/.test(rapikan(k.tanya)), toko = besok ? b.besok.toko : b.berikutnya, kapan = besok ? tanggal(b.besok.tanggal) : "hari ini", tautan = [{ label: "Buka Form Kontrol", href: "/form-kontrol" }];
@@ -161,23 +156,28 @@ const satuanKpi = { value: rupiah, ao: (n: number) => `${angka(n)} toko`, ec: (n
 const barisKpi = (b: BarisKinerja) => (Object.keys(NAMA_KPI) as (keyof typeof NAMA_KPI)[]).map((x) => [NAMA_KPI[x], satuanKpi[x](b.nyata[x]), b.target[x] === null ? "Belum ada target" : satuanKpi[x](b.target[x]!), b.laju[x] === null ? "-" : `${b.laju[x]}%`]);
 async function kerjaKinerja(k: Konteks): Promise<Hasil> {
     const s = await lingkup(k.akun), hariIni = todayWita(k.kini), tim = bolehMenugaskan(s), kode = tim ? s.allowedSalesCodes : s.salesCode ? [s.salesCode] : [];
-    if (kode?.length === 0) return h(["Akun Anda belum terhubung ke Sales mana pun, jadi pencapaiannya tidak bisa dibaca. Minta Admin memeriksa karyawan yang terhubung ke akun Anda di User dan Izin."], { status: "tidak_tahu" });
+    if (kode?.length === 0) return h([TANPA_SALES], { status: "tidak_tahu" });
     const d = await kinerjaSales(kode, hariIni), baris = d.baris.filter((b) => b.principle), izin = ["form_kontrol.view"], salin = await salinan("sales_invoice", "Faktur Accurate", k.kini);
     const peringatan = [...salin.peringatan, ...(d.fakturTanpaRincian ? [`${angka(d.fakturTanpaRincian)} faktur bulan ini belum punya rincian barang, jadi angkanya masih bisa naik.`] : [])];
+    // Tanpa target resmi, targetnya jumlah target toko di jadwal (owner 22 Des 2026) dan ikut berubah saat jadwal diganti: pembacanya harus tahu.
+    const dariJadwal = (b: readonly BarisKinerja[]) => (b.some((x) => x.targetJks) ? ["Target resmi bulan ini belum diisi, jadi yang dipakai jumlah target toko di jadwal. Angkanya ikut berubah bila jadwal diganti."] : []);
     const tautan = [{ label: tim ? "Lihat Kinerja Sales" : "Buka Form Kontrol", href: "/form-kontrol" }], n = ` ${rapikan(k.tanya)} `;
     const disebut = tim ? baris.filter((b) => n.includes(` ${rapikan(b.salesCode)} `) || rapikan(b.salesName).split(" ").some((x) => x.length >= 4 && n.includes(` ${x} `))) : baris;
     if (tim && disebut.length > 1) return h(["Ada beberapa Sales yang cocok. Pilih salah satu."], { status: "pilih", izin, cakupan: disebut.map((b) => b.salesCode), kandidat: disebut.slice(0, 6).map((b) => ({ label: `${b.salesName} (${b.principle})`, tanya: `Pencapaian ${b.salesCode} bulan ini` })) });
     if (disebut.length >= 1) {
         // Temuan dan sebabnya hanya untuk yang boleh membuka Kinerja Sales (SPV ke atas); Sales mendapat angka yang sama dengan berandanya.
-        const b = disebut[0], temuan = tim ? (await rincianSales(b, null, hariIni, d.fakturTanpaRincian)).temuan : null, status = LABEL_STATUS[b.status.value];
+        const b = disebut[0], tebakan = b.kunjungan?.perkiraan === true, status = LABEL_STATUS[b.status.value];
+        // Jadwal yang sebagian hanya perkiraan (tanggalnya tidak tercatat) tidak dipakai menilai kunjungan orang, juga tidak dikirim sebagai fakta.
+        const temuan = tim ? (await rincianSales(b, null, hariIni, d.fakturTanpaRincian)).temuan.filter((t) => !(tebakan && t.kode === "cakupan")) : null;
         return h([b.target.value === null ? `${b.salesName} belum punya target Value bulan ini.` : `Value ${b.salesName} sampai ${tanggal(d.sampai)}${d.jam ? ` pukul ${d.jam}` : ""}: ${rupiah(b.nyata.value)} dari target ${rupiah(b.target.value)}${status ? `, ${status}` : ""}.`,
-            ...(temuan ? [temuan.length ? `Yang perlu diperiksa dulu: ${temuan[0].judul.toLowerCase()}. ${temuan[0].isi}` : "Tidak ada tanda yang perlu diperiksa dari data bulan ini."] : [])], { izin, cakupan: [b.salesCode], sumber: salin.sumber, peringatan, tautan,
-            tabel: { kolom: ["Ukuran", "Tercapai", "Target", "Pencapaian"], baris: barisKpi(b) }, fakta: temuan ? faktaDiagnosis(b, temuan) : undefined });
+            ...(temuan ? [temuan.length ? `Yang perlu diperiksa dulu: ${temuan[0].judul.toLowerCase()}. ${temuan[0].isi}` : "Tidak ada tanda yang perlu diperiksa dari data bulan ini."] : [])], { izin, cakupan: [b.salesCode], sumber: salin.sumber, tautan,
+            peringatan: [...peringatan, ...dariJadwal([b]), ...(tim && tebakan ? ["Jadwal sebagian tanggal bulan ini tidak tercatat, jadi pemenuhan kunjungannya tidak dinilai."] : [])],
+            tabel: { kolom: ["Ukuran", "Tercapai", "Target", "Pencapaian"], baris: barisKpi(b) }, fakta: temuan ? faktaDiagnosis(tebakan ? { ...b, kunjungan: null } : b, temuan) : undefined });
     }
     const dinilai = baris.filter((b) => b.laju.value !== null).sort((x, y) => x.laju.value! - y.laju.value!), lambat = dinilai.filter((b) => b.status.value === "tertinggal" || b.status.value === "perhatian");
     if (!dinilai.length) return h(["Belum ada Sales dengan target Value bulan ini, jadi pencapaiannya belum bisa dibandingkan."], { izin, cakupan: kode === null ? ["*"] : baris.map((b) => b.salesCode), sumber: salin.sumber, peringatan, tautan });
     return h([`${lambat.length} dari ${dinilai.length} Sales yang punya target pencapaiannya di bawah rencana bulan ini.`, ...(lambat.length ? [`Paling rendah: ${lambat[0].salesName} (${lambat[0].principle}), pencapaian ${lambat[0].laju.value}%. Sebut namanya untuk melihat sebabnya.`] : [])], {
-        izin, cakupan: kode === null ? ["*"] : baris.map((b) => b.salesCode), sumber: salin.sumber, peringatan, tautan,
+        izin, cakupan: kode === null ? ["*"] : baris.map((b) => b.salesCode), sumber: salin.sumber, peringatan: [...peringatan, ...dariJadwal(dinilai)], tautan,
         tabel: { kolom: ["Sales", "Principal", "Pencapaian", "Tercapai"], baris: dinilai.slice(0, 5).map((b) => [b.salesName, b.principle, `${b.laju.value}%`, rupiah(b.nyata.value)]) } });
 }
 
@@ -424,5 +424,5 @@ async function kerjaTugas(k: Konteks): Promise<Hasil> {
         fakta: { tugas: "Jelaskan urutan mengerjakannya dan akibatnya bila ditunda.", ganti: {}, fakta: { pekerjaan: t.tugas.map((x) => ({ jenis: x.jenis, jumlah: x.jumlah })) }, cadangan: t.tugas.slice(0, 5).map((x) => `${isi(x)}.`) } });
 }
 
-export const KERJA: Record<KodeKeahlian, (k: Konteks) => Promise<Hasil>> = { tugas: kerjaTugas, rute: kerjaRute, saran_order: kerjaSaranOrder, kinerja: kerjaKinerja, faktur: kerjaFaktur, order_tertahan: kerjaOrderTertahan, antrean: kerjaAntrean,
+export const KERJA: Record<KodeKeahlian, (k: Konteks) => Promise<Hasil>> = { tugas: kerjaTugas, rute: kerjaRute, toko: kerjaToko, saran_order: kerjaSaranOrder, kegiatan: kerjaKegiatan, kinerja: kerjaKinerja, faktur: kerjaFaktur, order_tertahan: kerjaOrderTertahan, antrean: kerjaAntrean,
     kasus: kerjaKasus, barang: kerjaBarang, pengajuan_off: kerjaPengajuanOff, klaim: kerjaKlaim, promo: kerjaPromo, pelunasan: kerjaPelunasan, kas: kerjaKas, dana: kerjaDana, principal: kerjaPrincipal, laba: kerjaLaba, buku: kerjaBuku, periksa: kerjaPeriksa, gangguan: kerjaGangguan };

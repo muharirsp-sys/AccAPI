@@ -164,6 +164,45 @@ test("PG pencapaian: Sales mendapat angkanya sendiri, temuan dan sebabnya hanya 
     assert.deepEqual([s.cakupan, p.cakupan], [["S-UJI"], ["S-UJI"]]); assert.equal(s.kalimat[0], p.kalimat[0]); assert.deepEqual(s.tabel, p.tabel);
     assert.deepEqual([s.kalimat.length, s.fakta, p.kalimat.length, Boolean(p.fakta)], [1, undefined, 2, true]);
 });
+test("PG kerja harian: hitungan per toko, jadwal, dan cakupan; jadwal yang diganti hari itu tidak dinilai", { skip }, async () => {
+    // KINI = Rabu 23 Des 2026 10.00 WITA. Tabel kerja harian hanya diisi uji ini dan uji cari toko, jadi dibersihkan di sini.
+    const isi = async (ubahJks = "2026-12-01") => {
+        await pool.query("TRUNCATE sales_profile, jks_master, ao_control_daily, kunjungan_luar_rute, rencana_kunjungan_hari, kalender_kerja");
+        await pool.query(`INSERT INTO sales_profile (id, user_id, sales_code, sales_name, principle, branch, channel, sumber_order, spv_name, accurate_linked, created_at, updated_at) SELECT 'kh' || n, CASE WHEN n = 1 THEN 'a1' ELSE 'kosong' || n END, 'S-KH' || n, 'SALES KH' || n, 'PRINCIPLE A', 'CABANG', 'GT', 'accapi', CASE WHEN n = 3 THEN 'SPV LAIN' ELSE 'SPV UJI' END, false, now(), now() FROM generate_series(1, 3) n`);
+        // Tiap Sales 5 toko setiap Rabu dan 1 toko Kamis; nama toko pertama dipakai uji cari toko.
+        await pool.query(`INSERT INTO jks_master (id, sales_code, sales_name, cust_code, cust_name, hari_kunjungan, minggu_pattern, principle, channel, visit_frequency, is_active, created_at, updated_at) SELECT 'j' || s || t, 'S-KH' || s, 'SALES KH' || s, 'C-T' || s || t, CASE t WHEN 1 THEN 'SINAR JAYA ' || s || ', UD' WHEN 2 THEN 'NOOR JAYA ' || s ELSE 'TOKO UJI ' || s || t END, CASE WHEN t = 6 THEN 'Kamis' ELSE 'Selasa, Rabu' END, 'all', 'PRINCIPLE A', 'GT', 1, true, now(), $1::timestamp FROM generate_series(1, 3) s, generate_series(1, 6) t`, [ubahJks]);
+        const ao = (id: string, sales: number, toko: string, tgl: string, x: Record<string, unknown> = {}) => { const k = { id, sales_code: `S-KH${sales}`, cust_code: toko, principle: "PRINCIPLE A", date: tgl, period_month: 12, period_year: 2026, status: "ordered", checkin_at: `${tgl} 01:00:00`, checkout_at: `${tgl} 01:10:00`, created_at: tgl, updated_at: tgl, auto_matched: false, source: "manual", ...x }; return pool.query(`INSERT INTO ao_control_daily (${Object.keys(k).join(", ")}) VALUES (${Object.keys(k).map((_, i) => `$${i + 1}`).join(", ")})`, Object.values(k)); };
+        await ao("v1", 1, "C-T11", "2026-12-23", { tagih_status: "tertagih", tagih_nominal: 250000 }); await ao("v1b", 1, "C-T11", "2026-12-23", { principle: "PRINCIPLE B", status: "not_visited" }); // principal kedua di toko yang sama = kunjungan yang sama
+        await ao("v2", 1, "C-T12", "2026-12-23", { status: "not_order", no_order_reason_code: "R01", checkout_at: "2026-12-23 01:02:00", tagih_status: "tidak_tertagih", tagih_alasan: "JANJI_BAYAR" }); await ao("v3", 1, "C-LUAR", "2026-12-23", { status: "not_visited", checkout_at: null });
+        await pool.query(`INSERT INTO kunjungan_luar_rute (id, sales_code, principle, tanggal, cust_code, cust_name, dibuat_oleh, dibuat_pada, konfirmasi) VALUES ('l1', 'S-KH1', 'PRINCIPLE A', '2026-12-23', 'C-LUAR', 'TOKO LUAR', 'a1', now(), 'menunggu')`);
+        await ao("v4", 3, "C-T31", "2026-12-23"); await ao("v5", 2, "C-T21", "2026-12-22"); await ao("v6", 1, "C-T13", "2026-12-23", { status: "priority", checkin_at: null, checkout_at: null }); // bintang tanpa check-in bukan kunjungan
+        await pool.query(`INSERT INTO rencana_kunjungan_hari (tanggal, sales_code, principle, toko, terjadwal, target) SELECT '2026-12-22', 'S-KH' || n, 'PRINCIPLE A', 6, 5, 0 FROM generate_series(1, 3) n`);
+    };
+    const sales = akun("a1", "Sales", "form_kontrol.view"), spv: Akun = { ...akun("s1", "SPV", "form_kontrol.view"), nama: "SPV UJI", role: "spv" }, admin1: Akun = { ...akun("m1", "Admin", "form_kontrol.view"), role: "admin" };
+    await isi();
+    const p = await tanya(spv, "kegiatan", "Analisa hasil kerja sales selama 2 hari ini");
+    assert.deepEqual(p.tabel!.baris, [["22 Des 2026", "1 dari 2", "1", "1 dari 10 (10%)", "1 (100%)", "Rp 0"], ["23 Des 2026", "1 dari 2", "3", "2 dari 10 (20%)", "1 (33%)", "Rp 250.000"]]);
+    assert.deepEqual([p.cakupan, p.peringatan], [["S-KH1", "S-KH2"], []]); assert.match(p.kalimat[1], /^1 Sales belum check-in hari ini\./); assert.equal(await k.masihBerhak(sales, p), false, "jawaban tim tidak terbuka untuk Sales");
+    assert.deepEqual((await tanya(spv, "kegiatan", "siapa yang belum check in")).tabel!.baris, [["SALES KH2 (S-KH2)", "SPV UJI", "5"]]);
+    const s = await tanya(sales, "kegiatan", "hasil kerja saya hari ini"); assert.deepEqual([s.cakupan, s.tabel!.baris], [["S-KH1"], [["23 Des 2026", "3", "2 dari 5 (40%)", "1 (33%)", "Rp 250.000"]]]);
+    const a = await tanya(admin1, "kegiatan", "hasil kerja sales hari ini"); assert.deepEqual(a.cakupan, ["*"]); assert.match(a.kalimat[0], /2 dari 3 Sales check-in, 4 kunjungan, dan 2 di antaranya order/);
+    const satu = await tanya(admin1, "kegiatan", "hasil kerja S-KH3 hari ini"); assert.deepEqual(satu.cakupan, ["S-KH3"]); assert.match(satu.kalimat[0], /\(SALES KH3, S-KH3\): 1 kunjungan/);
+    assert.match((await tanya(spv, "rute", "kunjungan hari ini")).kalimat[0], /1 dari 2 Sales check-in/, "atasan tanpa rute sendiri mendapat kunjungan timnya");
+    // Jadwal diimpor 22 Des 17.30 WITA: rencana 22 Des yang tercatat malamnya sudah jadwal baru. Impor sebelum 08.00 WITA masih jadwal hari itu.
+    await isi("2026-12-22 09:30:00"); const g = await tanya(spv, "kegiatan", "hasil kerja sales 2 hari ini"); assert.deepEqual(g.tabel!.baris.map((b) => b[3]), ["Tidak dihitung", "2 dari 10 (20%)"]); assert.match(g.peringatan[0], /Jadwal 22 Des 2026 diganti/);
+    await isi("2026-12-21 23:00:00"); assert.equal((await tanya(spv, "kegiatan", "hasil kerja sales kemarin")).tabel!.baris[0][3], "1 dari 10 (10%)");
+    await pool.query(`INSERT INTO kalender_kerja (tanggal, principle, kerja, keterangan, dibuat_oleh) VALUES ('2026-12-23', '', false, 'Libur uji', 'uji')`); assert.match((await tanya(spv, "kegiatan", "siapa yang belum check in")).kalimat[0], /tidak ada jadwal kunjungan/);
+});
+test("PG cari toko: hanya jadwal sendiri, kata pendek harus utuh, dan kunjungannya bisa dibuka bila ada di rute", { skip }, async () => {
+    const sales = akun("a1", "Sales", "form_kontrol.view"), spv: Akun = { ...akun("s1", "SPV", "form_kontrol.view"), nama: "SPV UJI", role: "spv" }; // data dari uji kerja harian di atas
+    const satu = await tanya(sales, "toko", "ud sinar jaya"); assert.match(satu.kalimat[0], /^SINAR JAYA 1, UD \(C-T11\) sudah selesai dikunjungi hari ini\.$/); assert.equal(satu.tautan[0].href, "/form-kontrol/visit/C-T11?salesCode=S-KH1&principle=PRINCIPLE+A&date=2026-12-23"); assert.deepEqual(satu.cakupan, ["S-KH1"]);
+    const banyak = await tanya(sales, "toko", "jaya"); assert.deepEqual([banyak.status, banyak.kandidat!.map((x) => x.tanya)], ["pilih", ["Cari toko C-T12", "Cari toko C-T11"]]); assert.match((await tanya(sales, "toko", "Cari toko C-T12")).kalimat[0], /^NOOR JAYA 1 \(C-T12\) sudah selesai/);
+    const lain = await tanya(sales, "toko", "toko uji 16"); assert.match(lain.kalimat[0], /tidak ada di rute hari ini\. Jadwalnya Kamis, setiap minggu\.$/); assert.match(lain.kalimat[1], /Tambah toko luar rute/); assert.equal(lain.tautan.length, 1);
+    for (const x of ["noo", "sinar jaya 2", "100%", "a_b' OR 1=1"]) assert.equal((await tanya(sales, "toko", x)).status, "tidak_tahu", x);
+    assert.equal((await tanya(sales, "toko", "Cari toko di jadwal saya")).status, "pilih");
+    const t = await tanya(spv, "toko", "sinar jaya 2"); assert.deepEqual([t.kalimat, t.tabel!.baris], [["SINAR JAYA 2, UD (C-T21) ada di jadwal 1 Sales."], [["SALES KH2 (S-KH2)", "PRINCIPLE A", "Selasa, Rabu, setiap minggu"]]]);
+    assert.equal((await tanya(spv, "toko", "sinar jaya 3")).status, "tidak_tahu", "toko tim lain tidak terlihat");
+});
 test("PG laporan jawaban: isi jawaban tertutup bagi pemeriksa tanpa izin datanya", { skip }, async () => {
     await d.kirimUmpan(A, { nilai: "keliru", keahlian: "faktur", pertanyaan: "INV-1 lunas?", jawaban: "RAHASIA Rp 150.000", catatan: "Sudah dibayar" });
     const [lihat] = await d.daftarUmpan(B), [tutup] = await d.daftarUmpan(akun("c1", "Panduan", "super_ai.panduan"));
