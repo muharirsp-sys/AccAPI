@@ -1,5 +1,5 @@
 /* NOO (toko baru dari kunjungan salesman, owner 13 Okt 2026) TANPA DB: aturan isian (NIK 16 angka, HP seluler Indonesia kanonik, GPS wajib),
- * NIK tersamar, kode NOO, matriks hak (owner P2 + 13 Okt malam: SPV tim, SM pengganti, grup Admin lihat KTP & setujui; HANYA grup Admin
+ * NIK tersamar, kode NOO, matriks hak (owner P2 + 13 Okt malam: SPV tim, SM pengganti lihat KTP & setujui, sejak 29 Des 2026 Admin tidak menyetujui di tahap SPV; HANYA grup Admin
  * menautkan; Manager & Admin Sales melihat tanpa KTP), galat per isian, dan pengolah foto (PNG beralfa → latar putih, batas 40 MP). Perilaku route ASLI pada Postgres = lib/form-kontrol/noo-pg.test.ts. Data contoh generik. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -90,7 +90,7 @@ const MANAGER_LIHAT = akses("manager", ["view"]);
 const TAX = akses("manager", ["view", "noo_pajak"], { allowed: [] });
 const noo = (status: string, dibuatOleh = "u-s01", ditolakTahap: string | null = null) => ({ salesCode: "S-01", dibuatOleh, status, ditolakTahap });
 
-test("hakNoo: baca/putuskan/ktp/tautkan/kunjungi per peran (SPV tim, SM pengganti, Admin: KTP & setujui; hanya Admin menautkan; Manager/Admin Sales lihat)", () => {
+test("hakNoo: baca/putuskan/ktp/tautkan/kunjungi per peran (SPV tim, SM pengganti: KTP & setujui; Admin: KTP, dan hanya Admin menautkan; Manager/Admin Sales lihat)", () => {
     const h = (a: AksesNoo, status = "menunggu_spv", oleh?: string) => hakNoo(a, noo(status, oleh));
     assert.deepEqual(h(SALES), { baca: true, putuskan: false, pajak: false, ktp: true, tautkan: false, kunjungi: true }, "pengaju selama menunggu: KTP sendiri");
     assert.deepEqual(h(SALES, "disetujui"), { baca: true, putuskan: false, pajak: false, ktp: false, tautkan: false, kunjungi: true }, "sesudah disetujui: KTP tertutup");
@@ -100,7 +100,7 @@ test("hakNoo: baca/putuskan/ktp/tautkan/kunjungi per peran (SPV tim, SM penggant
     assert.deepEqual(h(SPV_LAIN), { baca: false, putuskan: false, pajak: false, ktp: false, tautkan: false, kunjungi: false }, "SPV tim lain: tidak terlihat");
     assert.deepEqual(h(SM), { baca: true, putuskan: true, pajak: false, ktp: true, tautkan: false, kunjungi: false }, "SM pengganti: setujui + KTP (owner 13 Okt malam)");
     assert.equal(hakNoo(SM, { salesCode: "S-09", dibuatOleh: "u-x", status: "menunggu_spv", ditolakTahap: null }).ktp, false, "SM: KTP hanya NOO di bawah SPV bawahannya");
-    assert.deepEqual(h(ADMIN), { baca: true, putuskan: true, pajak: false, ktp: true, tautkan: false, kunjungi: false });
+    assert.deepEqual(h(ADMIN), { baca: true, putuskan: false, pajak: false, ktp: true, tautkan: false, kunjungi: false }, "Admin tidak menggantikan SPV (owner 29 Des 2026)");
     assert.deepEqual(h(ADMIN, "disetujui"), { baca: true, putuskan: false, pajak: false, ktp: true, tautkan: true, kunjungi: false });
     assert.deepEqual(h(ADMIN_SALES, "disetujui"), { baca: true, putuskan: false, pajak: false, ktp: false, tautkan: false, kunjungi: false }, "Admin Sales: tanpa KTP, tidak menautkan");
     assert.deepEqual(h(MANAGER, "disetujui"), { baca: true, putuskan: false, pajak: false, ktp: false, tautkan: false, kunjungi: false }, "Manager: lihat saja (manage bukan tautkan)");

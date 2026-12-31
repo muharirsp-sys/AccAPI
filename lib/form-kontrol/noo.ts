@@ -1,13 +1,13 @@
 /*
  * Tujuan: NOO — toko baru dari kunjungan salesman (owner 13 Okt 2026; brief scratch/fiori-redesign/briefs/NOO-brief-toko-baru.md). Salesman
  *   mengajukan toko yang BELUM ada di Accurate (toko + pemilik + KTP + foto + GPS) → kunjungan hari ini bertanda NOO (baris kunjungan_luar_rute
- *   biasa, cust_code = kode NOO). Owner 29 Des 2026: toko yang tampak sama ditunjukkan dulu ke Sales → SPV tim / SM di atasnya / grup Admin memeriksa →
+ *   biasa, cust_code = kode NOO). Owner 29 Des 2026: toko yang tampak sama ditunjukkan dulu ke Sales → SPV tim / SM di atasnya memeriksa (KTP wajib dibuka) →
  *   Tax memeriksa KTP → Admin mendaftarkan ke Accurate (lib/toko-baru/daftar) atau menghubungkan pelanggan yang didaftarkan manual → terdaftar.
  *   Tiap tahap bisa menolak dengan alasan. Berkas ini sendiri tidak menulis ke Accurate.
  * Caller: app/api/form-kontrol/noo/** (route), ./tulis.ts (galatOrderNoo).
  * Dependensi: db (noo_toko, kunjungan_luar_rute, customer, sales_profile, kontrol_audit_log), ./scope (canAccessSales), ./db (computeGpsFlag),
  *   ./uploads (NOO_DIR, olahFoto, labelWaktu), ./noo-aturan, lib/order-cabang (GalatOrder, polaLike), lib/toko-baru/{cek,daftar}.
- * Main Functions: hakNoo, bolehBacaNoo, tampilanNoo, buatNoo, daftarNoo, ambilNoo, putuskanNoo, putuskanPajak, tolakAdmin, tautkanNoo, kunjungiNoo, lihatKtp,
+ * Main Functions: hakNoo, bolehTolakSpv, bolehBacaNoo, tampilanNoo, buatNoo, daftarNoo, ambilNoo, putuskanNoo, putuskanPajak, tolakAdmin, tautkanNoo, kunjungiNoo, lihatKtp,
  *   bacaFotoToko, saranPelanggan, galatOrderNoo.
  * Side Effects: INSERT/UPDATE noo_toko, INSERT kunjungan_luar_rute, INSERT kontrol_audit_log (entity `noo`; `lihat_ktp` tiap KTP dibuka);
  *   tulis/baca/unlink berkas di NOO_DIR (data/private/noo). Tidak pernah DELETE baris.
@@ -65,7 +65,7 @@ export const bolehDaftarNoo = (a: AksesNoo, salesCode: string) => a.perms.has(KU
 
 /**
  * Hak atas SATU NOO (owner 13 Okt P2 + keputusan 13 Okt malam):
- *   putuskan = noo_setujui + dapat membaca + bukan akun salesman (SPV tim, SM atas SPV bawahannya, grup Admin) + bukan pembuatnya + menunggu;
+ *   putuskan = noo_setujui + dapat membaca + akun SPV tim atau SM atas SPV bawahannya + bukan pembuatnya + menunggu. Admin tidak menggantikan SPV (owner 29 Des 2026: "pastikan spv harus periksa");
  *   pajak    = form_kontrol.noo_pajak (grup Tax) + bukan akun salesman + bukan pembuatnya + menunggu_tax;
  *   ktp      = noo_ktp (grup Admin) · grup Tax sesudah lolos SPV · SPV/SM pemegang noo_setujui untuk timnya (SM = pengganti, atas SPV bawahannya) · salesman pembuat SELAMA
  *              menunggu_spv. Admin Sales dan Manager TIDAK;
@@ -75,17 +75,21 @@ export const bolehDaftarNoo = (a: AksesNoo, salesCode: string) => a.perms.has(KU
  */
 export function hakNoo(a: AksesNoo, r: Pick<BarisNoo, "salesCode" | "dibuatOleh" | "status" | "ditolakTahap">) {
     const baca = bolehBacaNoo(a, r);
-    const bukanSalesman = !a.scope.salesCode;
+    const bukanSalesman = !a.scope.salesCode, atasan = a.scope.role === "spv" || a.scope.role === "sm";
     return {
         baca,
-        putuskan: baca && bukanSalesman && a.perms.has(KUNCI.setujui) && r.dibuatOleh !== a.userId && r.status === "menunggu_spv",
+        putuskan: baca && atasan && a.perms.has(KUNCI.setujui) && r.dibuatOleh !== a.userId && r.status === "menunggu_spv",
         pajak: baca && bukanSalesman && a.perms.has(KUNCI.pajak) && r.dibuatOleh !== a.userId && r.status === "menunggu_tax",
-        ktp: baca && (a.perms.has(KUNCI.ktp) || (a.perms.has(KUNCI.pajak) && lolosSpv(r)) || ((a.scope.role === "spv" || a.scope.role === "sm") && a.perms.has(KUNCI.setujui))
+        ktp: baca && (a.perms.has(KUNCI.ktp) || (a.perms.has(KUNCI.pajak) && lolosSpv(r)) || (atasan && a.perms.has(KUNCI.setujui))
             || (r.dibuatOleh === a.userId && r.status === "menunggu_spv")),
         tautkan: baca && bukanSalesman && a.perms.has(KUNCI.tautkan) && r.status === "disetujui",
         kunjungi: Boolean(a.scope.salesCode) && a.scope.salesCode === r.salesCode && r.status !== "ditolak" && r.status !== "terdaftar",
     };
 }
+
+/** Menolak di tahap SPV: SPV/SM, juga Admin, supaya pengajuan Sales yang belum punya SPV aktif tidak tertahan selamanya. Menyetujui tetap hanya SPV/SM (hakNoo). */
+export const bolehTolakSpv = (a: AksesNoo, r: Pick<BarisNoo, "salesCode" | "dibuatOleh" | "status" | "ditolakTahap">) =>
+    bolehBacaNoo(a, r) && !a.scope.salesCode && a.perms.has(KUNCI.setujui) && r.dibuatOleh !== a.userId && r.status === "menunggu_spv";
 
 // ---------------------------------------------------------------- tampilan (TANPA NIK)
 
@@ -110,7 +114,7 @@ export function tampilanNoo(r: BarisTampil, a: AksesNoo, rinci = false) {
         diputuskanOlehNama: r.diputuskanOlehNama, diputuskanPada: r.diputuskanPada, alasanTolak: r.alasanTolak,
         kota: r.kota, pajakOlehNama: r.pajakOlehNama, pajakPada: r.pajakPada, ditolakTahap: r.ditolakTahap, ditolakOlehNama: r.ditolakOlehNama, ditolakPada: r.ditolakPada,
         customerNo: r.customerNo, ditautkanOlehNama: r.ditautkanOlehNama, ditautkanPada: r.ditautkanPada,
-        boleh: { putuskan: h.putuskan, pajak: h.pajak, ktp: h.ktp, tautkan: h.tautkan, kunjungi: h.kunjungi },
+        boleh: { putuskan: h.putuskan, tolak: bolehTolakSpv(a, r), pajak: h.pajak, ktp: h.ktp, tautkan: h.tautkan, kunjungi: h.kunjungi },
     };
     if (!rinci) return ringkas;
     return {
@@ -329,7 +333,7 @@ const TIDAK_ADA = galat(404, "NOO_TIDAK_ADA", "Pengajuan toko baru ini tidak dit
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Tahap = "spv" | "tax" | "admin";
 const TAHAP: Record<Tahap, { status: StatusNoo; hak: "putuskan" | "pajak" | "tautkan"; lanjut: StatusNoo; siapa: string }> = {
-    spv: { status: "menunggu_spv", hak: "putuskan", lanjut: "menunggu_tax", siapa: "SPV tim, SM di atasnya, atau Admin" },
+    spv: { status: "menunggu_spv", hak: "putuskan", lanjut: "menunggu_tax", siapa: "SPV tim, atau SM di atasnya" },
     tax: { status: "menunggu_tax", hak: "pajak", lanjut: "disetujui", siapa: "tim Tax" },
     admin: { status: "disetujui", hak: "tautkan", lanjut: "terdaftar", siapa: "Admin" },
 };
@@ -348,7 +352,7 @@ function putuskan(d: Putusan, tahap: Tahap, periksa: (r: BarisNoo, tx: Tx) => Pr
             const oleh = r.ditolakOlehNama ?? r.ditautkanOlehNama ?? r.pajakOlehNama ?? r.diputuskanOlehNama;
             return galat(409, "SUDAH_DIPUTUSKAN", `${r.kode} ${r.namaToko} sekarang berstatus "${LABEL_STATUS_NOO[r.status as StatusNoo]}"${oleh ? `, terakhir oleh ${oleh}` : ""}. Muat ulang daftarnya.`);
         }
-        if (!hakNoo(d.a, r)[t.hak]) {
+        if (!(tahap === "spv" && d.keputusan === "tolak" ? bolehTolakSpv(d.a, r) : hakNoo(d.a, r)[t.hak])) {
             return galat(403, "BUKAN_PEMUTUS", r.dibuatOleh === d.a.userId ? "Anda tidak bisa memutuskan pengajuan Anda sendiri."
                 : `Akun Anda tidak berhak memutuskan toko baru ini. Yang bisa: ${t.siapa}.`);
         }
@@ -369,11 +373,20 @@ function putuskan(d: Putusan, tahap: Tahap, periksa: (r: BarisNoo, tx: Tx) => Pr
     });
 }
 
+/** Foto KTP pernah dibuka akun ini (audit `lihat_ktp`); syarat menyetujui di tahap SPV dan Tax. */
+async function sudahBukaKtp(tx: Tx, nooId: string, userId: string): Promise<boolean> {
+    const [buka] = await tx.select({ id: kontrolAuditLog.id }).from(kontrolAuditLog)
+        .where(and(eq(kontrolAuditLog.entity, "noo"), eq(kontrolAuditLog.entityId, nooId), eq(kontrolAuditLog.action, "lihat_ktp"), eq(kontrolAuditLog.actorId, userId))).limit(1);
+    return Boolean(buka);
+}
+const KTP_BELUM_DIBUKA = galat(409, "KTP_BELUM_DIBUKA", "Buka foto KTP-nya dulu sebelum menyetujui.");
+
 /**
- * SPV tim, SM di atasnya, atau Admin. Menyetujui hanya dengan semua butir pemeriksaan (BUTIR_SPV). Pengajuan bertanda duplikat ("pemilik sama") hanya disetujui
+ * SPV tim, atau SM di atasnya. Menyetujui hanya sesudah KTP-nya dibuka dan dengan semua butir pemeriksaan (BUTIR_SPV). Pengajuan bertanda duplikat ("pemilik sama") hanya disetujui
  * dengan `konfirmasiPemilikSama` eksplisit (409 KONFIRMASI_DUPLIKAT_WAJIB; CHECK noo_toko_duplikat menjaga hal yang sama di DB); tolak tetap bisa.
  */
-export const putuskanNoo = (d: Putusan & { konfirmasiPemilikSama: boolean; butir: unknown }) => putuskan(d, "spv", async (r) => {
+export const putuskanNoo = (d: Putusan & { konfirmasiPemilikSama: boolean; butir: unknown }) => putuskan(d, "spv", async (r, tx) => {
+    if (!(await sudahBukaKtp(tx, r.id, d.a.userId))) return KTP_BELUM_DIBUKA;
     if (!butirLengkap(BUTIR_SPV, d.butir)) return galat(400, "BELUM_DIPERIKSA", "Centang semua yang sudah Anda periksa sebelum menyetujui.");
     if (r.duplikatDengan && !d.konfirmasiPemilikSama) {
         return galat(409, "KONFIRMASI_DUPLIKAT_WAJIB", `${r.kode} memakai KTP atau nomor HP yang sama dengan ${r.duplikatDengan}. Centang konfirmasi "pemilik toko memang sama" untuk menyetujui, atau tolak.`);
@@ -390,9 +403,7 @@ export async function putuskanPajak(d: Putusan & { butir: unknown; nik: unknown;
     // Accurate ditanya sebelum barisnya dikunci, supaya jawaban yang lambat tidak menahan basis data.
     const ktp = nik && d.keputusan === "setujui" ? await pemakaiNik(nik, d.acc, d.id) : null;
     return putuskan(d, "tax", async (r, tx) => {
-        const [buka] = await tx.select({ id: kontrolAuditLog.id }).from(kontrolAuditLog)
-            .where(and(eq(kontrolAuditLog.entity, "noo"), eq(kontrolAuditLog.entityId, r.id), eq(kontrolAuditLog.action, "lihat_ktp"), eq(kontrolAuditLog.actorId, d.a.userId))).limit(1);
-        if (!buka) return galat(409, "KTP_BELUM_DIBUKA", "Buka foto KTP-nya dulu sebelum menyetujui.");
+        if (!(await sudahBukaKtp(tx, r.id, d.a.userId))) return KTP_BELUM_DIBUKA;
         if (!butirLengkap(BUTIR_TAX, d.butir)) return galat(400, "BELUM_DIPERIKSA", "Centang semua yang sudah Anda periksa sebelum menyetujui.");
         const namaKtp = teks(d.namaKtp, 120), alamatKtp = teks(d.alamatKtp, 300);
         if (!nik || !ktp) return galat(400, "NIK_TIDAK_SAH", "NIK harus tepat 16 angka sesuai KTP.");

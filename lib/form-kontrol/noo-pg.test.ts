@@ -116,7 +116,9 @@ const aksi = async (u: string, id: string, isi: Record<string, unknown>) =>
 const lihatKtp = async (u: string, id: string) => jawab(await sebagai(u, () => m.ktp.POST(req(`/api/form-kontrol/noo/${id}/ktp`, "POST"), ctx(id))));
 const fotoToko = async (u: string, id: string) => jawab(await sebagai(u, () => m.foto.GET(req(`/api/form-kontrol/noo/${id}/foto-toko`), ctx(id))));
 const BUTIR_SPV = ["lokasi", "pemilik", "baru"], BUTIR_TAX = ["cocok", "jelas"];
-const setujui = (u: string, id: string, isi: Record<string, unknown> = {}) => aksi(u, id, { aksi: "setujui", butir: BUTIR_SPV, ...isi });
+const setujuiSaja = (u: string, id: string, isi: Record<string, unknown> = {}) => aksi(u, id, { aksi: "setujui", butir: BUTIR_SPV, ...isi });
+/** SPV membuka KTP-nya dulu, lalu menyetujui. */
+const setujui = async (u: string, id: string, isi: Record<string, unknown> = {}) => { await lihatKtp(u, id); return setujuiSaja(u, id, isi); };
 const setujuiTax = async (id: string, isi: Record<string, unknown> = {}) => {
     const k = await lihatKtp("u-tax", id);
     return aksi("u-tax", id, { aksi: "setujui_tax", butir: BUTIR_TAX, nik: k.body.nik, namaKtp: k.body.namaKtp, alamatKtp: k.body.alamatKtp, ...isi });
@@ -387,7 +389,7 @@ test("cakupan per peran: daftar/rincian/foto toko — salesman miliknya, SPV/SM 
     const mgr = await rinci("u-mgr", ID_A);
     assert.equal(mgr.status, 200, mgr.teks);
     tanpaNik(mgr.teks, NIK_A);
-    assert.deepEqual((mgr.body.row as { boleh: unknown }).boleh, { putuskan: false, pajak: false, ktp: false, tautkan: false, kunjungi: false }, "Manager: lihat saja");
+    assert.deepEqual((mgr.body.row as { boleh: unknown }).boleh, { putuskan: false, tolak: false, pajak: false, ktp: false, tautkan: false, kunjungi: false }, "Manager: lihat saja");
     for (const [u, id] of [["u-spvb", ID_A], ["u-slb", ID_A], ["u-vw", ID_A], ["u-sla", ID_B]] as const) {
         assert.deepEqual([(await rinci(u, id)).status, (await rinci(u, id)).body.kode], [404, "NOO_TIDAK_ADA"], `${u} -> ${id}`);
     }
@@ -439,7 +441,10 @@ test("keputusan: salesman/SPV lain/pengaju ditolak; tolak wajib alasan; duplikat
     assert.deepEqual(kode(await aksi("u-spvb", ID_A, { aksi: "setujui" })), [404, "NOO_TIDAK_ADA"]);
     assert.deepEqual(kode(await aksi("u-spva", ID_A, { aksi: "tolak", alasan: "  " })), [400, "ALASAN_WAJIB"]);
     assert.deepEqual(kode(await aksi("u-spva", ID_A, { aksi: "lain" })), [400, "AKSI_TIDAK_DIKENAL"]);
-    // Owner 29 Des 2026: SPV harus memeriksa; tanpa semua butirnya tidak bisa menyetujui.
+    // Owner 29 Des 2026: SPV harus memeriksa; tanpa membuka KTP dan mencentang semua butirnya tidak bisa menyetujui.
+    await pool.query(`DELETE FROM kontrol_audit_log WHERE entity = 'noo' AND action = 'lihat_ktp' AND actor_id = 'u-spvb'`);
+    assert.deepEqual(kode(await setujuiSaja("u-spvb", ID_DUP, { konfirmasiPemilikSama: true })), [409, "KTP_BELUM_DIBUKA"]);
+    assert.equal((await lihatKtp("u-spvb", ID_DUP)).status, 200);
     for (const butir of [undefined, [], ["lokasi", "baru"]]) assert.deepEqual(kode(await aksi("u-spvb", ID_DUP, { aksi: "setujui", butir, konfirmasiPemilikSama: true })), [400, "BELUM_DIPERIKSA"]);
     // Duplikat: tanpa konfirmasi 409; DB juga menolak jalan pintas.
     assert.deepEqual(kode(await setujui("u-spvb", ID_DUP)), [409, "KONFIRMASI_DUPLIKAT_WAJIB"]);
@@ -469,20 +474,28 @@ test("keputusan: salesman/SPV lain/pengaju ditolak; tolak wajib alasan; duplikat
     // Sesudah diputuskan: pengaju tidak lagi melihat KTP; SPV tim masih.
     assert.equal((await lihatKtp("u-sla", ID_A)).body.kode, "KTP_TIDAK_BOLEH");
     assert.equal((await lihatKtp("u-spva", ID_A)).status, 200);
-    // Admin (grup) boleh menyetujui; tolak NOO B oleh SPV B dengan alasan.
+    // Tolak NOO B oleh SPV B dengan alasan.
     const t = await aksi("u-spvb", ID_B, { aksi: "tolak", alasan: "Toko ternyata cabang pelanggan lama." });
     assert.deepEqual([t.status, (t.body.row as Record<string, unknown>).status, (t.body.row as Record<string, unknown>).alasanTolak], [200, "ditolak", "Toko ternyata cabang pelanggan lama."]);
     assert.deepEqual(kode(await setujui("u-admin", ID_B)), [409, "SUDAH_DIPUTUSKAN"]);
 });
 
-test("NIK dari NOO ditolak boleh dipakai lagi tanpa tanda; Admin grup menyetujui; pengaju tak memutuskan sendiri", { skip: pgSkip }, async () => {
+test("NIK dari NOO ditolak boleh dipakai lagi tanpa tanda; Admin tidak bisa menggantikan SPV; pengaju tak memutuskan sendiri", { skip: pgSkip }, async () => {
     const { f, id } = formNoo({ salesCode: "M-SLC", principle: "CABANG A", namaToko: "TOKO BARU C", nik: NIK_B, noHp: "081311112222" });
     const c = await ajukan("u-slc", f);
     assert.equal(c.status, 201, c.teks);
     assert.equal((c.body.row as Record<string, unknown>).duplikatDengan, null, "NOO B ditolak tidak dihitung ganda");
-    const s = await setujui("u-admin", id);
+    assert.deepEqual(tolakHalus(await setujui("u-admin", id)), [403, "BUKAN_PEMUTUS"]);
+    assert.equal((await aksi("u-slc", id, { aksi: "tolak", alasan: "Dicoba Sales." })).status, 403);
+    // Sales tanpa SPV aktif: Admin melihat jalan keluarnya (menolak), jadi pengajuan tidak tertahan selamanya.
+    const boleh = ((await rinci("u-admin", id)).body.row as { boleh: Record<string, boolean> }).boleh;
+    assert.deepEqual([boleh.putuskan, boleh.tolak], [false, true]);
+    const { f: f2, id: id2 } = formNoo({ salesCode: "M-SLC", principle: "CABANG A", namaToko: "KEDAI TANPA ATASAN", nik: "7371090909090013", noHp: "081355556666" });
+    assert.equal((await ajukan("u-slc", f2)).status, 201);
+    assert.equal((await aksi("u-admin", id2, { aksi: "tolak", alasan: "Sales belum punya SPV." })).status, 200);
+    const s = await setujui("u-spva", id);
     assert.equal(s.status, 200, s.teks);
-    assert.equal((await pool.query(`SELECT diputuskan_oleh FROM noo_toko WHERE id = $1`, [id])).rows[0].diputuskan_oleh, "u-admin");
+    assert.equal((await pool.query(`SELECT diputuskan_oleh FROM noo_toko WHERE id = $1`, [id])).rows[0].diputuskan_oleh, "u-spva");
 });
 
 test("tahap Tax: KTP wajib dibuka dulu, semua butir dicentang, NIK dicari di Accurate; salah ketik dibetulkan tanpa nilainya di audit; tolak = kembali ke Sales", { skip: pgSkip }, async () => {
