@@ -4,6 +4,7 @@
  *   memilih SPV (#16): route spv-dashboard
  *   hanya menerima `spvName` untuk peran itu; daftar SPV dari GET sales-profiles (bila gagal: isian teks + keterangan).
  *   Tanggal "hari ini" = WITA (hariIniWita, dikirim ke server); jam tampil WITA.
+ *   Owner 31 Des 2026: toko yang sudah check-in tetapi belum diisi hasilnya tampil di "Belum ada hasil", bukan "Tidak dikunjungi".
  * Caller: app/(dashboard)/form-kontrol/spv-dashboard/page.tsx.
  * Dependensi: ../shared (Scope, hariIniWita, rentangWita, ambilFk, tulisFk), components/fiori/{core,interactive},
  *   lib/rekapan-nota/ui (tanggalPanjang, tanggalPendek), lib/tampil (KOSONG, waktuWita).
@@ -49,6 +50,8 @@ interface SalesmanRow {
     salesCode: string; salesName: string;
     totalRoute: number; ordered: number; notOrder: number; notVisited: number;
     checkedIn: number; checkedOut: number;
+    /** Sudah check-in, hasil belum diisi (constants.ts belumAdaHasil); kosong = server lama. */
+    belumHasil?: number;
     submittedAt: string | null; tindakLanjut: string | null;
     spvAck?: boolean; spvAckAt?: string | null;
     visits?: VisitRow[]; totalFieldMinutes?: number;
@@ -353,8 +356,8 @@ function KartuSalesman({ r, kunci, onTandai, onBatal }: { r: SalesmanRow; kunci?
                 </div>
                 <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
             </header>
-            <dl className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-                {([["Rute", r.totalRoute], ["Check-in", r.checkedIn], ["Order", r.ordered], ["Tidak order", r.notOrder], ["Tidak dikunjungi", r.notVisited]] as const).map(([l, v]) => (
+            <dl className="grid grid-cols-3 gap-2">
+                {([["Rute", r.totalRoute], ["Check-in", r.checkedIn], ["Order", r.ordered], ["Tidak order", r.notOrder], ["Belum ada hasil", r.belumHasil ?? 0], ["Tidak dikunjungi", r.notVisited]] as const).map(([l, v]) => (
                     <div key={l} className="grid gap-0.5"><dt className="fi-caption">{l}</dt><dd className="fi-title-3 fi-tnum">{v}</dd></div>
                 ))}
             </dl>
