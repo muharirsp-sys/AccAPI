@@ -1,5 +1,8 @@
-/* K1b (BL-59) lib murni pembaca pelunasan Accurate: list.do fail-closed berlapis, urai detail.do -> Pelunasan, rencana baca per id,
- * kelas galat + jadwal ulang, status akhir, tanggal cron. Tanpa I/O (fungsi ambil disuntik). */
+/*
+ * Tujuan: uji K1b (BL-59) lib murni pembaca pelunasan Accurate: list.do fail-closed berlapis, urai detail.do -> Pelunasan, rencana baca per id,
+ *   kelas galat + jadwal ulang, status akhir, tanggal cron menurut kalender kerja.
+ * Caller: npm test (tsx --test). Dependensi: ./pembaca. Main Functions: - (kasus uji). Side Effects: Tidak ada (fungsi ambil disuntik).
+ */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -252,6 +255,8 @@ test("tanggalCron: hari ini + mundur sampai hari kerja sebelumnya (Senin: Sabtu 
     assert.deepEqual(tanggalCron("2026-10-06"), ["2026-10-06", "2026-10-05"], "Selasa");
     assert.deepEqual(tanggalCron("2026-10-11"), ["2026-10-11", "2026-10-10"], "Minggu");
     assert.deepEqual(tanggalCron("2026-01-01"), ["2026-01-01", "2025-12-31"], "lintas tahun");
+    // Libur 1 sampai 3 Januari diisi di web: tanggal 4 tetap membaca ulang 31 Desember.
+    assert.deepEqual(tanggalCron("2027-01-04", ["2027-01-01", "2027-01-02"].map((tanggal) => ({ tanggal, principle: "", kerja: false, keterangan: "Libur tahun baru" }))), ["2027-01-04", "2027-01-03", "2027-01-02", "2027-01-01", "2026-12-31"]);
 });
 
 test("hapusMassal: > 5 baris DAN > 10 % cache = tahan; segarUntukTutup: lengkap DAN lengkap_pada <= 15 menit (kontrak K2)", () => {

@@ -1,10 +1,12 @@
-/* K1a (BL-59) lib murni Kasir ↔ Incaso: alokasi uang pelunasan ke salesman, salesman -> kode -> ORANG (gabungan per bulan),
- * rekonsiliasi per orang per hari (klop persis / pembulatan ke atas Rp 100), kunci hari 20.00 WITA + buka kembali.
- * Semua nominal dalam SEN (bilangan bulat). Tanpa I/O. */
+/*
+ * Tujuan: uji K1a (BL-59) lib murni Kasir ↔ Incaso: alokasi uang pelunasan ke salesman, salesman -> kode -> ORANG (gabungan per bulan), rekonsiliasi
+ *   per orang per hari (klop persis / pembulatan ke atas Rp 100), kunci hari 20.00 WITA + buka kembali, tenggat posting menurut kalender kerja.
+ * Caller: npm test (tsx --test). Dependensi: ./rekonsiliasi. Main Functions: - (kasus uji; nominal dalam SEN). Side Effects: Tidak ada.
+ */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-    alokasiPelunasan, batasKunci, bolehDiubah, bulatkanKeAtas100, hariKerja, keSen, klop, orangDariKode, orangDariSalesmanId,
+    alokasiPelunasan, batasKunci, bolehDiubah, bulatkanKeAtas100, keSen, klop, orangDariKode, orangDariSalesmanId,
     denganPenagih, penghalangTutup, rekonsiliasiHari, rencanaSetoranOrang, senKeTeks, snapshotHari, statusHari, TANPA_SALESMAN, tenggatPosting,
     type EventHari, type LaporanSales, type Pelunasan, type PetaOrang, type SetoranRevisi,
 } from "./rekonsiliasi.ts";
@@ -494,8 +496,11 @@ test("RENDAH 4–6: gabungan siklik = galat; klop/setoran negatif & urutan revis
     assert.throws(() => statusHari(D, [{ ...tutup, pada: new Date(Number.NaN) }], wita("2026-10-06T19:00:00")), /waktu/i, "Date tidak sah");
 });
 
-test("hari kerja Senin–Sabtu", () => {
-    assert.deepEqual(["2026-10-04", "2026-10-05", "2026-10-10", "2026-10-11"].map(hariKerja), [false, true, true, false]);
+test("tenggat posting mengikuti kalender kerja: Minggu, libur nasional, dan libur yang diisi di web dilewati", () => {
+    const LIBUR = ["2027-01-01", "2027-01-02", "2027-01-03"].map((tanggal) => ({ tanggal, principle: "", kerja: false, keterangan: "Libur tahun baru" }));
+    assert.equal(tenggatPosting("2026-10-10").toISOString(), "2026-10-12T12:00:00.000Z");
+    assert.equal(tenggatPosting("2026-12-24").toISOString(), "2026-12-26T12:00:00.000Z");
+    assert.equal(tenggatPosting("2026-12-31", LIBUR).toISOString(), "2027-01-04T12:00:00.000Z");
 });
 
 // --- P0.4 tahap 3 (owner 22 Des 2026): tiga sumber ---

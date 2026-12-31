@@ -3,7 +3,7 @@
  *   bernomor untuk Admin Incaso berisi nota dan pelunasannya; penolakan yang dibatalkan menutup kasus itu. AccAPI tidak menulis ke Accurate:
  *   pelunasan giro ditolak dibatalkan Incaso sendiri di Accurate.
  * Caller: app/api/kasir/giro/route.ts, app/api/cron/kasir-pelunasan/route.ts (tanggalBacaGiro).
- * Dependensi: ./giro (murni), ./hari (DepsHari, GalatKasir), ./kejadian, ./kasus (nomorKasus), db/schema.
+ * Dependensi: ./giro (murni), ./hari (DepsHari, GalatKasir), ./kejadian, ./kalender, ./kasus (nomorKasus), db/schema.
  * Main Functions: daftarGiro, uraiTandai, tandaiGiro, tanggalBacaGiro.
  * Side Effects: SELECT; tandaiGiro = INSERT giro_event, kasir_kasus, kasir_kasus_event (append-only). TANPA Accurate.
  */
@@ -14,6 +14,7 @@ import { todayWita } from "../insentif-payment-date.ts";
 import { AKSI_GIRO, aksiSah, bolehAksi, GIRO_BACA_MULAI, GIRO_TENGGANG, kunciRantaiBaru, rantaiBerlaku, statusGiro, susunGiro, type AksiGiro, type EventGiro, type IsiLembar, type Lembar,
     type PelunasanGiro, type SumberLapangan } from "./giro.ts";
 import { bawaanHari, GalatKasir, PENJELASAN_MAKS, type DepsHari } from "./hari.ts";
+import { ubahanKalender } from "./kalender.ts";
 import { nomorKasus, PIC_KASUS } from "./kasus.ts";
 import { bacaRincian } from "./kejadian.ts";
 import { PESAN_SESI_SINKRON, tanggalSah } from "./pembaca.ts";
@@ -38,6 +39,7 @@ async function muatLembar(tx: Tx, databaseId: string, hariIni: string): Promise<
         sql`(${aoControlDaily.tagihGiroNomor} IS NOT NULL OR ${aoControlDaily.tagihPembayaran} @> '[{"cara":"giro"}]'::jsonb)`))
         .orderBy(asc(aoControlDaily.date), asc(aoControlDaily.id));
     const ev = await tx.select().from(giroEvent).orderBy(asc(giroEvent.id));
+    const ubahan = await ubahanKalender(tx, GIRO_BACA_MULAI, hariIni);
 
     const faktur = new Map<number, PelunasanGiro["faktur"]>();
     try {
@@ -57,7 +59,7 @@ async function muatLembar(tx: Tx, databaseId: string, hariIni: string): Promise<
                 .map((b) => ({ orang: a.kode, toko: a.toko, tanggal: a.tanggal, nomor: b.giroNomor ?? a.nomor ?? "", jatuhTempo: b.giroJatuhTempo ?? a.tempo,
                     nilai: Math.round(Number(b.nominal) * 100) }));
         });
-        return susunGiro({ hariIni, kasir: kasir.filter((k) => k.nomor.trim()), sales: sales.filter((s) => s.nomor.trim()),
+        return susunGiro({ hariIni, ubahan, kasir: kasir.filter((k) => k.nomor.trim()), sales: sales.filter((s) => s.nomor.trim()),
             pelunasan: p.map((x) => ({ id: Number(x.pelunasanId), nomor: x.nomor, tanggal: x.tanggal, nilai: keSen(x.chequeAmount), chequeNo: x.chequeNo, chequeDate: x.chequeDate,
                 faktur: faktur.get(Number(x.pelunasanId)) ?? [] })),
             event: ev.map((e) => ({ id: Number(e.id), kunci: e.kunci, jenis: e.jenis, tanggal: e.tanggal, bank: e.bank, alasan: e.alasan, oleh: e.oleh, pada: e.pada.toISOString(),

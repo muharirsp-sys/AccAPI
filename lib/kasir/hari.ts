@@ -10,11 +10,11 @@
  *   Giro wajib nomor BG + jatuh tempo; orkestrator: kunci malas, jelaskan tanpa syarat lengkap, Minggu tak diblokir) + OWNER-ANSWERS-S7-
  *   2026-10-10.md (C8, T1, T2). Kontrak: docs/handover/KASIR-KONTRAK.md §8.
  * Caller: app/api/kasir/route.ts (GET), app/api/kasir/{setoran,jelaskan,tutup,buka,bukti}/route.ts, lib/kasir/tutup-hari-db (transaksiHari, muatDalam, bukaDalam).
- * Dependensi: lib/kasir/{rekonsiliasi,kejadian} (murni), lib/kasir/kasus, lib/form-kontrol/nota (instrumenTagih, BANK_TRANSFER), lib/kasir/baca-pelunasan (muatPelunasanDalam, databaseIdSinkron, publikkan),
+ * Dependensi: lib/kasir/{rekonsiliasi,kejadian} (murni), lib/kasir/kasus, lib/kasir/kalender + lib/kalender-kerja (hari kerja), lib/form-kontrol/nota (instrumenTagih, BANK_TRANSFER), lib/kasir/baca-pelunasan (muatPelunasanDalam, databaseIdSinkron, publikkan),
  *   lib/kasir/pembaca (segarUntukTutup, tanggalSah), lib/insentif-payment-date (todayWita), lib/db, db/schema.
  * Main Functions: muatHari, perbaruiKasus, catatKunciOtomatis, catatSetoran, jelaskan, tutupHari, bukaHari, cariBukti, muatPetaOrang, bentukJawabanHari,
  *   uraiSetoran/uraiJelaskan/uraiTutup/uraiBuka/uraiTanggal, jawabanGalat, sidikHari.
- * Side Effects: SELECT tabel kasir_* + ao_control_daily + accurate_employee + sales_code_merge; INSERT kasir_kasus(_event), kasir_setoran, kasir_selisih_catatan,
+ * Side Effects: SELECT tabel kasir_* + kalender_kerja + ao_control_daily + accurate_employee + sales_code_merge; INSERT kasir_kasus(_event), kasir_setoran, kasir_selisih_catatan,
  *   kasir_tak_teralokasi_catatan, kasir_hari_event (append-only; tanpa UPDATE/DELETE). TIDAK pernah memanggil Accurate.
  */
 import { createHash } from "node:crypto";
@@ -25,14 +25,16 @@ import { accurateEmployee, aoControlDaily, kasirHariEvent, kasirSelisihCatatan, 
 import { bawaan as bawaanBaca, databaseIdSinkron, muatPelunasanDalam, publikkan, type StatusBaca, type StatusPublik } from "./baca-pelunasan.ts";
 import { PESAN_SESI_SINKRON, segarUntukTutup, tanggalSah } from "./pembaca.ts";
 import {
-    alokasiPelunasan, ALASAN_BUKA_MIN, bolehDiubah, denganPenagih, hariKerja, keSen, menghalangi, orangDariKode, orangFaktur, penghalangTutup,
-    rekonsiliasiHari, rencanaSetoranOrang, senKeTeks, snapshotHari, statusHari, TANPA_SALESMAN, type EventHari, type HasilRekonsiliasi, type LaporanSales,
+    alokasiPelunasan, ALASAN_BUKA_MIN, bolehDiubah, denganPenagih, keSen, menghalangi, orangDariKode, orangFaktur, penghalangTutup,
+    rekonsiliasiHari, rencanaSetoranOrang, senKeTeks, snapshotHari, statusHari, TANPA_SALESMAN, tenggatPosting, type EventHari, type HasilRekonsiliasi, type LaporanSales,
     type Pelunasan, type PetaOrang, type Sen,
 } from "./rekonsiliasi.ts";
 import { bacaRincian, bankKejadian, jumlahKejadian, KEJADIAN_MAKS, susunKejadian, tulisRincian, type Kejadian } from "./kejadian.ts";
+import { geserHari, ubahanKalender } from "./kalender.ts";
 import { muatKasus, terapkanKasus, type KasusHari } from "./kasus.ts";
 import { BANK_TRANSFER, instrumenTagih } from "../form-kontrol/nota.ts";
 import { todayWita } from "../insentif-payment-date.ts";
+import { hariKerja, type UbahanKalender } from "../kalender-kerja.ts";
 
 type Db = NodePgDatabase<Record<string, unknown>>;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -166,6 +168,8 @@ export interface Muatan {
     kodeDikenal: Set<string>;
     kasus: KasusHari[];
     hasil: HasilRekonsiliasi;
+    /** Ubahan kalender kerja 30 hari sejak `tanggal` (tenggat posting, tenggat Penutupan Hari). */
+    ubahan: UbahanKalender[];
 }
 
 /**
@@ -265,8 +269,9 @@ export async function muatDalam(tx: Db | Tx, tanggal: string, databaseId: string
             bank: bankKejadian(s.rincian) })),
         catatan: catatan.map((c) => ({ salesmanKode: c.salesmanKode, pelunasan: c.pelunasan, setoran: c.setoran, laporan: c.laporan })),
         catatanTakTeralokasi: catatanTak.map((c) => ({ pelunasanId: c.pelunasanId, sisa: c.sisa })) });
+    const ubahan = await ubahanKalender(tx, tanggal, geserHari(tanggal, 30));
     return {
-        tanggal, databaseId, setoran, catatan, catatanTak, baca: cache.status, pelunasan: cache.pelunasan, hasil, kasus, ...orang,
+        tanggal, databaseId, ubahan, setoran, catatan, catatanTak, baca: cache.status, pelunasan: cache.pelunasan, hasil, kasus, ...orang,
         peta: denganPenagih(orang.peta, laporan, tanggal),
         events: ev.map((e) => ({ id: Number(e.id), jenis: e.jenis as EventHari["jenis"], alasan: e.alasan, pada: e.pada, oleh: e.oleh, snapshot: e.snapshot })),
     };
@@ -426,7 +431,7 @@ export function bentukJawabanHari(m: Muatan, o: { sekarang: Date; orang: string 
         sekarang: o.sekarang.toISOString(),
         hari: {
             terkunci: st.terkunci, sebab: st.sebab, kunciBerikutnya: iso(st.kunciBerikutnya), bolehDiubah: bolehDiubah(m.tanggal, m.events, o.sekarang),
-            hariKerja: hariKerja(m.tanggal),
+            hariKerja: hariKerja(m.tanggal, m.ubahan), tenggatPosting: tenggatPosting(m.tanggal, m.ubahan).toISOString(),
             // Snapshot versi 1 (sebelum tiga sumber) tidak memuat laporan Sales: tidak bisa dibandingkan (null), bukan "berubah".
             berubahSejakDitutup: L && akhirTK && (akhirTK.snapshot as { versi?: unknown } | null)?.versi === 2 ? kanonik(inti(snapshotHari(h))) !== kanonik(inti(akhirTK.snapshot)) : null,
             event: m.events.map((e) => ({ id: e.id, jenis: e.jenis, alasan: e.alasan ?? null, oleh: nU(e.oleh), pada: iso(e.pada) })),
@@ -559,8 +564,6 @@ function teksWajib(v: unknown, field: string, min: number, maks: number, apa: st
     return t;
 }
 
-/** `YYYY-MM-DD` digeser `n` hari (UTC, tanpa zona). */
-const geserHari = (t: string, n: number) => new Date(Date.parse(`${t}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 /** Rentang jatuh tempo Giro yang diterima (tinjauan A RENDAH 7): tanggal setoran − 7 hari s/d tanggal yang sama tahun depan. */
 export const GIRO_MUNDUR_HARI = 7;
 

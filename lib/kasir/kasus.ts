@@ -1,7 +1,7 @@
 /*
  * Tujuan: Kasus selisih Kasir bernomor (P0.4 tahap 3C, owner 22 Des 2026; Q123) — kapan dibuat, kapan selesai sendiri, siapa penanggung jawab.
  *   Dibuat saat Tutup hari (selisih yang sudah dijelaskan, metode/bank berbeda, uang tak teralokasi) atau saat `menunggu_posting` melewati
- *   tenggat (hari kerja berikutnya 20.00 WITA). Selesai otomatis bila angka akhirnya cocok, laporan Sales sama, dan pelunasan tidak berkurang sejak kasus dibuat
+ *   tenggat (hari kerja berikutnya menurut kalender kerja, 20.00 WITA). Selesai otomatis bila angka akhirnya cocok, laporan Sales sama, dan pelunasan tidak berkurang sejak kasus dibuat
  *   (Sales bisa mengubah laporannya sendiri, jadi perubahan itu bukan bukti); selain itu diselesaikan penanggung jawab beralasan.
  *   Kunci otomatis 20.00 TIDAK membuat kasus (bukan Tutup).
  * Caller: lib/kasir/hari.ts (muatDalam, tutupHari, perbaruiKasus), lib/kasir/kasus-db.ts.
@@ -13,6 +13,7 @@ import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { kasirKasus, kasirKasusEvent } from "@/db/schema";
 import { todayWita } from "../insentif-payment-date.ts";
+import type { UbahanKalender } from "../kalender-kerja.ts";
 import { keSen, menghalangi, orangDariKode, senKeTeks, tenggatPosting, type BarisOrang, type HasilRekonsiliasi, type PetaOrang, type Sen } from "./rekonsiliasi.ts";
 
 type Db = NodePgDatabase<Record<string, unknown>>;
@@ -72,11 +73,11 @@ function beres(k: KasusHari, b: BarisOrang | undefined): boolean {
  * ponytail: satu pelunasan dengan dua ember = satu kasus (ember pertama); selesai bila semua ember pelunasan itu hilang
  * (juga bila atribusi laporan menjadikannya milik satu orang: uangnya lalu tampak di baris orang itu).
  */
-export function rencanaKasus(h: HasilRekonsiliasi, ada: readonly KasusHari[], o: { menutup: boolean; ditutup: boolean; sekarang: Date; lipat: (kode: string) => string }) {
+export function rencanaKasus(h: HasilRekonsiliasi, ada: readonly KasusHari[], o: { menutup: boolean; ditutup: boolean; sekarang: Date; lipat: (kode: string) => string; ubahan: readonly UbahanKalender[] }) {
     const baris = new Map(h.baris.map((b) => [b.orang, b]));
     const selesai = ada.filter((k) => k.selesai === null && (k.jenis === "tak_teralokasi"
         ? !h.takTeralokasi.some((t) => t.pelunasanId === k.pelunasanId) : beres(k, baris.get(o.lipat(k.orang))))).map((k) => k.id);
-    const lewat = o.sekarang >= tenggatPosting(h.tanggal);
+    const lewat = o.sekarang >= tenggatPosting(h.tanggal, o.ubahan);
     const calon: KasusBaru[] = [];
     for (const b of h.baris) {
         const jenis: JenisKasus | null = menghalangi(b.status) ? (o.menutup ? "selisih_setoran" : null)
@@ -122,9 +123,9 @@ export async function nomorKasus(tx: Tx, sekarang: Date): Promise<(i: number) =>
  */
 export async function terapkanKasus(tx: Tx, m: { tanggal: string; databaseId: string; hasil: HasilRekonsiliasi; kasus: KasusHari[]; peta: PetaOrang;
     catatan: readonly { salesmanKode: string; pelunasan: Sen; setoran: Sen; laporan: Sen | null; penjelasan: string }[];
-    catatanTak: readonly { pelunasanId: number; penjelasan: string }[] }, o: { menutup: boolean; ditutup: boolean; sekarang: Date; oleh: string }) {
+    catatanTak: readonly { pelunasanId: number; penjelasan: string }[]; ubahan: readonly UbahanKalender[] }, o: { menutup: boolean; ditutup: boolean; sekarang: Date; oleh: string }) {
     const lipat = (kode: string) => (kode ? orangDariKode(kode, m.tanggal, m.peta) : "");
-    const r = rencanaKasus(m.hasil, m.kasus, { ...o, lipat });
+    const r = rencanaKasus(m.hasil, m.kasus, { ...o, lipat, ubahan: m.ubahan });
     if (r.selesai.length) {
         // Penanggung jawab bisa menyelesaikan kasus yang sama tepat saat ini -> indeks unik; yang lebih dulu menang.
         await tx.insert(kasirKasusEvent).values(r.selesai.map((id) => ({ kasusId: id, jenis: "selesai_otomatis", alasan: "Angka terbaru sudah cocok.",
