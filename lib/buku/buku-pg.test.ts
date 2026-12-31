@@ -219,6 +219,8 @@ test("setelan: akun perantara harus dikenal, dan dua orang yang menyimpan bersam
 
 test("jadwal: siang menyalin saldo hari ini, malam menutup saldo kemarin, dan satu langkah yang gagal tidak menghentikan yang lain", { skip }, async () => {
     const jam = (t: string, w: number) => Date.parse(`${t}T00:00:00Z`) + (w - 8) * 3_600_000, buka = async () => ({ creds, error: null }) as never, saldo = async () => (await q(`SELECT DISTINCT tanggal::text AS t FROM akun_saldo ORDER BY 1`)).map((r: Obj) => r.t);
+    // Tiap tanggal 1, "kemarin" sama dengan AKHIR yang sudah dibandingkan uji di atas; hasilnya dibuang supaya putaran malam mulai dari kosong.
+    await q(`DELETE FROM cocok_buku WHERE tanggal = $1`, [hari(-1)]);
     await q(`UPDATE akun_saldo SET dibaca_pada = now() - interval '2 days'`); assert.deepEqual(await jadwal.putaranBuku(jam(HARI, 11), buka), []); assert.ok(!(await saldo()).includes(HARI), "jam sinkron dilewati");
     assert.deepEqual(await jadwal.putaranBuku(jam(HARI, 10), buka), []); assert.ok((await saldo()).includes(HARI));
     pemasokGagal = true; assert.deepEqual(await jadwal.putaranBuku(jam(HARI, 2), buka), ["saldo pemasok"]); pemasokGagal = false; assert.ok((await saldo()).includes(hari(-1))); assert.equal(await jadwal.putaranBuku(jam(HARI, 5), buka), null, "putaran yang dilewati tidak menghapus tanda gagalnya");
