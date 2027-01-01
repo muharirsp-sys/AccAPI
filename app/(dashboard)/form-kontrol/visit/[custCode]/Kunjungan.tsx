@@ -10,6 +10,7 @@
  * Owner 29 Des 2026: kunjungan pertama ke toko memastikan nomor teleponnya (./TeleponToko) sesudah Stok; sesudah dipastikan, nomornya tampil di kepala halaman dan bisa diubah.
  * Owner 29 Des 2026: toko yang baru terdaftar di divisi lain didaftarkan ke divisi Sales begitu hasil Order tersimpan di server (./DaftarkanToko); gagal = hasilnya
  *   tetap tersimpan, sebab dan tombol coba lagi tampil di kepala halaman.
+ * Owner 31 Des 2026: kunjungan yang sudah Selesai di layar ini melepas kunci layar (../../KunciKunjungan) sendiri, tanpa menunggu daftar server.
  * Caller: ./page.tsx (rute /form-kontrol/visit/[custCode]?salesCode&principle&date).
  * Dependensi: GET /api/form-kontrol/visit + /reasons + /item-super/saran; POST /api/form-kontrol/checkin, /stok, /telepon, /tawaran, /ao-control, /merchandising, /checkout, /luar-rute/daftar;
  *   ./FotoBukti; ../../lapangan (ambilJson, kirimFk, sebabGagal, PESAN_SINYAL), ../../shared (alasanIzinFk, rentangWita); components/fiori/*; lib/rekapan-nota/ui; lib/tampil (KOSONG, waktuWita).
@@ -357,7 +358,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const principalSales = data.sumberOrder === "principal", halamanOrder = INPUT_WEB_JKS && !principalSales;
     const router = useRouter();
     // Owner 28 Des 2026: akun Sales tetap di kunjungan ini sejak check-in tersimpan (di server atau di ponsel) sampai check-out.
-    const { tandai } = useKunjunganTerbuka();
+    const { terbuka, tandai } = useKunjunganTerbuka();
     const kunjunganIni = { salesCode, custCode, principle, date, custName: store.custName };
     const urlOrder = urlOrderKunjungan({ custCode, salesCode, principle, date });
     // Item super: saran (bisa dimuat ulang tanpa membuang isian) + jawaban per saran (wajib + lain), awal = yang tersimpan untuk kunjungan ini.
@@ -401,6 +402,9 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const allMerchDone = nMerch === MERCH_STEPS.length;
     const checkinDone = Boolean(checkinPhoto || ao?.checkinPhotoUrl);
     const checkoutDone = Boolean(checkoutPhoto || ao?.checkoutPhotoUrl);
+    // Owner 31 Des 2026: yang tertulis Selesai tidak boleh ditahan. Catatan check-in di ponsel bisa tertinggal bila jawaban check-out atau daftar server hilang.
+    const kunciTertinggal = checkoutDone ? terbuka.find((k) => kunciKunjungan(k) === kunci) : undefined;
+    useEffect(() => { if (kunciTertinggal) tandai(kunciTertinggal, false); }, [kunciTertinggal, tandai]);
     // Penawaran item super: tidak ada bila menawarkan memang tidak mungkin (toko tutup, menolak, cek outlet, toko baru) atau tidak ada yang wajib. Yang sudah dijawab tetap bisa diubah.
     const perluTawar = !noo && !STOK_TANPA_TAWAR.includes(ao?.stokLewat ?? "") && (!saranIs || saranIs.wajib.length > 0 || saranIs.tersimpan.length > 0);
     const tawarTersimpan = saranIs !== null && isKurang === 0 && !ubahTawar;

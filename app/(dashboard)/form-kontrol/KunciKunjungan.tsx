@@ -8,6 +8,9 @@
  *
  * Yang ditolak server dan milik akun lain di ponsel yang sama tidak mengunci (gabungAntrean). Lewat tengah malam kuncinya lepas sendiri, juga tanpa sinyal.
  *
+ * Catatan ponsel bisa tertinggal bila jawaban check-out hilang atau daftar server datang terlambat (owner 31 Des 2026). Karena itu layar kunjungan yang sudah
+ * "Selesai" melepas kuncinya sendiri (Kunjungan.tsx, `tandai`), dan check-out yang masih di ponsel saat daftar diminta dianggap selesai (muat).
+ *
  * Server yang menentukan bila terbaca; tanpa sinyal dipakai catatan ponsel. Tidak terbaca sama sekali = tidak dikunci. Check-in di toko lain tetap
  * ditolak server (saveCheckin), jadi kunci di layar ini hanya mencegah Sales meninggalkan kunjungan tanpa sengaja.
  */
@@ -57,11 +60,13 @@ export default function KunciKunjungan({ userId, children }: { userId: string; c
     const muat = useCallback(async () => {
         const ke = ++urut.current;
         try {
+            // Dibaca sebelum meminta daftar: check-out yang terkirim selagi menunggu belum ada di jawaban server, dan sudah tidak ada lagi di antrean.
+            const keluar = (await daftarLuring().catch(() => [])).filter((x) => x.jalur === "checkout");
             const r = await fetch("/api/form-kontrol/kunjungan-terbuka");
             if (!r.ok || r.headers.has("x-tersimpan")) return;
             const d = await r.json() as { rows?: KunjunganTerbuka[] }, antrean = await daftarLuring().catch(() => []);
             // Check-in atau check-out yang terjadi selagi menunggu lebih baru daripada jawaban ini.
-            if (ke === urut.current && Array.isArray(d.rows)) simpan(userId, gabungAntrean(d.rows, antrean, urai(baca(userId))));
+            if (ke === urut.current && Array.isArray(d.rows)) simpan(userId, gabungAntrean(d.rows, [...antrean, ...keluar], urai(baca(userId))));
         } catch { /* tanpa sinyal: catatan ponsel tetap dipakai */ }
     }, [userId]);
     const tandai = useCallback((k: KunjunganTerbuka, buka: boolean) => {
