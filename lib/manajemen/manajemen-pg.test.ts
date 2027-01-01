@@ -351,7 +351,9 @@ test("Q324, Q325: perkiraan per barang, toko, kota, principal, dan kategori; yan
         assert.equal(r.nama, nama); assert.ok(r.nilai > 0 && r.rendah <= r.nilai && r.nilai <= r.tinggi && r.rata >= sebulan && r.rata < sebulan * 1.01, JSON.stringify(r));
         const n = (await baca(tingkat, "", bulan(1))).rows.find((x: J) => x.kunci === kunci); assert.ok(n.nilai > 0 && n.berjalan === 0);
     }
-    const b = await baca("barang"); assert.ok(b.cakupan > 0.99 && b.cakupan < 1 && b.belum >= 1 && !b.rows.some((r: J) => r.kunci === "K9-B")); const [jarang] = (await baca("barang", "sampo")).rows; assert.deepEqual([jarang.kunci, jarang.nilai, jarang.rata], ["K9-B", null, 3000]);
+    const b = await baca("barang"); assert.ok(b.cakupan > 0.99 && b.cakupan < 1 && b.belum >= 1 && !b.rows.some((r: J) => r.kunci === "K9-B")); const [jarang] = (await baca("barang", "sampo")).rows;
+    // Faktur kemarin (INV/KN/1, 500) ikut tiga bulan sebelumnya hanya pada tanggal 1.
+    assert.deepEqual([jarang.kunci, jarang.nilai, Math.round(jarang.rata)], ["K9-B", null, Math.round((9000 + (K.startsWith(kini) ? 0 : 500)) / 3)]);
     await tolak(get("lihat", `bagian=ramalrinci&periode=${kini}&tingkat=merek`), 400, /tidak dikenal/); await tolak(get("lihat", "bagian=ramalrinci&periode=x&tingkat=toko"), 400, /tidak dikenal/); await tolak(get("catat", `bagian=ramalrinci&periode=${kini}&tingkat=toko`), 403, /Anggaran/);
     const p = (await ok(get("lihat", "bagian=perkiraan"))).pengaruh; assert.ok(p.hariKerja.kini > 20 && p.hariKerja.lalu > 20 && p.kosong.barang === 0);
 });
