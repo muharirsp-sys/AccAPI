@@ -9,8 +9,9 @@ import { NextRequest } from "next/server";
 import pg from "pg";
 import { HALAMAN_SAYA, buangPeran, buatPeran, migrasiUji } from "../hr/uji-peran.ts";
 import * as XLSX from "xlsx";
-import { geser, urutHari } from "../hr/aturan.ts";
+import { geser } from "../hr/aturan.ts";
 import { computeExclusive } from "../insentif-sales-calc.ts";
+import { hariKerja } from "../kalender-kerja.ts";
 
 const PG_URL = process.env.AM040_DATABASE_URL ?? "", skip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
 const acak = randomUUID().slice(0, 8), skema = `uji_gaji_${acak}`, HR = `uji_hrg_${acak}`, PERAN = `uji_peran_${acak}`;
@@ -23,8 +24,8 @@ type Rute = { GET: (r: Request) => Promise<Response>; POST: (r: Request) => Prom
 let admin: pg.Pool, pool: pg.Pool, gaji: Rute, saya: Rute, unduh: Pick<Rute, "GET">, bayarLama: typeof import("../../app/api/insentif-sales/payments/route.ts"), sesi: { id: string; name: string } | null = null;
 const q = async (s: string, v: unknown[] = []) => (await pool.query(s, v)).rows, id = randomUUID;
 const HARI = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(new Date()), [Y, M] = HARI.split("-").map(Number);
-/** Bulan ke-n sebelum bulan ini: kunci, awal, akhir, dan hari kerjanya menurut jadwal Senin sampai Sabtu. */
-const bln = (n: number) => { const i = Y * 12 + M - 1 - n, tahun = Math.floor(i / 12), bulan = (i % 12) + 1, kunci = `${tahun}-${String(bulan).padStart(2, "0")}`, awal = `${kunci}-01`, akhir = new Date(Date.UTC(tahun, bulan, 0)).toISOString().slice(0, 10), hari: string[] = []; for (let t = awal; t <= akhir; t = geser(t, 1)) if (urutHari(t) < 6) hari.push(t); return { tahun, bulan, kunci, awal, akhir, hari }; };
+/** Bulan ke-n sebelum bulan ini: kunci, awal, akhir, dan hari kerjanya: Senin sampai Sabtu tanpa libur nasional, sama dengan jadwal di lib/hr/aturan (jamHari). */
+const bln = (n: number) => { const i = Y * 12 + M - 1 - n, tahun = Math.floor(i / 12), bulan = (i % 12) + 1, kunci = `${tahun}-${String(bulan).padStart(2, "0")}`, awal = `${kunci}-01`, akhir = new Date(Date.UTC(tahun, bulan, 0)).toISOString().slice(0, 10), hari: string[] = []; for (let t = awal; t <= akhir; t = geser(t, 1)) if (hariKerja(t)) hari.push(t); return { tahun, bulan, kunci, awal, akhir, hari }; };
 const B2 = bln(2), B1 = bln(1), P2 = id(), P1 = id(), O: Record<string, string> = {}, K: Record<string, string> = {}, BAGIAN = id(), JABATAN = id(), GUDANG = id();
 const bungkus = async (r: Response): Promise<J> => ({ ...await r.json(), kode: r.status }), sebagai = (u: string) => { sesi = { id: u, name: u.toUpperCase() }; };
 const get = async (u: string, kueri: string) => { sebagai(u); return bungkus(await gaji.GET(new Request(`http://app.test/api/gaji?${kueri}`))); }, slip = async (u: string) => { sebagai(u); return bungkus(await saya.GET(new Request("http://app.test/api/saya?bagian=penghasilan"))); };
