@@ -1,6 +1,7 @@
 /*
  * Tujuan: Sales yang sudah check-in tetap di kunjungan itu sampai check-out (owner 28 Des 2026): menu, tab, dan tautan lain ditahan dengan penjelasan;
  *   alamat lain yang dibuka langsung diganti jalan kembali; kuncinya tetap ada tanpa sinyal dan lepas sesudah check-out; SPV tidak pernah terkunci.
+ *   Kunjungan yang di layarnya sudah "Selesai" tidak pernah ditahan, juga saat jawaban server hilang atau terlambat (owner 31 Des 2026).
  * Caller: Playwright lokal (LOCAL_AUTH_BYPASS=true). Dependensi: /api/form-kontrol/* + unggah foto dipalsukan, helpers/stok. Side Effects: foto bila SHOT_DIR diisi.
  */
 import { expect, test, type Page } from "@playwright/test";
@@ -12,24 +13,28 @@ const FOTO = "/api/uploads/form-kontrol/00000000-0000-4000-8000-000000000001.jpg
 const NAMA = "TOKO SITI NURHALIZA RAHMAWATI CONTOH PANJANG", K = { salesCode: "S-01", custCode: "C-01", principle: "CABANG A", date: HARI };
 const STORE = { id: "j1", ...K, salesName: "SALES A", custName: NAMA, market: "GT", alamat: "JL. CONTOH 1", kota: "KOTA A", visitFrequency: 4, targetToko: null };
 const KUNJUNGAN = `/form-kontrol/visit/C-01?salesCode=S-01&principle=CABANG+A&date=${HARI}`, LAIN = "/form-kontrol?tab=laporan";
-type Server = { sales: boolean; sinyal: boolean; masuk: string | null; keluar: string | null; status: string; dibaca: number; /** Toko sudah tidak di rute saat check-in tiba. */ tolak: boolean };
+type Server = { sales: boolean; sinyal: boolean; masuk: string | null; keluar: string | null; status: string; dibaca: number; /** Toko sudah tidak di rute saat check-in tiba. */ tolak: boolean;
+    /** Check-out tersimpan di server, tetapi jawabannya tidak pernah sampai ke ponsel. */ jawabanHilang: boolean; /** Daftar kunjungan terbuka: gagal dibaca, atau dijawab sesudah janji ini. */ kunciGagal: boolean; tunggu: Promise<void> | null };
 
 async function palsu(page: Page, lain: Partial<Server> = {}) {
-    const sv: Server = { sales: true, sinyal: true, masuk: null, keluar: null, status: "not_visited", dibaca: 0, tolak: false, ...lain };
+    const sv: Server = { sales: true, sinyal: true, masuk: null, keluar: null, status: "not_visited", dibaca: 0, tolak: false, jawabanHilang: false, kunciGagal: false, tunggu: null, ...lain };
     await page.route("**/api/uploads/form-kontrol/**", (r) => r.fulfill({ status: 200, contentType: "image/png", body: PNG }));
     await page.route("**/api/upload/form-kontrol", (r) => (sv.sinyal ? r.fulfill(json({ url: FOTO })) : r.abort("internetdisconnected")));
-    await page.route("**/api/form-kontrol/**", (route) => {
+    await page.route("**/api/form-kontrol/**", async (route) => {
         const req = route.request(), p = new URL(req.url()).pathname.replace("/api/form-kontrol/", "");
         if (p === "kunjungan-terbuka") {
             sv.dibaca++;
-            return sv.sinyal ? route.fulfill(json({ rows: sv.sales && sv.masuk && !sv.keluar ? [{ ...K, custName: NAMA, sejak: sv.masuk }] : [] })) : route.abort("internetdisconnected");
+            if (!sv.sinyal || sv.kunciGagal) return route.abort("internetdisconnected");
+            const jawab = json({ rows: sv.sales && sv.masuk && !sv.keluar ? [{ ...K, custName: NAMA, sejak: sv.masuk }] : [] });
+            await sv.tunggu;
+            return route.fulfill(jawab);
         }
         if (req.method() !== "GET") {
             if (!sv.sinyal) return route.abort("internetdisconnected");
             if (p === "checkin" && sv.tolak) return route.fulfill(json({ kode: "BUKAN_RUTE_HARI_INI", error: "Toko ini tidak ada di rute hari ini, jadi tidak dicatat." }, 409));
             if (p === "checkin") sv.masuk = new Date().toISOString();
             if (p === "ao-control") sv.status = "not_order";
-            if (p === "checkout") sv.keluar = new Date().toISOString();
+            if (p === "checkout") { sv.keluar = new Date().toISOString(); if (sv.jawabanHilang) return; }
             return route.fulfill(json({ success: true, id: "a1", diajukanKeIt: false, wajah: null }));
         }
         if (p === "my-scope") return route.fulfill(json({ role: sv.sales ? "salesman" : "spv", salesCode: "S-01", salesName: "SALES A", spvName: "SPV A", allowedSalesCodes: ["S-01"], principles: ["CABANG A"] }));
@@ -53,6 +58,13 @@ const checkin = async (page: Page) => {
     await foto(page, "Ambil selfie check-in", "Selfie check-in");
     await expect(page.locator("main").getByText("Langkah 2 dari 5 · Stok")).toBeVisible(NAV);
 };
+const sampaiCheckout = async (page: Page) => {
+    const main = page.locator("main");
+    await lanjutTanpaStok(main);
+    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("Tidak order", { exact: true }).click(); await main.getByLabel("Alasan tidak order").selectOption("R01");
+    await main.getByRole("button", { name: "Simpan & lanjut" }).click(); await expect(main.getByText("Langkah 5 dari 5 · Check-out")).toBeVisible(NAV);
+    await foto(page, "Ambil foto check-out", "Foto Bukti Kunjungan");
+};
 const tahan = (page: Page) => page.getByRole("dialog", { name: `Kunjungan di ${NAMA} belum selesai` });
 const potret = async (page: Page, nama: string) => { if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/terbuka-${nama}.png`, fullPage: true }); };
 
@@ -74,10 +86,7 @@ test("sesudah check-in: menu dan tab lain ditahan, alamat langsung diganti jalan
     await expect(main.getByRole("heading", { name: "Selesaikan kunjungan dulu" })).toBeVisible(NAV); await expect(main.getByRole("navigation", { name: "Modul Form Kontrol" })).toHaveCount(0);
     await main.getByRole("link", { name: "Lanjutkan kunjungan" }).click(); await page.waitForURL(/\/visit\/C-01/, NAV);
 
-    await lanjutTanpaStok(main);
-    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("Tidak order", { exact: true }).click(); await main.getByLabel("Alasan tidak order").selectOption("R01");
-    await main.getByRole("button", { name: "Simpan & lanjut" }).click(); await expect(main.getByText("Langkah 5 dari 5 · Check-out")).toBeVisible(NAV);
-    await foto(page, "Ambil foto check-out", "Foto Bukti Kunjungan"); await expect(main.getByText("Kunjungan selesai.", { exact: true })).toBeVisible(NAV);
+    await sampaiCheckout(page); await expect(main.getByText("Kunjungan selesai.", { exact: true })).toBeVisible(NAV);
     await main.getByRole("link", { name: "Rute hari ini" }).first().click(); await page.waitForURL(/\/form-kontrol\?tab=ao/, NAV);
     await expect(main.getByRole("navigation", { name: "Modul Form Kontrol" })).toBeVisible(NAV); await expect(tahan(page)).toBeHidden();
 });
@@ -90,6 +99,31 @@ test("tanpa sinyal kuncinya tetap ada; begitu SPV menyelesaikannya, kuncinya lep
     await page.evaluate(() => new Promise<void>((ok) => { const r = indexedDB.open("fk-luring", 1); r.onsuccess = () => { const t = r.result.transaction("antrean", "readwrite"); t.objectStore("antrean").clear(); t.oncomplete = () => { r.result.close(); ok(); }; }; }));
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
     await expect(main.getByRole("navigation", { name: "Modul Form Kontrol" })).toBeVisible(NAV);
+});
+
+test("jawaban check-out hilang lalu halaman dimuat ulang: begitu tertulis Selesai menu terbuka, walau daftar kunjungan terbuka gagal dibaca", async ({ page }) => {
+    const sv = await palsu(page, { jawabanHilang: true }); await page.setViewportSize({ width: 390, height: 844 });
+    await checkin(page); const main = page.locator("main"); await sampaiCheckout(page); await expect.poll(() => sv.keluar).not.toBeNull();
+    sv.kunciGagal = true; await page.goto(LAIN, NAV); await main.getByRole("link", { name: "Lanjutkan kunjungan" }).click(); // catatan check-in masih di ponsel
+    await expect(main.getByText("Kunjungan selesai.", { exact: true })).toBeVisible(NAV); await potret(page, "selesai-lepas");
+    await main.getByRole("link", { name: "Rute hari ini" }).first().click(); await page.waitForURL(/\/form-kontrol\?tab=ao/, NAV);
+    await expect(tahan(page)).toBeHidden(); await expect(main.getByRole("navigation", { name: "Modul Form Kontrol" })).toBeVisible(NAV);
+});
+
+test("daftar lama yang tiba sesudah antrean check-out terkirim tidak mengunci lagi di halaman lain", async ({ page }) => {
+    const sv = await palsu(page); await page.setViewportSize({ width: 390, height: 844 });
+    await checkin(page); const main = page.locator("main"); await expect.poll(() => sv.dibaca).toBeGreaterThan(0);
+    await lanjutTanpaStok(main); sv.sinyal = false;
+    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("Tidak order", { exact: true }).click(); await main.getByLabel("Alasan tidak order").selectOption("R01");
+    await main.getByRole("button", { name: "Simpan & lanjut" }).click(); await foto(page, "Ambil foto check-out", "Foto Bukti Kunjungan"); await expect(main.getByText("Kunjungan selesai di ponsel.")).toBeVisible(NAV);
+    await main.getByRole("link", { name: "Rute hari ini" }).first().click(); await expect(main.getByRole("navigation", { name: "Modul Form Kontrol" })).toBeVisible(NAV);
+    // Sinyal kembali: daftar dibaca server sebelum check-out tiba, layar ponsel mati selagi antrean terkirim, lalu jawabannya baru sampai.
+    let lepas = () => {}; sv.tunggu = new Promise<void>((ok) => { lepas = ok; }); sv.sinyal = true; const dibaca = sv.dibaca;
+    await page.evaluate(() => window.dispatchEvent(new Event("online"))); await expect.poll(() => sv.dibaca).toBeGreaterThan(dibaca);
+    await page.evaluate(() => Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" }));
+    await expect.poll(() => sv.keluar, NAV).not.toBeNull(); await expect.poll(() => page.evaluate(() => new Promise<number>((ok) => { const r = indexedDB.open("fk-luring", 1); r.onsuccess = () => { const t = r.result.transaction("antrean").objectStore("antrean").count(); t.onsuccess = () => { r.result.close(); ok(t.result); }; }; }))).toBe(0);
+    sv.kunciGagal = true; lepas(); await page.waitForTimeout(500);
+    await expect(main.getByRole("heading", { name: "Selesaikan kunjungan dulu" })).toHaveCount(0); expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("fk-terbuka-")))).toEqual([]);
 });
 
 test("check-in tanpa sinyal yang kemudian ditolak server tidak mengurung Sales: menu terbuka lagi dan kunjungannya bisa dikirim ke SPV", async ({ page }) => {
