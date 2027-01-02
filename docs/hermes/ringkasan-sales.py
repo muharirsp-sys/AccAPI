@@ -1,15 +1,16 @@
-"""Ringkasan kerja sales harian (cron Hermes, TANPA AI, 0 token), dipasang 2 Jan 2027.
+"""Ringkasan kerja sales harian (cron Hermes, TANPA AI, 0 token).
 
-Tujuan: satu pesan Telegram untuk pemilik tiap pagi berisi hasil kerja sales KEMARIN: check-in, kunjungan, order, tagihan, per tim SPV, dan
-  sales yang tidak check-in. Kemarin, bukan hari ini, karena jadwal per hari baru dicatat web pada malamnya (01.00-04.59 WITA,
-  rencana_kunjungan_hari) dan kunjungan tanpa sinyal sudah terkirim. Jadi aturan pola minggu JKS tidak perlu ditulis ulang di sini.
-Caller: cron Hermes `ringkasan-sales` tiap hari 07.00 WITA, no_agent, kirim ke Telegram pribadi pemilik; berkasnya di ~/.hermes/scripts/ringkasan-sales.py (VPS). Hari libur tanpa kunjungan = diam.
+Tujuan: satu pesan Telegram untuk pemilik tiap sore (pilihan pemilik 2 Jan 2027) berisi hasil kerja sales HARI ITU: check-in, kunjungan, order,
+  tagihan, per tim SPV, dan sales yang belum check-in. 18.00 WITA karena pada 30-31 Des 2026 hanya 2 dari 730 kunjungan mulai sesudah jam itu.
+Caller: cron Hermes `ringkasan-sales` tiap hari 18.00 WITA, no_agent, kirim ke Telegram pribadi pemilik; berkasnya di
+  ~/.hermes/scripts/ringkasan-sales.py (VPS). Hari libur tanpa kunjungan = diam.
 Dependensi: /usr/local/sbin/accapi-sql (role hanya-baca hermes_ro) yang harus boleh SELECT: ao_control_daily, kunjungan_luar_rute, sales_profile,
   rencana_kunjungan_hari, jks_master, kalender_kerja.
-Main Functions: baca, susun, main. Side Effects: SELECT saja; teks ke stdout (dikirim Hermes). Tidak menulis berkas, database, atau Accurate.
+Main Functions: pola, baca, susun, main. Side Effects: SELECT saja; teks ke stdout (dikirim Hermes). Tidak menulis berkas, database, atau Accurate.
 
-Hitungannya sama dengan SuPer AI (lib/super-ai/kegiatan*.ts, PR 423): satu toko satu kunjungan walau principalnya beberapa; persentase jadwal
-tidak dihitung bila jadwalnya diganti pada hari itu atau tidak tercatat. Bila aturan di sana berubah, ubah juga di sini.
+Hitungannya sama dengan SuPer AI (lib/super-ai/kegiatan*.ts): satu toko satu kunjungan walau principalnya beberapa; persentase jadwal tidak
+dihitung bila jadwalnya diganti pada hari itu atau tidak tercatat. Jadwal hari ini dari JKS dengan aturan hari dan pola minggu yang sama dengan
+polaBerlaku/hariCocok (lib/form-kontrol/constants.ts); tanggal lewat dari catatan malamnya. Bila aturan di sana berubah, ubah juga di sini.
 
 Periksa tanpa database: `python3 ringkasan-sales.py --contoh` (data karangan, sekaligus uji hitungannya).
 Ulang tanggal lain: `python3 ringkasan-sales.py 2026-12-31`.
@@ -22,6 +23,7 @@ from datetime import date, datetime, timedelta, timezone
 
 WITA = timezone(timedelta(hours=8))
 MAKS_NAMA = 15
+ACUAN_MINGGU_GENAP = date(2026, 10, 12)  # constants.ts; minggu ini = genap = m2
 HARI = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
 BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"]
 # Salinan NO_ORDER_REASONS dan ALASAN_TIDAK_TERTAGIH (lib/form-kontrol/constants.ts). Kode baru yang belum disalin tampil sebagai kodenya.
@@ -56,7 +58,13 @@ k as (
          count(*) filter (where selesai) as selesai, count(*) filter (where selesai and singkat) as singkat
   from v group by kode
 ),
-r as (select sales_code as kode, sum(terjadwal) as terjadwal from rencana_kunjungan_hari where tanggal = '{t}'::date group by 1),
+r as (
+  select sales_code as kode, sum(terjadwal) as terjadwal from rencana_kunjungan_hari where not {kini} and tanggal = '{t}'::date group by 1
+  union all
+  select sales_code, count(*) from jks_master
+  where {kini} and is_active and '{hari}' = any(string_to_array(regexp_replace(upper(coalesce(hari_kunjungan, '')), '[^A-Z,]', '', 'g'), ','))
+    and lower(trim(minggu_pattern)) in ({pola}) group by 1
+),
 p as (
   select s.sales_code as kode, s.sales_name as nama, coalesce(nullif(trim(s.spv_name), ''), 'Tanpa SPV') as spv,
          coalesce((select c.kerja from kalender_kerja c where c.tanggal = '{t}'::date and (c.principle = '' or upper(trim(c.principle)) = upper(trim(s.principle)))
@@ -76,7 +84,7 @@ union all
 select 'diganti', '', '', '', 0, (count(*) filter (where to_char(updated_at, 'YYYY-MM-DD') = '{t}') > count(*) * 0.2)::int, 0, 0, 0, 0, 0, 0, 0, 0
 from jks_master where is_active
 union all
-select 'tercatat', '', '', '', 0, count(*), 0, 0, 0, 0, 0, 0, 0, 0 from rencana_kunjungan_hari where tanggal = '{t}'::date
+select 'tercatat', '', '', '', 0, ({kini} or exists (select 1 from rencana_kunjungan_hari where tanggal = '{t}'::date))::int, 0, 0, 0, 0, 0, 0, 0, 0
 union all
 select 'libur', '', '', '', 0, (not coalesce((select kerja from kalender_kerja where tanggal = '{t}'::date and principle = '' order by id desc limit 1),
        extract(isodow from '{t}'::date) < 7))::int, 0, 0, 0, 0, 0, 0, 0, 0
@@ -84,9 +92,17 @@ select 'libur', '', '', '', 0, (not coalesce((select kerja from kalender_kerja w
 ANGKA = ("terjadwal", "n", "rute", "pesan", "tidak", "tertagih", "gagal", "nominal", "selesai", "singkat")
 
 
-def baca(tanggal):
-    run = subprocess.run(["sudo", "-n", "/usr/local/sbin/accapi-sql", "-"], input=SQL.format(t=tanggal.isoformat()),
-                         capture_output=True, text=True, timeout=120)
+def pola(tanggal):
+    """Pola minggu JKS yang berlaku: semua minggu, ganjil/genap, minggu siklus m1-m4, dan pola tiga minggu yang memuatnya."""
+    minggu = (tanggal - ACUAN_MINGGU_GENAP).days // 7
+    siklus = str((minggu + 1) % 4 + 1)
+    return ["all", "ganjil" if minggu % 2 else "genap", "m" + siklus] + [p for p in ("m123", "m124", "m134", "m234") if siklus in p]
+
+
+def baca(tanggal, kini):
+    """kini = jadwal dari JKS sekarang (hari ini); selain itu dari catatan malamnya."""
+    sql = SQL.format(t=tanggal.isoformat(), kini=str(kini).lower(), hari=HARI[tanggal.weekday()].upper(), pola=", ".join(f"'{p}'" for p in pola(tanggal)))
+    run = subprocess.run(["sudo", "-n", "/usr/local/sbin/accapi-sql", "-"], input=sql, capture_output=True, text=True, timeout=120)
     if run.returncode != 0:
         return None, (run.stdout + run.stderr).strip()[:300]
     return list(csv.DictReader(io.StringIO(run.stdout))), None
@@ -100,8 +116,8 @@ def persen(a, b):
     return f"{int(a * 100 / b + 0.5)}%" if b else "0%"
 
 
-def susun(baris, tanggal):
-    """Baris SQL menjadi teks pesan; None = hari libur tanpa kunjungan, tidak ada yang dikirim."""
+def susun(baris, tanggal, jam=""):
+    """Baris SQL menjadi teks pesan; None = hari libur tanpa kunjungan, tidak ada yang dikirim. `jam` = jam baca bila harinya belum selesai."""
     baris = [{**b, **{a: float(b[a]) if a == "nominal" else int(b[a]) for a in ANGKA}} for b in baris]
     sales = [b for b in baris if b["jenis"] == "sales"]
     info = {b["jenis"]: b["n"] for b in baris if b["jenis"] in ("diganti", "tercatat", "libur")}
@@ -110,7 +126,7 @@ def susun(baris, tanggal):
         return None
     hadir, absen = [s for s in sales if s["n"]], [s for s in sales if not s["n"]]
     sah = info.get("tercatat", 0) > 0 and not info.get("diganti")
-    teks = [f"KERJA SALES {HARI[tanggal.weekday()]}, {tanggal.day} {BULAN[tanggal.month - 1]} {tanggal.year}", ""]
+    teks = [f"KERJA SALES {HARI[tanggal.weekday()]}, {tanggal.day} {BULAN[tanggal.month - 1]} {tanggal.year}" + (f", sampai {jam}" if jam else ""), ""]
     teks.append(f"Check-in: {len(hadir)} dari {len(sales)} sales" if info.get("tercatat") else f"Check-in: {len(hadir)} sales")
     jadwal = f", {angka(n['rute'])} dari {angka(n['terjadwal'])} toko di jadwal ({persen(n['rute'], n['terjadwal'])})" if sah and n["terjadwal"] else ""
     teks.append(f"Kunjungan: {angka(n['n'])} toko{jadwal}")
@@ -133,7 +149,7 @@ def susun(baris, tanggal):
         teks.append(f"- {spv}: {sum(1 for s in isi if s['n'])}/{len(isi)} sales, {angka(t['n'])} toko, order {angka(t['pesan'])} "
                     f"({persen(t['pesan'], t['n'])}), tertagih Rp {angka(t['nominal'])}")
     if absen:
-        teks += ["", f"Tidak check-in ({len(absen)}), bisa jadi cuti atau belum memakai web:"]
+        teks += ["", f"{'Belum' if jam else 'Tidak'} check-in ({len(absen)}), bisa jadi cuti atau belum memakai web:"]
         for s in sorted(absen, key=lambda s: (s["spv"], s["nama"]))[:MAKS_NAMA]:
             teks.append(f"- {s['nama']} ({s['spv']})" + (f", {angka(s['terjadwal'])} toko di jadwal" if sah else ""))
         if len(absen) > MAKS_NAMA:
@@ -165,15 +181,20 @@ def contoh():
     assert "di jadwal (" not in ganti and "jadwal diganti" in ganti
     assert "tidak tercatat" in susun(sales[:3], hari)
     assert susun([catat, b("libur", n=1)], hari) is None and susun(sales + [b("libur", n=1)], hari)
-    print(teks)
+    # Nilai yang sama dengan uji polaBerlaku di lib/form-kontrol/jks-item-super.test.ts.
+    assert pola(date(2026, 11, 16)) == ["all", "ganjil", "m3", "m123", "m134", "m234"]
+    assert pola(date(2026, 11, 9)) == ["all", "genap", "m2", "m123", "m124", "m234"]
+    print(susun(sales + sebab + [catat], hari, "18.00"))
 
 
 def main():
     if sys.argv[1:] == ["--contoh"]:
         return contoh()
-    tanggal = date.fromisoformat(sys.argv[1]) if sys.argv[1:] else datetime.now(WITA).date() - timedelta(days=1)
-    baris, galat = baca(tanggal)
-    teks = susun(baris, tanggal) if galat is None else "Ringkasan kerja sales gagal membaca database: " + galat
+    sekarang = datetime.now(WITA)
+    tanggal = date.fromisoformat(sys.argv[1]) if sys.argv[1:] else sekarang.date()
+    kini = tanggal == sekarang.date()
+    baris, galat = baca(tanggal, kini)
+    teks = susun(baris, tanggal, sekarang.strftime("%H.%M") if kini else "") if galat is None else "Ringkasan kerja sales gagal membaca database: " + galat
     if teks:
         print(teks)
 
