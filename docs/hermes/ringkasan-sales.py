@@ -1,9 +1,9 @@
-"""Ringkasan kerja sales harian (cron Hermes, TANPA AI, 0 token). DRAF 1 Jan 2027: belum dipasang di server.
+"""Ringkasan kerja sales harian (cron Hermes, TANPA AI, 0 token), dipasang 2 Jan 2027.
 
 Tujuan: satu pesan Telegram untuk pemilik tiap pagi berisi hasil kerja sales KEMARIN: check-in, kunjungan, order, tagihan, per tim SPV, dan
   sales yang tidak check-in. Kemarin, bukan hari ini, karena jadwal per hari baru dicatat web pada malamnya (01.00-04.59 WITA,
   rencana_kunjungan_hari) dan kunjungan tanpa sinyal sudah terkirim. Jadi aturan pola minggu JKS tidak perlu ditulis ulang di sini.
-Caller: cron Hermes, usulan tiap hari 07.00 WITA; dipasang di ~/.hermes/scripts/ringkasan-sales.py. Hari libur tanpa kunjungan = diam.
+Caller: cron Hermes `ringkasan-sales` tiap hari 07.00 WITA, no_agent, kirim ke Telegram pribadi pemilik; berkasnya di ~/.hermes/scripts/ringkasan-sales.py (VPS). Hari libur tanpa kunjungan = diam.
 Dependensi: /usr/local/sbin/accapi-sql (role hanya-baca hermes_ro) yang harus boleh SELECT: ao_control_daily, kunjungan_luar_rute, sales_profile,
   rencana_kunjungan_hari, jks_master, kalender_kerja.
 Main Functions: baca, susun, main. Side Effects: SELECT saja; teks ke stdout (dikirim Hermes). Tidak menulis berkas, database, atau Accurate.
