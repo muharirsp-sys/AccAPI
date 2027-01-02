@@ -19,7 +19,6 @@ import {
     tanggalPanjang, waktuWita, type BarisOrang, type Ember, type Hari, type Jawab, type JenisKasus, type Kejadian, type TindakLanjut,
 } from "./bersama";
 import { BANK_TRANSFER } from "@/lib/form-kontrol/nota";
-import { tenggatPosting } from "@/lib/kasir/rekonsiliasi";
 import { KOSONG } from "@/lib/tampil";
 
 /** Kabar ke pemanggil. `ragu` = jawaban TIDAK PASTI: pemanggil menutup dialog, memuat ulang, lalu membandingkan dengan `periksa`. */
@@ -330,7 +329,7 @@ export function DialogTutup({ hari, tanggal, kunci, kabar, onBasi }: Umum & { on
     const calon: [JenisKasus, number][] = [
         ["selisih_setoran", hari.orang.filter((o) => perluDijelaskan(o.status) && !sudahAda("selisih_setoran", o.beda, (k) => k.orang === o.orang)).length],
         ["metode_beda", hari.orang.filter((o) => o.status === "metode_beda" && !sudahAda("metode_beda", o.beda, (k) => k.orang === o.orang)).length],
-        ["posting_terlambat", Date.parse(hari.sekarang) < tenggatPosting(tanggal).getTime() ? 0
+        ["posting_terlambat", Date.parse(hari.sekarang) < Date.parse(hari.hari.tenggatPosting) ? 0
             : hari.orang.filter((o) => o.status === "menunggu_posting" && !sudahAda("posting_terlambat", o.beda, (k) => k.orang === o.orang)).length],
         ["tak_teralokasi", new Set((hari.takTeralokasi ?? []).filter((e) => !sudahAda("tak_teralokasi", e.sisa, (k) => k.pelunasanId === e.pelunasanId)).map((e) => e.pelunasanId)).size],
     ];

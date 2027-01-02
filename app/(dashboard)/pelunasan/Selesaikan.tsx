@@ -2,9 +2,10 @@
  * Tujuan: Selesaikan pelunasan Tidak pasti (Fiori S6e-2b, owner #7, kontrak S6e-2 §4–§6): hasil pencarian server di Accurate tampil DULU,
  *   baru keputusan Terposting (nomor yang ditemukan) / Tidak ada di Accurate, tempat memeriksa, alasan ≥ 15. Pilihan yang ditolak server
  *   (kode 409) tidak ditawarkan lagi; jawaban tidak pasti = "hasilnya belum pasti" + pencarian diulang (simpan terkunci selama itu).
- *   Daftar "Perlu tindakan" (GET summary ?rows=1) membuka dialog yang sama untuk baris dari kiriman sesi lain (Finance).
+ *   Daftar "Perlu tindakan" (GET summary ?rows=1) membuka dialog yang sama untuk baris dari kiriman sesi lain (Finance). Nomor nota diringkas:
+ *   satu kiriman bisa memuat ratusan, dan dulu melebarkan tabel sampai tombolnya tidak terjangkau.
  * Caller: LangkahKirim.tsx (LangkahHasil), Pelunasan.tsx (langkah Jenis).
- * Dependensi: ./bersama (cariPenyelesaian, simpanPenyelesaian, muatRingkasan, labelDatabase), lib/pelunasan-wizard, components/fiori, lib/tampil (KOSONG).
+ * Dependensi: ./bersama (cariPenyelesaian, simpanPenyelesaian, muatRingkasan, daftarNota, sebutNota, labelDatabase), lib/pelunasan-wizard, components/fiori, lib/tampil (KOSONG).
  * Main Functions: SelesaikanDialog, DaftarTindakan.
  * Side Effects: GET /api/idempotency/resolve (baca Accurate dengan sesi pemanggil), POST /api/idempotency/resolve (catat keputusan; TIDAK
  *   menulis ke Accurate), GET /api/idempotency/summary?rows=1.
@@ -18,8 +19,12 @@ import { ConfirmDialog, FormField, useLoad, type Load } from "@/components/fiori
 import { rupiah } from "@/lib/promo-ui";
 import { LABEL_STATUS_SERVER, type Penyelesaian } from "@/lib/pelunasan-wizard";
 import { waktuWita } from "@/app/(dashboard)/principal-order/bersama";
-import { ALASAN, cariPenyelesaian, labelDatabase, muatRingkasan, namaDatabase, simpanPenyelesaian, type BarisRingkasan, type Ringkasan, type Sesi } from "./bersama";
+import { ALASAN, cariPenyelesaian, daftarNota, labelDatabase, muatRingkasan, namaDatabase, sebutNota, simpanPenyelesaian, type BarisRingkasan, type Ringkasan, type Sesi } from "./bersama";
 import { KOSONG } from "@/lib/tampil";
+
+/** Nomor nota: satu yang pertama selalu tampil, sisanya dibuka bila perlu, supaya baris bernota ratusan tidak melebarkan daftar. */
+const Nota = ({ nota }: { nota: readonly string[] }) => nota.length < 2 ? <b className="fi-mono">{nota[0] ?? KOSONG}</b>
+    : <details className="fi-nota"><summary><b className="fi-mono">{nota[0]}</b> dan {nota.length - 1} nota lain</summary><span className="fi-codes">{nota.join(", ")}</span></details>;
 
 type Keputusan = "terposting" | "tidak_ada";
 const TETAP = " Tidak ada yang diubah.";
@@ -181,13 +186,14 @@ export function SelesaikanDialog({ kunci, ringkas, lockDb, izinTakeover, onClose
                 <>
                     <div className="fi-panel" style={{ padding: 12 }} role="status" aria-label="Hasil pencarian">
                         <b>{r.found === true ? `Ada ${r.candidates.length || r.receiptNumbers.length} pelunasan di Accurate yang menyentuh faktur ini` : r.found === false ? "Tidak ada pelunasan di Accurate yang menyentuh faktur ini" : "Riwayat Accurate gagal dibaca"}</b>
-                        <p className="fi-small">Pelanggan {r.customerNo}, tanggal {r.transDate}, faktur {r.invoiceNo}, nilai {rupiah(r.amount)} · status aplikasi {LABEL_STATUS_SERVER[r.status] ?? "tidak dikenal"}
+                        <p className="fi-small">Pelanggan {r.customerNo}, tanggal {r.transDate}, nilai {rupiah(r.amount)} · status aplikasi {LABEL_STATUS_SERVER[r.status] ?? "tidak dikenal"}
                             {r.readError ? ` · ${r.readError}` : ""} · dicari di {namaDatabase(db)}.</p>
+                        <Nota nota={daftarNota(r.invoiceNo)} />
                         {r.candidates.length > 0 && (
                             <ul className="fi-small" aria-label="Pelunasan yang menyentuh faktur ini" style={{ margin: "6px 0 0", paddingLeft: "1.25rem", listStyle: "disc" }}>
                                 {r.candidates.map((k, i) => (
                                     <li key={`${k.receiptNumber}-${i}`}>
-                                        <b className="fi-mono">{k.receiptNumber || "tanpa nomor"}</b>{k.transDate ? ` · ${k.transDate}` : ""} · faktur {k.invoiceNos.join(", ") || KOSONG}
+                                        <b className="fi-mono">{k.receiptNumber || "tanpa nomor"}</b>{k.transDate ? ` · ${k.transDate}` : ""} · {k.invoiceNos.length > 3 ? `${k.invoiceNos.length} nota` : `faktur ${k.invoiceNos.join(", ") || KOSONG}`}
                                         {k.amount !== null ? ` · ${rupiah(k.amount)} (${k.amount === r.amount ? "nominal sama dengan baris" : `baris ${rupiah(r.amount)}`})` : ""}
                                     </li>
                                 ))}
@@ -253,7 +259,7 @@ export function DaftarTindakan({ izinSelesaikan, izinTakeover, sesi, sesiMemuat 
     const [pesan, setPesan] = useState<string | null>(null);
     const rows = load.data?.rows ?? [];
     const nRagu = rows.filter((r) => !gagal(r)).length;
-    const faktur = (r: BarisRingkasan) => r.invoiceNo || KOSONG;
+    const faktur = (r: BarisRingkasan) => sebutNota(daftarNota(r.invoiceNo));
     // Tombol tulis mengikuti data penentu: daftar memuat ulang / gagal dimuat ulang = baris yang tampil mungkin usang.
     const kunci = !izinSelesaikan ? ALASAN.selesaikan
         : load.status === "memuat" ? "Daftar sedang dimuat ulang."
@@ -264,7 +270,7 @@ export function DaftarTindakan({ izinSelesaikan, izinTakeover, sesi, sesiMemuat 
             onClick={() => { setPesan(null); setBuka(r); }}>Selesaikan…</Button>
         : <span className="fi-small">Unggah ulang lewat Pelunasan baru</span>;
     const kolom: Column<BarisRingkasan>[] = [
-        { key: "faktur", header: "Faktur / outlet", cell: (r) => <><b className="fi-mono">{faktur(r)}</b><span className="fi-codes">{r.customerNo ?? KOSONG} · {r.transDate ?? KOSONG}</span></> },
+        { key: "faktur", header: "Faktur / outlet", cell: (r) => <><Nota nota={daftarNota(r.invoiceNo)} /><span className="fi-codes">{r.customerNo ?? KOSONG} · {r.transDate ?? KOSONG}</span></> },
         { key: "nilai", header: "Nilai", align: "end", cell: (r) => <span className="fi-tnum">{rupiah(r.amount ?? 0)}</span> },
         { key: "db", header: "Database", secondary: true, cell: (r) => <span className="fi-small">{labelDatabase(r.databaseId, sesi)}</span> },
         { key: "status", header: "Status", cell: (r) => <><Badge r={r} /><span className="fi-codes">{waktuWita(r.updatedAt)} WITA</span></> },
@@ -272,7 +278,7 @@ export function DaftarTindakan({ izinSelesaikan, izinTakeover, sesi, sesiMemuat 
     ];
 
     return (
-        <Section title="Perlu tindakan" subtitle="Tidak pasti dan gagal dari kiriman sebelumnya · terbaru dulu"
+        <Section title="Perlu tindakan" subtitle="Tidak pasti dan gagal dari kiriman sebelumnya, terbaru dulu. Yang terbukti sudah masuk Accurate ditutup sendiri."
             actions={dbAktif && sesi ? (
                 <label className="fi-small" style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>Tampilkan
                     <select className="fi-input" value={semua ? "semua" : "aktif"} onChange={(e) => setSemua(e.target.value === "semua")}>

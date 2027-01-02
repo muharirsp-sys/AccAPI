@@ -35,7 +35,9 @@ export type Tone = "pos" | "neg" | "warn" | "info" | "neu";
  * `more` = daftar sumber terpotong (batas endpoint): angka tampil "N+" dan tidak pernah "semua beres".
  * `value: null` = BELUM TERBACA (K3: Incaso belum lengkap) — bukan nol; tampil "—" dan tidak pernah "semua beres".
  */
-export type TileValue = { value: number | null; unit: string; tone: Tone; footer: string; more?: boolean };
+export type TileValue = { value: number | null; unit: string; tone: Tone; footer: string; more?: boolean;
+    /** Alamat menurut isi angkanya, bila satu kotak merangkum lebih dari satu daftar; kosong = alamat kotaknya. */
+    href?: string };
 type Row = Record<string, unknown>;
 
 /** Sumber data: satu permintaan per sumber per muat halaman, dipakai bersama beberapa tile. Izin = penjaga endpoint-nya. */
@@ -240,7 +242,12 @@ export const TILES = {
     } },
     setuju: { title: "Pusat Persetujuan", subtitle: "Pengajuan dari semua bagian yang menunggu keputusan Anda", href: "/persetujuan", source: "setuju", icon: "clipboard", pick: (data) => { const d = obj(data); return count(num(d.jumlah), "pengajuan", num(d.perhatian) ? `${num(d.perhatian)} perlu diperhatikan` : "Menunggu Anda", "warn"); } },
     saya: { title: "Menunggu Anda", subtitle: "Pengajuan tim, pekerjaan, rapat, penilaian, pelatihan wajib, barang, dan dokumen", href: "/saya", source: "saya", icon: "clock", pick: (data) => count(num(obj(data).jumlah), "hal", "Menunggu Anda", "warn") },
-    temuan: { title: "Temuan pemeriksaan", subtitle: "Menunggu penjelasan, perbaikan, atau keputusan Anda", href: "/pemeriksaan?bagian=temuan", source: "temuan", icon: "alert", pick: (data) => count(num(obj(data).jumlah), "temuan", "Menunggu Anda", num(obj(data).mendesak) ? "neg" : "warn") },
+    temuan: { title: "Pemeriksaan", subtitle: "Hasil yang belum diputuskan dan temuan yang menunggu Anda", href: "/pemeriksaan", source: "temuan", icon: "alert", pick: (data) => {
+        const d = obj(data), temuan = num(d.temuan), hasil = num(d.hasil);
+        // Temuan yang lewat batas waktu didahulukan; selebihnya dibuka daftar yang membentuk angkanya.
+        return { ...count(num(d.jumlah), "hal", [hasil && `${hasil} perlu diperiksa`, temuan && `${temuan} temuan`].filter(Boolean).join(", ") || "Menunggu Anda", num(d.mendesak) ? "neg" : "warn"),
+            href: `/pemeriksaan?bagian=${hasil && !num(d.mendesak) ? "perlu" : "temuan"}` };
+    } },
     janji: { title: "Janji dengan principal", subtitle: "Lewat batas waktu atau jatuh dalam 7 hari", href: "/profil-principal?bagian=kesepakatan", source: "janji", icon: "clock", pick: (data) => count(num(obj(data).jumlah), "janji", "Belum selesai", num(obj(data).mendesak) ? "neg" : "warn") },
     isiGudang: { title: "Isi gudang", subtitle: "Barang datang, rak, barang bermasalah, dan hitung stok", href: "/gudang", source: "isiGudang", icon: "clipboard", pick: (data) => count(num(obj(data).jumlah), "pekerjaan", "Menunggu Anda", "warn") },
     tutupHari: { title: "Penutupan hari", subtitle: "Hari ini dan 7 hari kerja terakhir", href: "/tutup-hari", source: "tutupHari", icon: "clock", pick: (data) => count(num(obj(data).jumlah), "bagian", "Menunggu Anda", "warn") },

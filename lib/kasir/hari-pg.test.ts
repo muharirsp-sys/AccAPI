@@ -1,11 +1,12 @@
-/* K2a (BL-59) server Kasir di Postgres EVALUASI (AM040_DATABASE_URL, bukan produksi). Tiap uji memakai SKEMA SEKALI-PAKAI (search_path hanya
+/* Tujuan: uji K2a (BL-59) server Kasir di Postgres EVALUASI (AM040_DATABASE_URL, bukan produksi). Tiap uji memakai SKEMA SEKALI-PAKAI (search_path hanya
  * skema itu, DROP di akhir): DDL_K1A (trigger append-only) + entri migrate-pg K1b + K2a, tabel accurate_employee / sales_code_merge minimal.
  * Diuji: DDL_K2A dua kali + VERIFIKASI, migrate-pg OK/SKIP, 0032 = entri; setoran multi-kode = semua revisi SATU transaksi (gagal satu =
  * batal semua); dua POST ber-dasar sama -> satu revisi + 409; BALAPAN Tutup ↔ Catat (2 koneksi, dua urutan) -> tak pernah setoran sesudah
  * tutup / tutup basi; klaim pembaca K1b MENUNGGU transaksi Tutup (FOR SHARE); Tutup saat berjalan/sebagian/gagal/lengkap 16 mnt -> 409;
  * terhalang -> 409 + CHECK DB; buka (tak terkunci / lintas tengah malam / terkunci lagi 20.00 berikut); GET serentak -> satu `kunci`; POST
  * yang menabrak kunci tetap menyimpan `kunci`; status ≠ lengkap -> angka Incaso null; jelaskan (ANGKA_BERUBAH / TIDAK_PERLU / sudahAda /
- * tanpa syarat lengkap / ember); galat sesudah commit -> 502 TIDAK_PASTI. Jam disuntik (bukan jam sistem). Tanpa env dilewati. */
+ * tanpa syarat lengkap / ember); galat sesudah commit -> 502 TIDAK_PASTI. Jam disuntik (bukan jam sistem). Tanpa env dilewati.
+ * Caller: npm run test:pg. Dependensi: ./hari, pg. Main Functions: - (kasus uji). Side Effects: membuat dan menghapus skema sementara. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -59,6 +60,7 @@ async function denganSkema(fn: (pool: Pool) => Promise<void>, siap = true) {
             await pool.query(`
                 CREATE TABLE ao_control_daily (id text PRIMARY KEY, sales_code text NOT NULL, date text NOT NULL, tagih_status text, tagih_cara text,
                     tagih_nominal numeric(18,2), tagih_nota jsonb, tagih_pembayaran jsonb);
+                CREATE TABLE kalender_kerja (id bigserial PRIMARY KEY, tanggal date NOT NULL, principle text NOT NULL DEFAULT '', kerja boolean NOT NULL, keterangan text NOT NULL);
                 CREATE TABLE accurate_employee (id bigint PRIMARY KEY, number text NOT NULL DEFAULT '', name text NOT NULL DEFAULT '', branch_id bigint,
                     salesman boolean NOT NULL DEFAULT false, suspended boolean NOT NULL DEFAULT false, raw_data jsonb, synced_at timestamptz NOT NULL DEFAULT now());
                 CREATE TABLE sales_code_merge (id text PRIMARY KEY, period_month integer NOT NULL, period_year integer NOT NULL, prefix text NOT NULL,

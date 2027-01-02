@@ -31,7 +31,7 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 |---|---|---|---|---|
 | Percobaan pembayaran pembelian | `accurate_write_attempt.state` | sending, posted, rejected, unknown, not_sent, resolved_absent | satu | `lib/accurate-write-attempt.ts` + CHECK + trigger (`DDL_ADR004.sql`). `rejected` tidak pernah dihasilkan kode. |
 | Antrean faktur | `invoice_outbox.state` | queued, sending, posted, unknown, rejected | satu (sejak PR ini) | `lib/accurate-invoice-write.ts`: `OUTBOX_STATES`, `sendable/resendable/discardable`, `DISCARDABLE_STATES`, `SAPU_SETELAH_MENIT`. Belum ada CHECK. Label layar masih 4 peta (sengaja beda sudut pandang; belum disatukan). |
-| Kunci pelunasan | `idempotency_log.status` | PROCESSING, SENDING, SUCCESS, FAILED, UNKNOWN | sebagian | `lib/idempotency-lock.ts`, `lib/idempotency-resolve.ts`. Teks bebas, literal di ±6 berkas. |
+| Kunci pelunasan | `idempotency_log.status` | PROCESSING, SENDING, SUCCESS, FAILED, UNKNOWN | sebagian | `lib/idempotency-lock.ts`, `lib/idempotency-resolve.ts` (UNKNOWN → SUCCESS juga oleh `lib/pelunasan/tutup-terbukti.ts` bila terbukti di Accurate). Teks bebas, literal di ±6 berkas. |
 | Izin timpa sekali pakai | `idempotency_override.consumed_at` | null → waktu | satu | `lib/sales-receipt-guard.ts` (FOR UPDATE SKIP LOCKED). |
 | Sinkron master | `sync_state.status` | idle, syncing, error (+ `running` dari sinkron harga) | tersebar | `lib/sync.ts`, `lib/item-price-sync.ts`. Tidak ada yang membaca kolom ini. |
 | Sesi Accurate | `accurate_oauth_session` (kolom nullable) | tanpa token → token → sesi di DB X → dihapus | tersebar | `lib/accurate-session.ts`. |

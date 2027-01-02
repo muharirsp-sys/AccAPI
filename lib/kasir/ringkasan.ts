@@ -5,30 +5,32 @@
  *   JawabanHari yang sama (bentukJawabanHari) dengan rumus KPI layar; Tutup memakai statusHari yang sama.
  * Keputusan: owner 17 Okt (K3). Kontrak: docs/handover/KASIR-KONTRAK.md §9.
  * Caller: app/api/kasir/ringkasan/route.ts; lib/beranda.ts membaca bentuk jawabannya (SOURCES.kasir).
- * Dependensi: lib/kasir/hari (muatDalam, bentukJawabanHari), lib/kasir/rekonsiliasi (statusHari, hariKerja), db/schema.
+ * Dependensi: lib/kasir/hari (muatDalam, bentukJawabanHari), lib/kasir/rekonsiliasi (statusHari), lib/kalender-kerja, ./kalender, db/schema.
  * Main Functions: jendelaTutup, bentukRingkasan (murni), muatRingkasan (satu snapshot REPEATABLE READ baca-saja).
  * Side Effects: SELECT saja.
  */
 import { asc, inArray } from "drizzle-orm";
 import { kasirHariEvent } from "@/db/schema";
 import { bawaanHari, bentukJawabanHari, muatDalam, type DepsHari, type Muatan } from "./hari.ts";
-import { hariKerja, statusHari, type EventHari } from "./rekonsiliasi.ts";
+import { geserHari, ubahanKalender } from "./kalender.ts";
+import { statusHari, type EventHari } from "./rekonsiliasi.ts";
+import { hariKerja, type UbahanKalender } from "../kalender-kerja.ts";
 
 /** Berapa hari kerja SEBELUM hari ini yang ikut dihitung "belum ditutup". */
 export const HARI_KERJA_MUNDUR = 7;
+/** Rentang ubahan kalender yang dibaca; cukup untuk 7 hari kerja walau ada libur panjang. */
+const MUNDUR_KALENDER = 30;
 
 export type EventJendela = EventHari & { tanggal: string };
 
-const geser = (t: string, n: number) => new Date(Date.parse(`${t}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
-
-/** Hari ini (`tanggal`, ikut bila hari kerja Senin–Sabtu; Minggu dikecualikan, keputusan owner) + 7 hari kerja sebelumnya, urut lama -> baru. */
-export function jendelaTutup(tanggal: string): string[] {
+/** Hari ini (`tanggal`, ikut bila hari kerja; Minggu dan libur di kalender kerja dikecualikan) + 7 hari kerja sebelumnya, urut lama -> baru. */
+export function jendelaTutup(tanggal: string, ubahan: readonly UbahanKalender[] = []): string[] {
     const mundur: string[] = [];
     for (let n = 1; mundur.length < HARI_KERJA_MUNDUR; n++) {
-        const t = geser(tanggal, -n);
-        if (hariKerja(t)) mundur.push(t);
+        const t = geserHari(tanggal, -n);
+        if (hariKerja(t, ubahan)) mundur.push(t);
     }
-    return [...mundur.reverse(), ...(hariKerja(tanggal) ? [tanggal] : [])];
+    return [...mundur.reverse(), ...(hariKerja(tanggal, ubahan) ? [tanggal] : [])];
 }
 
 /**
@@ -59,12 +61,11 @@ export type RingkasanKasir = ReturnType<typeof bentukRingkasan>;
 /** Satu snapshot REPEATABLE READ baca-saja: muatan hari `tanggal` (sama dengan GET /api/kasir) + event Tutup jendela. */
 export async function muatRingkasan(tanggal: string, deps: DepsHari = bawaanHari): Promise<RingkasanKasir> {
     const databaseId = (await deps.databaseId()).trim();
-    const jendela = jendelaTutup(tanggal);
-    const { m, ev } = await deps.db.transaction(async (tx) => ({
-        m: await muatDalam(tx, tanggal, databaseId),
-        ev: await tx.select({ tanggal: kasirHariEvent.tanggal, id: kasirHariEvent.id, jenis: kasirHariEvent.jenis, pada: kasirHariEvent.pada, alasan: kasirHariEvent.alasan })
-            .from(kasirHariEvent).where(inArray(kasirHariEvent.tanggal, jendela)).orderBy(asc(kasirHariEvent.id)),
-    }), { isolationLevel: "repeatable read", accessMode: "read only" });
+    const { m, ev, jendela } = await deps.db.transaction(async (tx) => {
+        const jendela = jendelaTutup(tanggal, await ubahanKalender(tx, geserHari(tanggal, -MUNDUR_KALENDER), tanggal));
+        return { jendela, m: await muatDalam(tx, tanggal, databaseId), ev: await tx.select({ tanggal: kasirHariEvent.tanggal, id: kasirHariEvent.id, jenis: kasirHariEvent.jenis, pada: kasirHariEvent.pada, alasan: kasirHariEvent.alasan })
+            .from(kasirHariEvent).where(inArray(kasirHariEvent.tanggal, jendela)).orderBy(asc(kasirHariEvent.id)) };
+    }, { isolationLevel: "repeatable read", accessMode: "read only" });
     const events = ev.map((e): EventJendela => ({ tanggal: e.tanggal, id: Number(e.id), jenis: e.jenis as EventHari["jenis"], pada: e.pada, alasan: e.alasan }));
     return bentukRingkasan(m, events, jendela, deps.sekarang());
 }

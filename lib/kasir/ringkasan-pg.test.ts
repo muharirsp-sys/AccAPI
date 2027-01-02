@@ -1,8 +1,9 @@
-/* K3 (BL-59) ringkasan Kasir di Postgres EVALUASI (AM040_DATABASE_URL, bukan produksi); skema sekali-pakai per uji (pola hari-pg.test.ts).
+/* Tujuan: uji K3 (BL-59) ringkasan Kasir di Postgres EVALUASI (AM040_DATABASE_URL, bukan produksi); skema sekali-pakai per uji (pola hari-pg.test.ts).
  * Diuji: angka tile = angka layar /kasir (muatHari) pada data yang SAMA (selisih orang, ember, belum setor, hari belum ditutup per tanggal
  * lawan muatHari().hari.sebab); BACA-SAJA (muatHari sesudah 20.00 menulis event `kunci`, muatRingkasan tidak); Incaso belum lengkap
  * (sebagian / gagal / berjalan / belum dibaca / tanpa database) = null, bukan nol; `lengkap` tua tetap angka (sama dengan layar).
- * Tanpa env dilewati. */
+ * Tanpa env dilewati.
+ * Caller: npm run test:pg. Dependensi: ./hari, ./ringkasan, pg. Main Functions: - (kasus uji). Side Effects: membuat dan menghapus skema sementara. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -45,6 +46,7 @@ async function denganSkema(fn: (pool: Pool) => Promise<void>) {
         await pool.query(`
                 CREATE TABLE ao_control_daily (id text PRIMARY KEY, sales_code text NOT NULL, date text NOT NULL, tagih_status text, tagih_cara text,
                     tagih_nominal numeric(18,2), tagih_nota jsonb, tagih_pembayaran jsonb);
+            CREATE TABLE kalender_kerja (id bigserial PRIMARY KEY, tanggal date NOT NULL, principle text NOT NULL DEFAULT '', kerja boolean NOT NULL, keterangan text NOT NULL);
             CREATE TABLE accurate_employee (id bigint PRIMARY KEY, number text NOT NULL DEFAULT '', name text NOT NULL DEFAULT '', branch_id bigint,
                 salesman boolean NOT NULL DEFAULT false, suspended boolean NOT NULL DEFAULT false, raw_data jsonb, synced_at timestamptz NOT NULL DEFAULT now());
             CREATE TABLE sales_code_merge (id text PRIMARY KEY, period_month integer NOT NULL, period_year integer NOT NULL, prefix text NOT NULL,
@@ -149,6 +151,11 @@ test("PG K3 ringkasan = layar /kasir (muatHari) pada data yang sama; hari belum 
         assert.deepEqual(r.hariBelumDitutup.tanggal, dariLayar);
         assert.deepEqual(r.hariBelumDitutup.tanggal, ["2026-10-03", "2026-10-07", "2026-10-08", "2026-10-10", "2026-10-12"]);
         assert.equal(r.hariBelumDitutup.jumlah, 5);
+        // Libur di kalender kerja web: Sabtu 10 Okt keluar dari jendela (mundur satu hari lagi ke 2 Okt), dan tenggat posting Jumat 9 Okt pindah ke Senin.
+        await pool.query("INSERT INTO kalender_kerja (tanggal, kerja, keterangan) VALUES ('2026-10-10', false, 'Libur uji')");
+        assert.deepEqual((await muatRingkasan(D, deps)).hariBelumDitutup.tanggal, ["2026-10-02", "2026-10-03", "2026-10-07", "2026-10-08", "2026-10-12"]);
+        assert.equal((await muatHari("2026-10-10", { orang: null }, deps)).hari.hariKerja, false);
+        assert.equal((await muatHari("2026-10-09", { orang: null }, deps)).hari.tenggatPosting.slice(0, 10), "2026-10-12");
     });
     // BACA-SAJA: sesudah 20.00 hari D terkunci otomatis. muatHari (layar) mencatat `kunci` malas; muatRingkasan TIDAK.
     await denganSkema(async (pool) => {

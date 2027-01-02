@@ -40,7 +40,7 @@ const daftar = (xs: string[], maks = 3) => xs.slice(0, maks).join(", ") + (xs.le
 const nilaiWin = (r: Rekaman) => { const w = typeof r.nilai_win === "number" ? r.nilai_win : angka(r.nilai_win_display ?? r.nilai_win); return w > 0 ? w : 0; };
 const nilaiInv = (r: Rekaman) => { const v = angka(r.nilai_invoice); return v > 0 ? v : 0; };
 
-/** Nilai WIN − nilai invoice (sama dengan kolom Selisih WIN); undefined bila WIN belum ada (bukan selisih 100%). */
+/** Nilai WIN − nilai invoice (sama dengan kolom Selisih Accurate); undefined bila WIN belum ada (bukan selisih 100%). */
 export function selisihWin(r: Rekaman): number | undefined {
     const win = nilaiWin(r);
     const inv = nilaiInv(r);
@@ -77,7 +77,7 @@ function saranKembarIsi(k: string, rs: Rekaman[]): Saran | null {
         const dibayar = kembaran.find((x) => ["lunas", "transfer"].includes(statusRekaman(x)));
         return {
             id: `kembar:${k}`, tingkat: dibayar ? "blokir" : "periksa",
-            judul: `Invoice ${inv} ${pr}: ${kembaran.length} LPB bernilai WIN sama persis (${rp(nilaiWin(r))}).`,
+            judul: `Invoice ${inv} ${pr}: ${kembaran.length} LPB bernilai sama persis di Accurate (${rp(nilaiWin(r))}).`,
             isi: `${daftar(kembaran.map(nama))}${dibayar ? `; ${nama(dibayar)} sudah ${statusRekaman(dibayar) === "lunas" ? "lunas di Accurate" : "dibayar"}` : ""}. Kemungkinan faktur ganda di Accurate (penerimaan terinput dua kali). Cek dokumen fisik sebelum diajukan; bila ganda, hapus faktur kembarnya di Accurate lalu hapus rekamannya di sini.`,
             aksi: sorot(kembaran, `Tampilkan ${kembaran.length} rekaman`),
         };
@@ -93,13 +93,13 @@ function saranKembarIsi(k: string, rs: Rekaman[]): Saran | null {
         if (rs.every((r) => nilaiWin(r) > 0) && cocok(nilaiInv(salah), total)) {
             return {
                 id: `kembar:${k}`, tingkat: "periksa", judul: `Nilai invoice ${nama(salah)} = total invoice ${inv} untuk ${rs.length} LPB.`,
-                isi: `Terisi ${rp(nilaiInv(salah))} padahal WIN LPB ini ${rp(nilaiWin(salah))}; ${rp(nilaiInv(salah) - nilaiWin(salah))} adalah bagian ${daftar(lain.map(nama))}. Isi nilai bagian LPB ini saja supaya tidak lebih bayar.`,
+                isi: `Terisi ${rp(nilaiInv(salah))} padahal nilai LPB ini di Accurate ${rp(nilaiWin(salah))}; ${rp(nilaiInv(salah) - nilaiWin(salah))} adalah bagian ${daftar(lain.map(nama))}. Isi nilai bagian LPB ini saja supaya tidak lebih bayar.`,
                 aksi: buka,
             };
         }
         return {
-            id: `kembar:${k}`, tingkat: "periksa", judul: `Nilai invoice ${nama(salah)} jauh dari WIN-nya (invoice ${inv} ${pr}).`,
-            isi: `Nilai invoice ${rp(nilaiInv(salah))} vs WIN ${rp(nilaiWin(salah))}; invoice ${inv} juga dipakai ${daftar(lain.map(nama))}. Cek nomor atau nilai invoicenya.`,
+            id: `kembar:${k}`, tingkat: "periksa", judul: `Nilai invoice ${nama(salah)} jauh dari nilainya di Accurate (invoice ${inv} ${pr}).`,
+            isi: `Nilai invoice ${rp(nilaiInv(salah))}, di Accurate ${rp(nilaiWin(salah))}; invoice ${inv} juga dipakai ${daftar(lain.map(nama))}. Cek nomor atau nilai invoicenya.`,
             aksi: buka,
         };
     }
@@ -160,7 +160,7 @@ export function saranRekaman(rows: Rekaman[], dipilih: ReadonlySet<string> = new
 
     const beda = siap.filter((r) => Math.abs(selisihWin(r) ?? 0) >= SELISIH_MIN);
     if (beda.length) out.push({
-        id: "selisih", tingkat: "periksa", judul: `${beda.length} rekaman siap punya selisih WIN ≥ ${rp(SELISIH_MIN)}.`,
+        id: "selisih", tingkat: "periksa", judul: `${beda.length} rekaman siap punya selisih dengan Accurate ≥ ${rp(SELISIH_MIN)}.`,
         isi: `${daftar(beda.map((r) => `${nama(r)} (${rp(selisihWin(r)!)})`))}. Cek retur/potongan sebelum masuk keranjang; potongan diisi di keranjang.`,
         aksi: { jenis: "sorot", ids: beda.map((r) => r.record_id), label: "Tampilkan yang berselisih" },
     });
@@ -222,7 +222,7 @@ export function saranKeranjang({ baris, tanggal, hariIni, panin, rekening }: {
         const isiUsul = (ke?: "klaim" | "pembelian"): Aksi => ({ jenis: "potongan", group: b.group_key, nilai: usul, ...(ke ? { ke } : {}), label: `Isi potongan ${ke ? `${ke} ` : ""}${rp(usul)}` });
         const lpb = b.group_key.endsWith("||LPB");
         if ((b.gap ?? 0) <= -SELISIH_MIN && b.potongan === 0) out.push({
-            id: `potongan:${b.group_key}`, tingkat: "periksa", judul: `${b.principle}: potongan Rp 0 padahal nilai WIN lebih kecil ${rp(-(b.gap ?? 0))} dari invoice.`,
+            id: `potongan:${b.group_key}`, tingkat: "periksa", judul: `${b.principle}: potongan Rp 0 padahal nilai di Accurate lebih kecil ${rp(-(b.gap ?? 0))} dari invoice.`,
             isi: "Selisih negatif biasanya retur atau potongan principal. Isi potongan bila memang dipotong; biarkan 0 bila sudah dibereskan di invoice.",
             ...(lpb ? { aksi: isiUsul("klaim"), aksiLain: isiUsul("pembelian") } : { aksi: isiUsul() }),
         });

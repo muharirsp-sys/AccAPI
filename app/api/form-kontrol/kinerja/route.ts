@@ -22,12 +22,13 @@ export async function GET(req: Request) {
         const scope = await resolveScope(gate.session), kode = teks(new URL(req.url).searchParams.get("salesCode")), hariIni = witaToday();
         if (!bolehMenugaskan(scope)) return DITOLAK();
         if (kode && !canAccessSales(scope, kode)) return DITOLAK();
-        const k = await kinerjaSales(scope.allowedSalesCodes, hariIni);
-        if (!kode) return NextResponse.json(k);
-        const b = k.baris.find((x) => x.salesCode === kode);
+        if (!kode) return NextResponse.json(await kinerjaSales(scope.allowedSalesCodes, hariIni));
+        // Corong kunjungan (bacaan termahal) cukup untuk Sales yang dibuka; pembandingnya hanya butuh Value.
+        const [k, tim] = await Promise.all([kinerjaSales([kode], hariIni), kinerjaSales(scope.allowedSalesCodes, hariIni, true)]);
+        const b = k.baris[0];
         if (!b) return NextResponse.json({ error: "Sales ini belum punya data bulan ini." }, { status: 404 });
         // Pembanding = Sales LAIN di principal yang sama dalam cakupan pembuka; tanpa pembanding = tidak dinilai.
-        const lain = k.baris.filter((x) => x.principle === b.principle && x.salesCode !== kode && x.nyata.value > 0);
+        const lain = tim.baris.filter((x) => x.principle === b.principle && x.salesCode !== kode && x.nyata.value > 0);
         return NextResponse.json({ salesCode: kode, ...await rincianSales(b, lain.length ? lain.reduce((n, x) => n + x.nyata.value, 0) / lain.length : null, hariIni, k.fakturTanpaRincian) });
     } catch (e) {
         console.error("[kinerja-sales] gagal membaca", e instanceof Error ? e.message : e);

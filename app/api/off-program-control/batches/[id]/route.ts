@@ -3,7 +3,7 @@
  * Caller: Halaman OFF Program Control saat membuka detail atau menyimpan revisi.
  * Dependensi: Better Auth OFF session, Drizzle SQLite, helper workflow/data OFF.
  * Main Functions: GET detail pengajuan, PATCH revisi pengajuan.
- * Side Effects: DB read/write SQLite, audit log OFF.
+ * Side Effects: DB read/write, audit log OFF; GET memeriksa ada tidaknya berkas bukti transfer (lib/off-program-control/bukti-bank).
  */
 
 import { NextResponse } from "next/server";
@@ -12,6 +12,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { offBatch, offBatchItem, offPayment } from "@/db/schema";
 import { PESAN_ALASAN_LAINNYA, PESAN_CARA_BAYAR, bebanItem, catatanTipeLainnya, computeOffFinancePaymentSummary, computeOffPaymentSummary, findOffNoSuratConflicts, galatNominalItem, getNextOffBatchNumber, getPrincipleByCode, getPrincipleByName, getBatchWithItems, isOffPeriodClosedForBatch, nilaiKembar, normalizeOffPaymentMethod, parseCurrency, publicBatch, publicPayment, requireOffSession, resolveProgramTypeForSave, writeOffAudit } from "@/lib/off-program-control";
+import { denganBuktiBank } from "@/lib/off-program-control/bukti-bank";
 import { requirePermissionH, resolveRequestPermissionsH } from "@/lib/rbac/resolve";
 
 type Context = { params: Promise<{ id: string }> };
@@ -115,7 +116,7 @@ export async function GET(_request: Request, context: Context) {
             ok: true,
             batch: { ...publicBatch(data.batch), noRekening: null },
             items: maskItemRekening(data.items, canSeeRekening),
-            payments: data.payments.map(publicPayment),
+            payments: await denganBuktiBank(data.payments.map(publicPayment)),
             summary,
             paymentSummary: computeOffFinancePaymentSummary(summary.totalNominal, data.payments),
         });
