@@ -173,7 +173,7 @@ test("?batch= membuka Object Page di kolom kedua: header, Flow 7 tahap, lewat SL
     // Satu catatan varian per layar, hanya Admin (audit No 80 + tinjauan K2): catatan modul peran (SM: BL-06) + batasan bagian baca Object Page.
     await expect(main.getByRole("complementary")).toHaveCount(1);
     const catatan = detail.getByLabel(/^Usulan BL-06/);
-    for (const teks of ["Kelengkapan yang dipilih Klaim saat menyetujui belum tersimpan", "Bukti yang bisa dibuka hanya PDF ringkasan pembayaran buatan sistem",
+    for (const teks of ["Kelengkapan yang dipilih Klaim saat menyetujui belum tersimpan", "Bukti transfer dari bank hanya ada bila dilampirkan",
         "Riwayat mencatat siapa melakukan apa dan statusnya, belum isian sebelum dan sesudahnya", "Link ke Claim Workflow muncul setelah klaimnya dibuat"]) {
         await expect(catatan).toContainText(teks);
     }

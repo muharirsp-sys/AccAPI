@@ -54,6 +54,8 @@ type Opsi = {
     checkinLuarRadius?: boolean;
     /** Tanggal laporan yang sudah terkirim (server). */
     laporanTerkirim?: string[];
+    /** Toko yang sudah check-in tetapi belum diisi hasilnya (hanya ada di angka live). */
+    belumHasil?: number;
 };
 
 /** /api/form-kontrol/* + unggah foto dimock; `opsi` dibaca tiap permintaan (bisa diubah di tengah tes). */
@@ -94,7 +96,7 @@ async function mockFk(page: Page, opsi: Opsi) {
         if (req.method() === "POST" && opsi.tundaPostMs) await new Promise((r) => setTimeout(r, opsi.tundaPostMs));
         if (p === "reports" && req.method() === "GET") {
             const terkirim = (opsi.laporanTerkirim ?? []).includes(url.searchParams.get("date") ?? "");
-            return route.fulfill(json({ rows: [{ id: null, salesCode: "S-01", date: url.searchParams.get("date"), totalTokoJks: 18, totalOrder: 11, totalActive: 0, totalNotOrder: 4, totalNotVisited: 3,
+            return route.fulfill(json({ rows: [{ id: null, salesCode: "S-01", date: url.searchParams.get("date"), totalTokoJks: 18, totalOrder: 11, totalActive: 0, totalNotOrder: 4, totalNotVisited: 3, ...(terkirim ? {} : { totalBelumHasil: opsi.belumHasil ?? 0 }),
                 tindakLanjut: terkirim ? "Kunjungi ulang TOKO C" : "", submittedAt: terkirim ? new Date().toISOString() : null, spvAck: false, spvAckAt: null }], total: 1 }));
         }
         if (p === "reports" && req.method() === "POST") opsi.laporanTerkirim = [...(opsi.laporanTerkirim ?? []), String(req.postDataJSON().date)];
@@ -195,6 +197,9 @@ test("Rute hari ini: kunjungan berjalan paling atas, hari order, tautan bertangg
     const dlg = page.getByRole("dialog");
     await expect(dlg.getByRole("heading")).toHaveText("Kirim status 4 toko rute hari ini?");
     await expect(dlg).toContainText("Prioritas1");
+    // TOKO D sudah check-in tanpa hasil, TOKO B belum disentuh (bintangnya belum terkirim = Prioritas).
+    await expect(dlg).toContainText("Belum ada hasil1 (sudah check-in)");
+    await expect(dlg).toContainText("Belum dikunjungi0");
     await page.screenshot({ path: "test-results/salesman/rute-dialog.png" });
     await dlg.getByRole("button", { name: "Kirim status", exact: true }).click();
     await expect(dlg).toBeHidden();
@@ -578,6 +583,25 @@ test("Toko tidak order (P2): ketikan toko lain selama simpan berjalan tidak hila
     await expect(e.getByLabel("Catatan")).toHaveValue("catatan E belum disimpan");
     await expect(e).toContainText("Belum disimpan");
     expect(postKe(m.tulis, "/ao-control")).toEqual([expect.objectContaining({ custCode: "C-03", noOrderNote: "catatan C" })]);
+});
+
+test("Laporan (owner 31 Des 2026): sudah check-in tanpa hasil = Belum ada hasil, di kartu dan dialog; tidak tampil bila nol", async ({ page }) => {
+    const opsi: Opsi = { belumHasil: 0 };
+    await mockFk(page, opsi);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/form-kontrol?tab=laporan", NAV);
+    const lap = page.getByRole("region", { name: "Laporan kunjungan" });
+    const kartu = (nama: string) => lap.locator(".fi-kc").filter({ hasText: nama });
+    await expect(kartu("Tidak dikunjungi")).toHaveText("Tidak dikunjungi3", NAV);
+    await expect(kartu("Belum ada hasil")).toHaveCount(0);
+    opsi.belumHasil = 1;
+    await page.reload(NAV);
+    await expect(kartu("Belum ada hasil")).toHaveText("Belum ada hasil1", NAV);
+    await expect(kartu("Tidak dikunjungi")).toHaveText("Tidak dikunjungi3");
+    await page.screenshot({ path: "test-results/salesman/laporan-belum-hasil.png", fullPage: true });
+    await lap.getByLabel("Tindak lanjut untuk SPV").fill("Kunjungi ulang TOKO C");
+    await lap.getByRole("button", { name: "Kirim laporan ke SPV…" }).click();
+    await expect(page.getByRole("dialog")).toContainText("Belum ada hasil1 (sudah check-in, hasilnya belum diisi)");
 });
 
 test("Laporan (P4): lewat 00.00 WITA tindak lanjut yang diketik tidak hilang dan tanggal tidak berganti diam-diam", async ({ page }) => {

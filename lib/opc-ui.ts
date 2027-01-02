@@ -27,6 +27,8 @@ export type RingkasanBayar = { totalNominal: number; totalPaid: number; remainin
 export type PembayaranOpc = {
     id: string; batchId: string; paymentNo: number; paymentDate: string; paymentMethod: string; paidAmount: number;
     senderBank?: string | null; paymentSenderBank?: string | null; paymentProofName?: string | null; proofUrl?: string | null; note?: string | null;
+    /** Berkas bukti transfer dari bank; hanya ada di detail pengajuan. */
+    bankProofUrl?: string | null;
 };
 
 /** Baris GET /api/off-program-control/batches (publicBatch + agregat) dan `batch` GET /batches/[id]. */

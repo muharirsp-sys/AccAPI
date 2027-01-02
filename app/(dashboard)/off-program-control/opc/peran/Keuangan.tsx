@@ -11,6 +11,7 @@
  * Side Effects: POST /api/off-program-control/batches/[id]/finance-payment lewat tulisOpc (FormData: paymentDate, senderBank, note,
  *   itemIds JSON, paymentProof opsional): MENCATAT UANG DIBAYAR; payload dan validasi sama dengan submitFinancePayment kode lama.
  *   PATCH/POST /refund lewat KeuanganRefund. Menandai draf halaman (ctx.setDraf) selama ada pilihan/isian yang belum dicatat.
+ *   Lampiran bank ikut disimpan server (lib/off-program-control/bukti-bank) dan bisa dibuka lagi dari bagian Pembayaran.
  *   Jawaban tidak pasti dilaporkan lewat laporTidakPasti (strip di Object Page + muat ulang).
  */
 "use client";
@@ -34,7 +35,7 @@ type ItemBayar = ItemOpc & { financePaymentId?: string | null };
 
 type HasilBayar = {
     pesan: string; paymentNo?: number; paymentDate: string; paidAmount: number; paymentMethod: string; senderBank: string;
-    paymentProofName: string; paymentProofUrl: string | null; remainingAmount?: number; isFullyPaid?: boolean;
+    paymentProofName: string; paymentProofUrl: string | null; bankProofUrl: string | null; remainingAmount?: number; isFullyPaid?: boolean;
 };
 
 const TANPA_PILIHAN: ReadonlySet<string> = new Set();
@@ -243,7 +244,7 @@ function DetailKeuangan(props: DetailProps) {
                     ["Jumlah dibayar", <b key="j" className="fi-tnum">{rupiah(total)}</b>],
                 ]} />
                 <FormField label="Lampiran bank (opsional)" error={buktiGalat}
-                    help="PDF bukti pembayaran dibuat otomatis setelah pembayaran dicatat. Lampiran bank boleh PDF, PNG, JPG, atau JPEG, maksimal 5 MB. Lampiran ini hanya dicatat namanya, berkasnya tidak disimpan.">
+                    help="PDF bukti pembayaran dibuat otomatis setelah pembayaran dicatat. Lampiran bank boleh PDF, PNG, JPG, atau JPEG, maksimal 5 MB, dan ikut disimpan bersama pembayaran ini.">
                     {(a) => <input {...a} key={kunciBukti} className="fi-input" type="file" accept="application/pdf,image/png,image/jpeg" disabled={Boolean(izin)}
                         onChange={(e) => setBukti(e.target.files?.[0] ?? null)} />}
                 </FormField>
@@ -283,7 +284,7 @@ function DetailKeuangan(props: DetailProps) {
             : `Pembayaran ke-${p?.paymentNo ?? "?"} tercatat. Batch tetap di Keuangan sampai semua item dibayar.`;
         setHasil({
             pesan, paymentNo: p?.paymentNo, paymentDate: tanggal, paidAmount: total, paymentMethod: metodeDipilih[0], senderBank: bank,
-            paymentProofName: p?.paymentProofName || "", paymentProofUrl: p?.proofUrl || null, remainingAmount: ringkas?.remainingAmount, isFullyPaid: ringkas?.isFullyPaid,
+            paymentProofName: p?.paymentProofName || "", paymentProofUrl: p?.proofUrl || null, bankProofUrl: p?.bankProofUrl || null, remainingAmount: ringkas?.remainingAmount, isFullyPaid: ringkas?.isFullyPaid,
         });
         // Bank pengirim dipertahankan (kode lama juga) untuk pencatatan berikutnya; sisanya dikosongkan.
         setPilih(TANPA_PILIHAN);
@@ -304,8 +305,6 @@ function DetailKeuangan(props: DetailProps) {
             gantiItem={tabelItem}
             bagian={[bagianBayar, ...bagianSelisih]}
             strip={strip}
-            // Satu catatan varian per layar (audit No 80); lampiran bank tidak disimpan (BL-07) sudah di catatan Object Page.
-            varian={{ bl: "BL-08", isi: "Lampiran bank hanya diperiksa jenis dan ukurannya, lalu tidak disimpan. PDF ringkasan buatan sistem mencatat nama lampirannya. Item yang sudah tercatat dibayar akan ditolak, tetapi dua orang yang mencatat pada saat yang persis sama belum dicegah. Usulan: lampiran ikut disimpan, dan pencatatan kedua ditolak." }}
             pesanFooter={dipilih.length > 0
                 ? <span className="fi-sum"><b>{dipilih.length} item dipilih</b> · {rupiah(total)}{metode ? ` · ${metode}` : ""}{alasan && <span className="fi-why"> · {alasan}</span>}</span>
                 : alasan}
@@ -329,7 +328,7 @@ function DetailKeuangan(props: DetailProps) {
                             ["Nominal", <b key="n" className="fi-tnum">{rupiah(total)}</b>],
                             ["Tanggal bayar", tanggalOpc(tanggal)],
                             ["Bank pengirim", bank || KOSONG],
-                            ["Lampiran bank", bukti ? `${bukti.name} · hanya dicatat namanya, berkasnya tidak disimpan` : "Tidak ada"],
+                            ["Lampiran bank", bukti ? `${bukti.name} · ikut disimpan` : "Tidak ada"],
                             ["Bukti tersimpan", "PDF ringkasan pembayaran dibuat otomatis"],
                             ["Sisa sebelum dicatat", <span key="s" className="fi-tnum">{rupiah(sisa)}</span>],
                             ["Setelah dicatat", "Bila semua item lunas, batch diteruskan ke verifikasi final Klaim. Bila belum, batch tetap di Keuangan sebagai dibayar sebagian."],
@@ -353,6 +352,7 @@ function hasilStrip(h: HasilBayar | null, tutup: () => void) {
                 ["Jumlah dibayar", <span key="j" className="fi-tnum">{rupiah(h.paidAmount)}</span>],
                 ["Cara bayar", h.paymentMethod],
                 ["Bank pengirim", h.senderBank || KOSONG],
+                ["Bukti transfer dari bank", h.bankProofUrl ? <a key="t" href={h.bankProofUrl} target="_blank" rel="noreferrer">Buka bukti transfer</a> : "Tidak dilampirkan"],
                 ["Bukti pembayaran", h.paymentProofUrl ? <a key="b" href={h.paymentProofUrl} target="_blank" rel="noreferrer">{h.paymentProofName || "Buka bukti"}</a> : h.paymentProofName || KOSONG],
                 ["Sisa pembayaran", <span key="s" className="fi-tnum">{rupiah(h.remainingAmount ?? 0)}</span>],
                 ["Status", h.isFullyPaid ? "Lunas" : "Belum lunas"],

@@ -1,7 +1,7 @@
 /*
- * Tujuan: Kalender kerja Sales (owner 22 Des 2026, Q1166): dasar Senin–Sabtu, dikurangi libur nasional, ditambah ubahan (libur perusahaan atau hari kerja
- *   pengganti) per tim. Untuk laju pencapaian, rute besok, dan diagnosis. TIDAK dipakai hitungan insentif (lib/insentif-sales getWorkdayProgress tetap).
- * Caller: lib/kpi-sales-db, lib/form-kontrol/beranda-sales, app/api/kpi-sales. Dependensi: lib/off-program-control/holidays.
+ * Tujuan: Satu kalender kerja untuk web (owner 22 Des 2026, Q1166; Kasir dan Giro ikut sejak 31 Des 2026): dasar Senin–Sabtu, dikurangi libur nasional, ditambah ubahan (libur perusahaan atau hari kerja
+ *   pengganti) per tim. Untuk laju pencapaian, rute besok, diagnosis, dan tenggat Kasir, Giro, kasus. TIDAK dipakai hitungan insentif (lib/insentif-sales getWorkdayProgress tetap).
+ * Caller: lib/kpi-sales-db, lib/form-kontrol/beranda-sales, app/api/kpi-sales, lib/kasir/*, lib/kasus, lib/pengiriman, lib/hr, lib/buku. Dependensi: lib/off-program-control/holidays.
  * Main Functions: hariKerja, progresBulan, hariKerjaBerikutnya. Side Effects: tidak ada (murni).
  */
 import { isNationalHoliday } from "./off-program-control/holidays";

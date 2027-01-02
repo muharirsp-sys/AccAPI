@@ -876,5 +876,89 @@
 "tanya": "temuan pemeriksaan bulan ini apa saja",
 "halaman": "/",
 "harap": "ditolak:periksa"
+},
+{
+"peran": "SPV",
+"tanya": "Analisa hasil kerja sales selama 2 hari ini",
+"halaman": "/",
+"harap": "kegiatan"
+},
+{
+"peran": "SPV",
+"tanya": "Bagaimana kunjungan sales hari ini dan kemarin?",
+"halaman": "/",
+"harap": "kegiatan"
+},
+{
+"peran": "SPV",
+"tanya": "Sales mana yang belum check-in hari ini?",
+"halaman": "/form-kontrol",
+"harap": "kegiatan"
+},
+{
+"peran": "SPV",
+"tanya": "siapa yang belum check in",
+"halaman": "/",
+"harap": "kegiatan"
+},
+{
+"peran": "SPV",
+"tanya": "Berapa toko yang order hari ini?",
+"halaman": "/",
+"harap": "kegiatan"
+},
+{
+"peran": "SPV",
+"tanya": "Kenapa banyak toko tidak order?",
+"halaman": "/",
+"harap": "kegiatan"
+},
+{
+"peran": "Admin",
+"tanya": "Berapa tagihan yang tertagih sales hari ini?",
+"halaman": "/",
+"harap": "kegiatan"
+},
+{
+"peran": "Sales",
+"tanya": "hasil kerja saya kemarin",
+"halaman": "/",
+"harap": "kegiatan"
+},
+{
+"peran": "Fakturist",
+"tanya": "hasil kerja sales hari ini",
+"halaman": "/",
+"harap": "ditolak:kegiatan"
+},
+{
+"peran": "Sales",
+"tanya": "omset saya bulan ini",
+"halaman": "/",
+"harap": "kinerja"
+},
+{
+"peran": "SPV",
+"tanya": "sales mana yang tertinggal bulan ini",
+"halaman": "/form-kontrol",
+"harap": "kinerja"
+},
+{
+"peran": "Sales",
+"tanya": "cari toko sinar jaya",
+"halaman": "/",
+"harap": "toko"
+},
+{
+"peran": "Sales",
+"tanya": "jadwal toko sinar jaya",
+"halaman": "/form-kontrol",
+"harap": "toko"
+},
+{
+"peran": "Gudang",
+"tanya": "cari toko sinar jaya",
+"halaman": "/",
+"harap": "ditolak:toko"
 }
 ]

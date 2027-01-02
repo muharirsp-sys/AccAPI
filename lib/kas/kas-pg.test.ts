@@ -15,7 +15,7 @@ const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const skip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
 const skema = `uji_kas_${randomUUID().slice(0, 8)}`, ASAL = "http://accurate.uji";
 const TABEL = ["user", "user_group", "group_permission", "branch", "item", "customer", "kontrol_audit_log", "sync_state", "app_setting", "accurate_oauth_session", "accurate_employee", "omzet_barang_hari", "omzet_hari_status", "sales_invoice",
-    "kasir_pelunasan", "kasir_pelunasan_faktur", "kasir_pelunasan_baca", "kasir_setoran", "kasir_kasus", "kasir_kasus_event", "giro_event", "ao_control_daily", "kasus", "kasus_bantuan", "kasus_petugas"];
+    "kalender_kerja", "kasir_pelunasan", "kasir_pelunasan_faktur", "kasir_pelunasan_baca", "kasir_setoran", "kasir_kasus", "kasir_kasus_event", "giro_event", "ao_control_daily", "kasus", "kasus_bantuan", "kasus_petugas"];
 type Obj = Record<string, unknown>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- jawaban rute dibaca longgar di uji
 type J = { kode: number; error?: string } & Record<string, any>;

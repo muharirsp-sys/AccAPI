@@ -609,7 +609,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
             // Sisa di Accurate sudah berubah sejak daftar ini dibaca (owner 22 Des 2026): tampilkan sisa terbaru, isian tetap.
             if (kode === "NOTA_TIDAK_COCOK") muatNota(true);
             // Nomornya tadi tidak terbaca di layar ini: langkahnya dibuka sekarang, isian hasil kunjungan tetap.
-            if (kode === "TELEPON_BELUM_DIJAWAB") { setTelepon((x) => ({ nomor: x?.nomor ?? null, asal: x?.asal ?? null, sudah: false, belum: null })); setTampilTelepon(true); setLihat(null); return setGalat("Pastikan dulu nomor telepon toko, lalu simpan lagi."); }
+            if (kode === "TELEPON_BELUM_DIJAWAB") { setTelepon((x) => ({ nomor: x?.nomor ?? null, asal: x?.asal ?? null, sudah: false, belum: null, sama: x?.sama })); setTampilTelepon(true); setLihat(null); return setGalat("Pastikan dulu nomor telepon toko, lalu simpan lagi."); }
             if (kode === "ITEM_SUPER_BELUM_LENGKAP" && await muatUlangSaran()) { setLihat(null); return setGalat("Daftar item super berubah. Jawab item yang belum terisi, lalu simpan lagi."); }
             setGalat(`Hasil kunjungan belum tersimpan. ${e instanceof Error ? e.message : ""}`.trim());
         } finally { setSaving(false); }

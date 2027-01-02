@@ -2,7 +2,7 @@
  * Tujuan: Aturan SuPer AI (P1.3; owner Q3-Q5, Q16-Q31, Q864-Q911, Q1126-Q1140): daftar keahlian beserta izinnya, pemilihan keahlian dari pertanyaan dan halaman, mode
  *   bantuan, preferensi, dan rem kuota. Keahlian dipilih aturan ini dulu; model hanya dipanggil bila aturan tidak cukup.
  * Caller: lib/super-ai/{asisten,keahlian,penyedia,db}, app/(dashboard)/super-ai, components/super-ai. Uji: ./aturan.test.ts, ./acuan.test.ts.
- * Dependensi: lib/kasus/aturan, lib/kas/aturan, lib/promo-persetujuan (kunci izin). Main Functions: KEAHLIAN, pilihKeahlian, persenKuota, bolehFitur, periksaPreferensi.
+ * Dependensi: lib/kasus/aturan, lib/kas/aturan, lib/promo-persetujuan (kunci izin). Main Functions: KEAHLIAN, pilihKeahlian, kataToko, tampakNamaToko, kuota, bolehFitur, periksaPreferensi.
  * Side Effects: tidak ada (murni, aman di klien).
  */
 import { IZIN_BUKU_SEMUA } from "../buku/aturan";
@@ -18,7 +18,7 @@ import { IZIN_LIHAT_PROMO } from "../promo-persetujuan";
 export const IZIN_SUPER_AI = { kelola: "super_ai.kelola", panduan: "super_ai.panduan" } as const;
 
 // ---- keahlian
-export type KodeKeahlian = "tugas" | "rute" | "saran_order" | "kinerja" | "faktur" | "order_tertahan" | "antrean" | "kasus" | "barang" | "pengajuan_off" | "klaim" | "promo" | "pelunasan" | "kas" | "dana" | "principal" | "laba" | "buku" | "periksa" | "gangguan";
+export type KodeKeahlian = "tugas" | "rute" | "toko" | "saran_order" | "kegiatan" | "kinerja" | "faktur" | "order_tertahan" | "antrean" | "kasus" | "barang" | "pengajuan_off" | "klaim" | "promo" | "pelunasan" | "kas" | "dana" | "principal" | "laba" | "buku" | "periksa" | "gangguan";
 export type Keahlian = { kode: KodeKeahlian; nama: string; divisi: string; /** salah satu cukup; kosong = semua akun */ izin: readonly string[]; halaman: readonly string[];
     /** Bagian yang ditanya bila panduannya belum ada (daftar petugas Kasus). */ bagian?: Divisi;
     /** Frasa pemicu; kata berimbuhan ditulis apa adanya. */ kata: readonly string[]; contoh: string };
@@ -27,10 +27,14 @@ export const KEAHLIAN: readonly Keahlian[] = [
         kata: ["pekerjaan saya", "tugas saya", "paling mendesak", "harus saya kerjakan", "yang harus dikerjakan", "ringkasan hari ini", "rencana hari ini", "belum selesai", "kerjaan"] },
     { kode: "rute", nama: "Rute hari ini", divisi: "Sales dan Supervisor", bagian: "jks", izin: ["form_kontrol.view"], halaman: ["/form-kontrol"], contoh: "Toko mana yang sebaiknya saya kunjungi dulu?",
         kata: ["toko mana", "rute", "kunjungi", "kunjungan hari ini", "kunjungan besok", "jadwal kunjungan saya", "sisa kunjungan"] },
+    { kode: "toko", nama: "Cari toko", divisi: "Sales dan Supervisor", bagian: "jks", izin: ["form_kontrol.view"], halaman: ["/super-ai"], contoh: "Cari toko di jadwal saya", kata: ["cari toko", "carikan toko", "cari outlet", "nama toko", "kode toko", "jadwal toko"] },
     { kode: "saran_order", nama: "Barang yang ditawarkan", divisi: "Sales dan Supervisor", bagian: "jks", izin: ["form_kontrol.view"], halaman: ["/form-kontrol/visit"], contoh: "Barang apa yang paling perlu ditawarkan di toko ini?",
         kata: ["ditawarkan", "tawarkan", "saran order", "stok toko", "barang apa", "perlu diorder", "toko ini"] },
+    { kode: "kegiatan", nama: "Kerja harian Sales", divisi: "Sales dan Supervisor", bagian: "jks", izin: ["form_kontrol.view"], halaman: ["/supervisor-review", "/form-kontrol"], contoh: "Bagaimana hasil kerja Sales hari ini?",
+        kata: ["hasil kerja", "hasil kerjaan", "kerja sales", "kerjaan sales", "kerja harian", "kinerja harian", "kegiatan sales", "hasil kunjungan", "kunjungan sales", "kunjungan tim", "kunjungan tim saya", "kunjungan kemarin", "check in", "check-in", "checkin", "cek in", "belum check in", "belum check-in", "belum checkin", "belum cek in", "sudah check in", "sudah check-in", "tidak check in", "tidak check-in",
+            "tidak order", "yang order", "order sales", "order hari ini", "order kemarin", "alasan tidak order", "tertagih", "tagihan sales", "tagihan hari ini", "tagihan kemarin", "hasil tagihan"] },
     { kode: "kinerja", nama: "Pencapaian Sales", divisi: "Sales dan Supervisor", bagian: "jks", izin: ["form_kontrol.view"], halaman: ["/form-kontrol", "/laporan-sales"], contoh: "Sales mana yang tertinggal bulan ini, dan kenapa?",
-        kata: ["pencapaian", "capaian", "omzet", "target", "tertinggal", "laju", "kinerja", "penjualan turun", "sales mana", "tim saya"] },
+        kata: ["pencapaian", "capaian", "omzet", "omset", "target", "tertinggal", "laju", "kinerja", "penjualan turun", "sales mana", "tim saya"] },
     { kode: "faktur", nama: "Cari faktur", divisi: "Order dan Fakturist", bagian: "order", izin: ["sales_history.view", "order.view"], halaman: ["/faktur", "/sales-history"], contoh: "Apakah faktur ini sudah masuk Accurate?",
         kata: ["faktur", "invoice", "inv", "nota", "masuk accurate", "sudah difakturkan", "sudah lunas"] },
     { kode: "order_tertahan", nama: "Order tertahan", divisi: "Order dan Fakturist", bagian: "order", izin: ["order.view"], halaman: ["/principal-order", "/orders"], contoh: "Kenapa order principal tertahan?",
@@ -78,10 +82,10 @@ export const keahlianHalaman = (halaman: string, izin: ReadonlySet<string>): Kea
 export const rapikan = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9./-]+/g, " ").replace(/(^|\s)[./-]+|[./-]+(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();
 /** Nomor dokumen, kode barang, atau kode toko: memuat angka dan huruf/pemisah, minimal 4 huruf. */
 export const nomorDi = (s: string): string[] => (s.toUpperCase().match(/[A-Z0-9][A-Z0-9./_-]*[A-Z0-9]/g) ?? []).filter((x) => x.length >= 4 && /\d/.test(x) && !/^\d{1,2}[./-]\d{1,2}([./-]\d{2,4})?$/.test(x));
-const CARA = /^(bagaimana( cara)?|gimana( cara)?|cara|apa itu|apa arti|arti|apa saja|apa bedanya|ajari|ajarkan|panduan|langkah|sop|aturan|siapa yang|kapan saya harus|dokumen apa|apa yang (harus |perlu |sebaiknya )?dilakukan)\b/;
+const CARA = /^(bagaimana( cara)?|gimana( cara)?|cara|apa itu|apa arti|arti|apa saja|apa bedanya|ajari|ajarkan|panduan|langkah|sop|aturan|siapa yang(?! (belum|sudah|tidak|paling)\b)|kapan saya harus|dokumen apa|apa yang (harus |perlu |sebaiknya )?dilakukan)\b/;
 /** "Bagaimana rute hari ini" menanyakan keadaan sekarang, bukan langkahnya. */
 const KEADAAN = /^(bagaimana|gimana) (?!cara\b|me[a-z]{4,}|saya\b).*\b(saya|(hari|minggu|bulan) ini|sekarang|kemarin)$/;
-const SEBAB = /\b(kenapa|mengapa|jelaskan|sebab|penyebab|saran|sebaiknya|dulu|prioritas|turun|artinya)\b/;
+const SEBAB = /\b(kenapa|mengapa|analisa|analisis|jelaskan|sebab|penyebab|saran|sebaiknya|dulu|prioritas|turun|artinya)\b/;
 const LANJUT = /^(kenapa|mengapa|jelaskan|kok bisa|lalu|terus|saranmu|jadi)( (itu|ini|begitu|demikian|bisa|gimana|bagaimana|lagi|lebih rinci))*$/;
 export const adalahLanjutan = (tanya: string) => LANJUT.test(rapikan(tanya));
 /** "Bagaimana pencapaian tim" menanyakan data, bukan cara: dipakai bila tidak ada panduan yang yakin menjawabnya. */
@@ -91,6 +95,12 @@ const UBAH = /^((tolong|coba|mohon|bisa|bisakah|bantu) )*(saya )?(hapus|hapuskan
 export const mintaUbah = (tanya: string) => UBAH.test(rapikan(tanya));
 const BUKA = /^(buka|tampilkan|pergi ke|menuju)( halaman| menu| layar)? (.+)$|^di ?mana (?:letak )?(?:menu|halaman|layar|modul) (.+)$/;
 export type Pilihan = { jenis: "keahlian"; kode: KodeKeahlian; nomor: string[]; jelaskan: boolean } | { jenis: "ditolak"; kode: KodeKeahlian; /** hanya satu kata umum yang cocok, mungkin maksudnya panduan */ lemah: boolean } | { jenis: "menu"; cari: string } | { jenis: "panduan"; /** pertanyaan "bagaimana cara" */ cara: boolean };
+
+const BUKAN_NAMA = new Set("cari carikan toko outlet nama bernama kode jadwal alamat di mana kapan yang ada saya".split(" "));
+/** Kata nama toko di sebuah pertanyaan. Kata satu dua huruf (tk, ud, c) hanya dipakai bila tidak ada yang lebih panjang; nomor selalu dipakai. */
+export const kataToko = (tanya: string): string[] => { const k = rapikan(tanya).split(" ").filter((x) => x && !BUKAN_NAMA.has(x)), panjang = k.filter((x) => x.length >= 3); return (panjang.length ? k.filter((x) => x.length >= 3 || /\d/.test(x)) : k).slice(0, 8); };
+/** Hanya sebuah nama: pendek dan tanpa kata tanya. Sales mengetik nama toko begitu saja di Cari menu (31 Des 2026). */
+export const tampakNamaToko = (tanya: string) => { const n = rapikan(tanya); return n.split(" ").length <= 5 && !CARA.test(n) && !SEBAB.test(n) && !/\b(apa|apakah|berapa|mana|kapan|siapa|bisa|tolong)\b/.test(n) && kataToko(tanya).some((x) => x.length >= 3); };
 
 const punyaFrasa = (n: string, frasa: string) => ` ${n} `.includes(` ${frasa} `) || ` ${n} `.includes(` ${frasa}nya `);
 /** "toko ini", "layar itu" menunjuk halaman yang dibuka; "hari ini", "bulan ini" tidak. */

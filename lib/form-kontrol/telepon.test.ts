@@ -16,6 +16,13 @@ test("kodeToko dan teksTelepon", () => {
     assert.deepEqual(["C-AA001-HZ", "C-AA001", "NOO", "C-IN0050-M1"].map(kodeToko), ["C-AA001", "C-AA001", "NOO", "C-IN0050"]);
     assert.deepEqual(["081234567801", "0812345678", "04118701234"].map(teksTelepon), ["0812-3456-7801", "0812-3456-78", "04118701234"]);
 });
+test("toko berkode lain yang nomornya sudah ada: dipastikan Sales dulu, baru isian biasa", () => {
+    const sama = { kode: "C-B2", nama: "TOKO B", alamat: null, nomor: "081234567809" }, t = { nomor: null, asal: null, sudah: false, belum: null, sama }, awal = isiTeleponAwal(t);
+    assert.equal(awal.cara, "kembar"); assert.equal(kurangTelepon(awal), "Pilih apakah ini toko yang sama");
+    assert.equal(kurangTelepon({ ...awal, cara: "sama" }), undefined);
+    assert.deepEqual(kirimanTelepon({ ...awal, cara: "sama" }, t), { nomor: "081234567809" });
+    assert.deepEqual([isiTeleponAwal({ ...t, sama: null }).cara, isiTeleponAwal({ ...t, sama: null, nomor: "081234567801" }).cara, isiTeleponAwal({ ...t, sudah: true }).cara], ["isi", "", "isi"]);
+});
 test("isian layar: nomor yang tercatat wajib dijawab dulu, toko tanpa nomor langsung diminta, alasan wajib dipilih", () => {
     const ada = { nomor: "081234567801", asal: "accurate" as const, sudah: false, belum: null }, kosong = { ...ada, nomor: null, asal: null };
     assert.deepEqual([isiTeleponAwal(ada).cara, isiTeleponAwal(kosong).cara, isiTeleponAwal({ ...ada, sudah: true }).cara], ["", "isi", "isi"]);

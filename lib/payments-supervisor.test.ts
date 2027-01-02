@@ -56,7 +56,7 @@ test("Invoice kembar (owner 10 Des 2026): teks bukan nomor & invoice dipecah ke 
         R("P7", { invoice_no: "26/10/X/1", nilai_win: 244_674_006, nilai_invoice: 244_674_000, accurate_status: "lunas" })]);
     assert.equal(ganda.length, 1);
     assert.equal(ganda[0].tingkat, "blokir");
-    assert.match(ganda[0].judul, /2 LPB bernilai WIN sama persis \(Rp 244\.674\.006\)/);
+    assert.match(ganda[0].judul, /2 LPB bernilai sama persis di Accurate \(Rp 244\.674\.006\)/);
     assert.match(ganda[0].isi, /P7 sudah lunas di Accurate\. Kemungkinan faktur ganda/);
     assert.deepEqual(ganda[0].aksi?.jenis === "sorot" && ganda[0].aksi.ids, ["P2", "P7"]);
     const gandaBuka = kembar([R("V1", { invoice_no: "111", nilai_win: 283_548_986, nilai_invoice: 283_549_668 }), R("V2", { invoice_no: "111", nilai_win: 283_548_986, nilai_invoice: 283_549_668 })]);
@@ -69,7 +69,7 @@ test("Invoice kembar (owner 10 Des 2026): teks bukan nomor & invoice dipecah ke 
     assert.deepEqual(total[0].aksi, { jenis: "buka", id: "G30", label: "Buka G30" });
     // Nilai invoice jauh dari WIN-nya sendiri, bukan total.
     const jauh = kembar([R("F4", { invoice_no: "10008439", nilai_win: 1_850_148_394, nilai_invoice: 1_850_148_394 }), R("F18", { invoice_no: "10008439", nilai_win: 12_047_604, nilai_invoice: 32_405_234 })]);
-    assert.match(jauh[0].judul, /Nilai invoice F18 jauh dari WIN-nya/);
+    assert.match(jauh[0].judul, /Nilai invoice F18 jauh dari nilainya di Accurate/);
     assert.equal(jauh[0].aksi?.jenis, "buka");
     // Semuanya sudah lunas/dibayar: tidak ada yang bisa dikerjakan, tidak diributkan.
     assert.deepEqual(kembar([R("Z1", { invoice_no: "5", nilai_win: 9, accurate_status: "lunas" }), R("Z2", { invoice_no: "5", nilai_win: 9, accurate_status: "lunas" })]), []);

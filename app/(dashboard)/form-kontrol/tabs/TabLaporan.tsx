@@ -10,6 +10,7 @@
  * Side Effects: HTTP GET laporan hari ini + kemarin; POST laporan {salesCode, date, tindakLanjut} (payload sama dengan kode lama) lalu
  *   muat ulang.
  *
+ * Owner 31 Des 2026: "Tidak dikunjungi" hanya toko tanpa check-in; yang sudah check-in tanpa hasil = "Belum ada hasil" (tampil bila ada, sebelum dikirim).
  * Server menghitung ulang kelima angka saat laporan dikirim; sebelum dikirim GET mengembalikan angka LIVE (baris sintetis,
  * submittedAt null). Laporan yang sudah terkirim tidak dikirim ulang dari layar ini (sama dengan tombol "Sudah Disubmit" lama).
  * "Hari ini" dibekukan saat layar dibuka: lewat 00.00 tindak lanjut yang sedang diketik tidak hilang (strip menawarkan hari baru).
@@ -32,6 +33,8 @@ import { namaSaja } from "@/lib/nama";
 
 type Laporan = {
     totalJks: number; order: number; aktif: number; notOrder: number; notVisited: number;
+    /** Sudah check-in, hasil belum diisi; angka live saja (0 pada laporan yang sudah terkirim). */
+    belumHasil: number;
     tindakLanjut: string; submittedAt: string | null; spvAck: boolean; spvAckAt: string | null;
 };
 /** `kemarin` = "galat" bila laporan kemarin tidak terbaca (laporan hari ini tetap bisa dikirim). */
@@ -45,7 +48,7 @@ function keLaporan(d: Record<string, unknown>): Laporan | null {
     if (!row) return null;
     return {
         totalJks: angka(row.totalTokoJks), order: angka(row.totalOrder), aktif: angka(row.totalActive),
-        notOrder: angka(row.totalNotOrder), notVisited: angka(row.totalNotVisited),
+        notOrder: angka(row.totalNotOrder), notVisited: angka(row.totalNotVisited), belumHasil: angka(row.totalBelumHasil),
         tindakLanjut: (row.tindakLanjut as string) ?? "",
         submittedAt: (row.submittedAt as string) ?? null,
         spvAck: Boolean(row.spvAck), spvAckAt: (row.spvAckAt as string) ?? null,
@@ -134,7 +137,7 @@ export default function TabLaporan({ scope }: { scope: Scope }) {
                 {/* Dua kolom di ponsel dengan angka sedang: enam kartu satu kolom menumpuk jauh sebelum Tindak lanjut. */}
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     {([["Total toko JKS", lap.totalJks], ["Luar rute dikunjungi", luarDikunjungi ?? KOSONG], ["Order", lap.order], ["Aktif", lap.aktif],
-                        ["Tidak order", lap.notOrder], ["Tidak dikunjungi", lap.notVisited]] as const).map(([l, v]) => (
+                        ["Tidak order", lap.notOrder], ["Tidak dikunjungi", lap.notVisited], ...(lap.belumHasil > 0 ? [["Belum ada hasil", lap.belumHasil] as const] : [])] as const).map(([l, v]) => (
                         <div key={l} className="fi-kc"><span>{l}</span><b className="fi-tnum" style={{ font: "var(--fs-title-2)" }}>{v}</b></div>
                     ))}
                 </div>
@@ -200,6 +203,7 @@ export default function TabLaporan({ scope }: { scope: Scope }) {
                         ["Order · aktif", `${lap.order} · ${lap.aktif}`],
                         ["Tidak order", String(lap.notOrder)],
                         ["Tidak dikunjungi", String(lap.notVisited)],
+                        ...(lap.belumHasil > 0 ? [["Belum ada hasil", `${lap.belumHasil} (sudah check-in, hasilnya belum diisi)`] as [string, string]] : []),
                         ...(luarMenunggu > 0 ? [["Toko luar rute menunggu keputusan", `${luarMenunggu} (boleh nanti)`] as [string, string]] : []),
                         ["Tindak lanjut", teks.trim().length > 80 ? `${teks.trim().slice(0, 80)}…` : teks.trim()],
                     ]}

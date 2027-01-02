@@ -23,6 +23,10 @@ test("tiles count from real response shapes and treat zero as all clear", () => 
     assert.equal(capped.more, true);
     assert.notEqual(capped.tone, "pos");
     assert.equal(TILES.siapTutup.pick({ workflows: [{}], pagination: { hasMore: true } }).more, true);
+    // Pemeriksaan membuka daftar yang membentuk angkanya; temuan yang lewat batas waktu didahulukan.
+    assert.deepEqual(TILES.temuan.pick({ jumlah: 345, mendesak: 0, hasil: 345, temuan: 0 }), { value: 345, unit: "hal", tone: "warn", footer: "345 perlu diperiksa", href: "/pemeriksaan?bagian=perlu" });
+    assert.equal(TILES.temuan.pick({ jumlah: 9, mendesak: 2, hasil: 5, temuan: 4 }).href, "/pemeriksaan?bagian=temuan");
+    assert.equal(TILES.temuan.pick({ jumlah: 4, mendesak: 0, hasil: 0, temuan: 4 }).href, "/pemeriksaan?bagian=temuan");
     assert.equal(TILES.exception.pick({ wave: [{ exception_open: 2 }, { exception_open: 2 }] }).value, 4);
     const batches = { batches: [
         { status: "Submitted to SM", smStatus: "Waiting Review" },

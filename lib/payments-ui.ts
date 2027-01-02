@@ -4,7 +4,7 @@
  *   tanggal, dan pratinjau nomor SPPD. Tidak ada logic bisnis baru — server tetap penentu (kunci `locked_reason`, validasi, nomor).
  * Caller: app/(dashboard)/payments/**, payments-ui.test.ts.
  * Dependensi: lib/angka-lokal (parseLocaleNumber = cermin parse_number_strict), lib/dateFilter (parseAnyDate), lib/tampil (KOSONG).
- * Main Functions: statusRekaman, STATUS_REKAMAN, alasanHubungkanCbd, cbdBerjalan, kurangLengkap, bisaDiajukan, angka, ISIAN, nilaiAwal, galatIsian, izinPembayaran,
+ * Main Functions: statusRekaman, STATUS_REKAMAN, LABEL_TIPE, labelTipe, alasanHubungkanCbd, cbdBerjalan, kurangLengkap, bisaDiajukan, angka, ISIAN, nilaiAwal, galatIsian, izinPembayaran,
  *   tanggalTampil, keYmd, dalamRentang, hariIniWita, besokWita, namaAkun, pratinjauNomor, galatTemplat, statusFinance, transferPerVa.
  * Side Effects: Tidak ada.
  */
@@ -43,19 +43,22 @@ export type SinkronAccurate = { at?: string; by?: string; faktur?: number; lunas
 
 export type StatusRekaman = "setor" | "cbd_lepas" | "draf" | "siap" | "diajukan" | "ulang" | "transfer" | "cbd" | "lunas";
 
-export const STATUS_REKAMAN: Record<StatusRekaman, { label: string; tone: Tone; catatan: string }> = {
-    setor: { label: "Belum disetor", tone: "neu", catatan: "konfirmasi dokumen LPB" },
-    cbd_lepas: { label: "CBD · belum dihubungkan", tone: "warn", catatan: "sudah dibayar di muka; cari CBD-nya" },
-    draf: { label: "Draf · belum lengkap", tone: "neu", catatan: "isian invoice kurang" },
-    siap: { label: "Siap diajukan", tone: "info", catatan: "bisa dipilih" },
-    diajukan: { label: "Diajukan · belum transfer", tone: "warn", catatan: "menunggu Finance" },
-    ulang: { label: "Ajukan ulang", tone: "warn", catatan: "dikembalikan Finance" },
-    transfer: { label: "Sudah transfer", tone: "pos", catatan: "terkunci" },
-    cbd: { label: "Terhubung ke CBD", tone: "pos", catatan: "dilunasi lewat CBD-nya" },
-    lunas: { label: "Lunas di Accurate", tone: "pos", catatan: "tidak bisa diajukan" },
+export const STATUS_REKAMAN: Record<StatusRekaman, { label: string; tone: Tone }> = {
+    setor: { label: "Belum disetor", tone: "neu" },
+    cbd_lepas: { label: "CBD · belum dihubungkan", tone: "warn" },
+    draf: { label: "Draf · belum lengkap", tone: "neu" },
+    siap: { label: "Siap diajukan", tone: "info" },
+    diajukan: { label: "Diajukan · belum transfer", tone: "warn" },
+    ulang: { label: "Ajukan ulang", tone: "warn" },
+    transfer: { label: "Sudah transfer", tone: "pos" },
+    cbd: { label: "Terhubung ke CBD", tone: "pos" },
+    lunas: { label: "Lunas di Accurate", tone: "pos" },
 };
 
 const t = (v: unknown) => String(v ?? "").trim();
+/** Sebutan di layar; kunci datanya tetap. */
+export const LABEL_TIPE = { LPB: "LPB", CBD: "CBD", NON_LPB: "Tanpa LPB" } as const;
+export const labelTipe = (x: unknown) => LABEL_TIPE[t(x).toUpperCase() as keyof typeof LABEL_TIPE] ?? t(x);
 export const tipeRekaman = (r: Rekaman) => {
     const x = t(r.tipe_pengajuan).toUpperCase();
     return x === "CBD" || x === "NON_LPB" ? x : "LPB";
@@ -153,7 +156,7 @@ export const ISIAN: Array<{ key: Isian; label: string; jenis: "teks" | "tanggal"
     { key: "nilai_invoice", label: "Nilai invoice", jenis: "angka" },
     { key: "jenis_dokumen", label: "Jenis dokumen", jenis: "teks" },
     { key: "nomor_dokumen", label: "Nomor dokumen", jenis: "teks" },
-    { key: "actual_date", label: "Actual date", jenis: "tanggal" },
+    { key: "actual_date", label: "Tanggal aktual", jenis: "tanggal" },
     // Label tampilan saja (owner 13 Okt: "pusat" → "pabrik"); kunci data & kolom Excel "Tgl Pembayaran" tetap.
     { key: "tgl_pembayaran", label: "Tanggal bayar pabrik", jenis: "tanggal" },
 ];

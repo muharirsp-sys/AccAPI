@@ -3,7 +3,7 @@
  *   dan pencatatan tindakan. Tulis = satu transaksi dengan kunci hari yang sama dengan Kasir (`kasir:<tanggal>`), dihitung ulang dari DB, dan ditolak bila angka yang
  *   dilihat petugas sudah berbeda (sidik).
  * Caller: app/api/tutup-hari/route.ts, app/api/cron/kasir-pelunasan/route.ts (catatSalesSelesai).
- * Dependensi: ./hari (muatDalam, transaksiHari, bukaDalam), ./tutup-hari, ./ringkasan (jendela), lib/kalender-kerja, db/schema.
+ * Dependensi: ./hari (muatDalam, transaksiHari, bukaDalam), ./tutup-hari, ./ringkasan (jendela), ./kalender, lib/kalender-kerja, db/schema.
  * Main Functions: muatTutupHari, daftarTutupHari, uraiTindakan, tindakTutupHari, catatSalesSelesai.
  * Side Effects: SELECT; INSERT tutup_hari_event (append-only); menyetujui permintaan Kasir = INSERT kasir_hari_event `buka` (bukaDalam). TANPA Accurate.
  */
@@ -12,7 +12,8 @@ import { asc, eq, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { tutupHariEvent } from "@/db/schema";
 import { todayWita } from "../insentif-payment-date.ts";
-import { hariKerja, type UbahanKalender } from "../kalender-kerja.ts";
+import { hariKerja } from "../kalender-kerja.ts";
+import { geserHari as geser, ubahanKalender } from "./kalender.ts";
 import { canAccessPathWithKeys } from "../rbac.ts";
 import { sebabGalat } from "../sebab-galat.ts";
 import { bawaanHari, bukaDalam, GalatKasir, muatDalam, PENJELASAN_MAKS, transaksiHari, uraiTanggal, type DepsHari, type Muatan } from "./hari.ts";
@@ -31,10 +32,6 @@ const RINCI_MAKS = 50;
 export const TARGET_MAKS_HARI = 90;
 /** Tanggal lama yang benar masih menunggu putusan atau lewat target, yang ditampilkan (terbaru dulu). ponytail: batas supaya daftar tetap cepat; sebanyak ini tertunda = masalah lain. */
 const TERTUNDA_MAKS = 60;
-const geser = (t: string, n: number) => new Date(Date.parse(`${t}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
-
-const kalender = async (tx: Db | Tx, dari: string, sampai: string) => (await tx.execute(sql`SELECT to_char(tanggal, 'YYYY-MM-DD') AS tanggal, principle, kerja, keterangan FROM kalender_kerja
-    WHERE tanggal BETWEEN ${dari}::date AND ${sampai}::date ORDER BY id`)).rows as unknown as UbahanKalender[];
 
 /** Tanggal yang kejadian terakhir salah satu bagiannya masih menunggu putusan atau pengecualiannya lewat target. Sales yang sebenarnya sudah beres dirapikan catatSalesSelesai. */
 const tanggalTertunda = async (tx: Db | Tx, hariIni: string) => ((await tx.execute(sql`SELECT DISTINCT tanggal::text AS tanggal
@@ -56,10 +53,9 @@ async function susun(tx: Db | Tx, tanggal: string, databaseId: string, sekarang:
         GROUP BY 1 ORDER BY 1`)).rows as { sales: string; jumlah: number; sisa: string }[];
     const event = (await tx.select().from(tutupHariEvent).where(eq(tutupHariEvent.tanggal, tanggal)).orderBy(asc(tutupHariEvent.id)))
         .map((e): Kejadian => ({ id: Number(e.id), bagian: e.bagian, jenis: e.jenis, alasan: e.alasan, isi: e.isi as IsiKejadian | null, oleh: e.oleh, pada: e.pada }));
-    const ubahan = await kalender(tx, tanggal, geser(tanggal, 30));
     const lipat = (kode: string) => (kode ? orangDariKode(kode, tanggal, m.peta) : "");
     const nama = (orang: string) => (orang === TANPA_SALESMAN ? "Tanpa salesman" : m.namaKode.has(orang) ? `${m.namaKode.get(orang)} (${orang})` : orang);
-    const bagian = susunBagian({ tanggal, sekarang, hasil: m.hasil, lengkap: m.baca?.status === "lengkap", eventKasir: m.events, kasus: m.kasus, lipat, nama, event, ubahan,
+    const bagian = susunBagian({ tanggal, sekarang, hasil: m.hasil, lengkap: m.baca?.status === "lengkap", eventKasir: m.events, kasus: m.kasus, lipat, nama, event, ubahan: m.ubahan,
         kunjungan: { jumlah: kunjungan.reduce((a, x) => a + x.jumlah, 0), terbuka: kunjungan.filter((x) => x.terbuka).map((x) => ({ sales: x.sales, jumlah: x.terbuka })) },
         nota: nota.map((x) => ({ sales: x.sales, jumlah: x.jumlah, sisa: Math.round(Number(x.sisa) * 100) })) });
     return { m, event, bagian, terkunci: statusHari(tanggal, m.events, sekarang).terkunci };
@@ -102,7 +98,7 @@ export type TutupHariRinci = Awaited<ReturnType<typeof muatTutupHari>>;
 export async function daftarTutupHari(a: Aktor, deps: DepsHari = bawaanHari) {
     const databaseId = (await deps.databaseId()).trim(), sekarang = deps.sekarang(), hariIni = todayWita(sekarang);
     const hari = await deps.db.transaction(async (tx) => {
-        const ubahan = await kalender(tx, geser(hariIni, -30), hariIni), kerja: string[] = [], libur: string[] = [];
+        const ubahan = await ubahanKalender(tx, geser(hariIni, -30), hariIni), kerja: string[] = [], libur: string[] = [];
         for (let n = 0, lampau = 0; n <= 30 && lampau < HARI_MUNDUR; n++) {
             const t = geser(hariIni, -n), k = hariKerja(t, ubahan);
             (k ? kerja : libur).push(t);

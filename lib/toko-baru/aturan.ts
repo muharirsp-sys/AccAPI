@@ -1,7 +1,7 @@
 /*
  * Tujuan: Aturan MURNI toko baru sampai menjadi pelanggan Accurate (owner 29 Des 2026): kode outlet, kemiripan dua toko, dan isi NIK.
- * Caller: ./cek.ts, ./daftar.ts, lib/form-kontrol/noo.ts, tabs/{NooFormulir,TabNoo}.tsx. Uji: ./aturan.test.ts.
- * Dependensi: lib/supervisor-review/ringkasan (haversineM); aman di klien. Main Functions: awalanKode, kodeBerikut, bandingkanToko, bacaNik, namaAccurate.
+ * Caller: ./cek.ts, ./daftar.ts, lib/form-kontrol/{noo,telepon-db}.ts, tabs/{NooFormulir,TabNoo}.tsx. Uji: ./aturan.test.ts.
+ * Dependensi: lib/supervisor-review/ringkasan (haversineM); aman di klien. Main Functions: awalanKode, kodeBerikut, bandingkanToko, nilaiLetak, bacaNik, namaAccurate.
  * Side Effects: tidak ada.
  */
 import { haversineM } from "../supervisor-review/ringkasan";
@@ -39,7 +39,8 @@ const SAPAAN = new Set(["STAND", "STAN", "LOS", "LAPAK", "H", "HJ", "HAJI", "HAJ
 const intiNama = (nama: string) => { const k = kataNama(nama), inti = k.filter((x) => !SAPAAN.has(x)); return (inti.length ? inti : k).join(""); };
 export const siapNama = (nama: string) => { const inti = intiNama(nama); return { inti, pasang: pasang(inti) }; };
 type SiapNama = ReturnType<typeof siapNama>;
-function samaNama({ inti: x, pasang: p }: SiapNama, { inti: y, pasang: q }: SiapNama): number {
+/** miripNama untuk nama yang sudah diuraikan. */
+export function samaNama({ inti: x, pasang: p }: SiapNama, { inti: y, pasang: q }: SiapNama): number {
     if (x === y) return x ? 1 : 0;
     let sama = 0;
     for (const [k, n] of p) sama += Math.min(n, q.get(k) ?? 0);
@@ -79,6 +80,17 @@ export function bandingkanToko(baru: Banding, lama: Banding, hpSama = false): Ha
     const sebab = [nama === 1 ? "namanya sama" : nama >= 0.6 ? "namanya mirip" : null, (alamat ?? 0) >= 0.5 ? "alamatnya mirip" : null,
         jarak !== null && jarak <= SEKITAR_M ? `jaraknya ${jarak} m` : null, hpSama ? "nomor HP-nya sama" : null].filter((x): x is string => x !== null);
     return { sebab, skor: nama + (alamat ?? 0) + (hpSama ? 1 : 0) + (jarak !== null && jarak <= DEKAT_M ? 1 : 0) };
+}
+
+/**
+ * Seberapa kuat letak dua toko bernama mirip menunjukkan tokonya sama; null = tidak cukup. Lebih ketat dari bandingkanToko: dipakai untuk menawarkan nomor telepon toko lain,
+ * jadi alamat yang mirip tidak berlaku bila titik keduanya ternyata berjauhan, dan nama saja tidak pernah cukup.
+ */
+export function nilaiLetak(a: Omit<Banding, "nama" | "siap">, b: Omit<Banding, "nama" | "siap">): number | null {
+    const alamat = miripAlamat(a.alamat, b.alamat) ?? 0;
+    if (a.lat === null || a.lng === null || b.lat === null || b.lng === null) return alamat >= 0.5 ? alamat : null;
+    const jarak = haversineM({ lat: a.lat, lng: a.lng }, { lat: b.lat, lng: b.lng });
+    return jarak <= DEKAT_M ? 1 + alamat : jarak <= SEKITAR_M && alamat >= 0.5 ? alamat : null;
 }
 
 // ---------------------------------------------------------------- NIK
