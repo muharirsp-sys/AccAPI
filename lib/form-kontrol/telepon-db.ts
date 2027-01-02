@@ -1,21 +1,29 @@
 /*
  * Tujuan: Nomor telepon toko (owner 29 Des 2026; 0096): nomor yang berlaku, jawaban Sales saat kunjungan, dan daftar untuk kantor. Nomor lama diambil dari pelanggan Accurate.
+ *   Satu nomor berlaku untuk semua divisi (kode dasar yang sama); nomor yang diambil Sales saat mengajukan toko baru ikut dihitung (owner 2 Jan 2027).
  * Caller: app/api/form-kontrol/{visit,telepon}/route.ts, ./tulis.ts (hasil kunjungan menunggu jawaban ini), ./susulan-db.ts. Uji: ./stok-pg.test.ts.
- * Dependensi: ./telepon (murni), ./db (galatBukanRute, pelangganCabang), ./luring, tabel toko_telepon, sales_profile, customer, jks_master.
- * Main Functions: teleponToko, tulisTelepon, daftarTelepon. Side Effects: INSERT toko_telepon. Tidak menulis Accurate. Nomor tidak ditulis ke log maupun jejak audit.
+ * Dependensi: ./telepon (murni), ./db (galatBukanRute, pelangganCabang), ./luring, ./peluang-db (kodeDasar), lib/toko-baru (toko senama), tabel toko_telepon, noo_toko, sales_profile, customer, toko_koordinat, jks_master.
+ * Main Functions: teleponToko, nomorKembaran, tulisTelepon, daftarTelepon. Side Effects: INSERT toko_telepon. Tidak menulis Accurate. Nomor tidak ditulis ke log maupun jejak audit.
  */
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { aoControlDaily, tokoTelepon } from "@/db/schema";
 import { db } from "@/lib/db";
 import type { GalatOrder } from "@/lib/order-cabang";
+import { nilaiLetak } from "@/lib/toko-baru/aturan";
+import { tokoSenama } from "@/lib/toko-baru/cek";
 import { galatBukanRute, pelangganCabang } from "./db";
 import { jamSusulan, waktuLuring } from "./luring";
-import { ALASAN_TELEPON, kodeToko, periksaNomor, type TeleponToko } from "./telepon";
+import { kodeDasar } from "./peluang-db";
+import { ALASAN_TELEPON, kodeToko, periksaNomor, type Kembaran, type TeleponToko } from "./telepon";
 import type { KonteksTulis } from "./tulis";
 
-/** Nomor yang berlaku per toko: baris terakhir yang bernomor. Nomor HP Sales sendiri (bisa masuk lewat kiriman tertunda) tidak dihitung, jadi tokonya ditanya lagi. */
-const BERLAKU = sql`(SELECT DISTINCT ON (kode_toko) kode_toko, nomor, oleh_nama, pada FROM toko_telepon t
-    WHERE nomor IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sales_profile s WHERE s.no_hp = t.nomor) ORDER BY kode_toko, pada DESC)`;
+/**
+ * Nomor yang berlaku per toko: yang terakhir dicatat Sales, saat kunjungan atau saat mengajukan toko baru yang kini terdaftar. Nomor HP Sales sendiri (bisa masuk lewat kiriman
+ * tertunda) tidak dihitung, jadi tokonya ditanya lagi. Saringan kode_toko dari luar tetap sampai ke indeks toko_telepon; noo_toko hanya puluhan baris sebulan.
+ */
+const BERLAKU = sql`(SELECT DISTINCT ON (kode_toko) kode_toko, nomor, oleh_nama, pada FROM (SELECT kode_toko, nomor, oleh_nama, pada FROM toko_telepon WHERE nomor IS NOT NULL
+        UNION ALL SELECT ${kodeDasar(sql`upper(btrim(customer_no))`)}, no_hp, coalesce(dibuat_oleh_nama, ''), dibuat_pada FROM noo_toko WHERE status = 'terdaftar' AND customer_no IS NOT NULL) t
+    WHERE NOT EXISTS (SELECT 1 FROM sales_profile s WHERE s.no_hp = t.nomor) ORDER BY kode_toko, pada DESC)`;
 
 type Kunjungan = { salesCode: string; custCode: string; principle: string; date: string };
 export async function teleponToko(k: Kunjungan): Promise<TeleponToko> {
@@ -30,6 +38,21 @@ export async function teleponToko(k: Kunjungan): Promise<TeleponToko> {
     const milikSales = calon.length ? (await db.execute(sql`SELECT no_hp FROM sales_profile WHERE no_hp = ANY(${sql.param(calon)}::text[])`)).rows.map((x) => x.no_hp) : [];
     const lama = calon.find((x) => !milikSales.includes(x)) ?? null;
     return { nomor: lama, asal: lama ? "accurate" : null, sudah: r.belum !== null, belum: r.belum };
+}
+
+/**
+ * Toko yang sama bisa terdaftar dengan kode yang sama sekali lain di divisi lain (TOKO A: C-AAA001 dan C-TOK002). Bila salah satunya sudah ada nomornya, itu yang ditawarkan;
+ * Sales yang berdiri di toko itu yang memastikan, karena nama dan alamat yang mirip belum tentu toko yang sama. Hanya dipanggil layar kunjungan, selama nomornya belum ada.
+ */
+export async function nomorKembaran(custCode: string): Promise<Kembaran | null> {
+    const { ini, lain } = await tokoSenama(custCode);
+    if (!ini || lain.length === 0) return null;
+    const calon = new Map(lain.map((c) => [c.kode, c]));
+    const rows = (await db.execute(sql`SELECT b.kode_toko AS kode, b.nomor, k.lat, k.lng, i.lat AS lat_ini, i.lng AS lng_ini FROM ${BERLAKU} b LEFT JOIN toko_koordinat k ON k.cust_code = b.kode_toko
+        LEFT JOIN toko_koordinat i ON i.cust_code = ${ini.kode} WHERE b.kode_toko = ANY(${sql.param([...calon.keys()])}::text[])`)).rows as { kode: string; nomor: string; lat: number | null; lng: number | null; lat_ini: number | null; lng_ini: number | null }[];
+    const [pilih] = rows.flatMap((r) => { const c = calon.get(r.kode)!, nilai = nilaiLetak({ alamat: ini.alamat, lat: r.lat_ini, lng: r.lng_ini }, { alamat: c.alamat, lat: r.lat, lng: r.lng }); return nilai === null ? [] : [{ r, c, nilai }]; })
+        .sort((a, z) => z.nilai - a.nilai || a.c.kode.localeCompare(z.c.kode));
+    return pilih ? { kode: pilih.c.kode, nama: pilih.c.nama.replace(/\s*\{[^}]*\}/g, "").trim(), alamat: pilih.c.alamat, nomor: pilih.r.nomor } : null;
 }
 
 const tolak = (status: number, kode: string, error: string): { galat: GalatOrder } => ({ galat: { status, kode, error } });

@@ -1,6 +1,7 @@
 /*
  * Tujuan: Nomor telepon toko di kunjungan (owner 29 Des 2026), bagian MURNI: kunjungan pertama ke toko wajib memastikan nomornya, supaya kantor bisa menghubungi toko sendiri
- *   (pengambilan barang, tagihan, pesanan). Sekali per toko; yang belum dapat nomornya ditanya lagi pada kunjungan berikutnya.
+ *   (pengambilan barang, tagihan, pesanan). Sekali per toko untuk semua divisi; yang belum dapat nomornya ditanya lagi pada kunjungan berikutnya.
+ *   Toko yang kodenya sama sekali lain di divisi lain ditawarkan nomornya (`sama`, owner 2 Jan 2027), Sales di toko yang memastikan tokonya memang sama.
  * Caller: ./telepon-db.ts, ./tulis.ts, visit/[custCode]/{Kunjungan,TeleponToko}.tsx, tabs/TabTelepon.tsx, Susulan.tsx. Uji: ./telepon.test.ts. Dependensi: ./noo-aturan (normalHp).
  * Main Functions: periksaNomor, teksTelepon, kodeToko, labelAlasanTelepon. Side Effects: tidak ada.
  */
@@ -17,7 +18,9 @@ export const labelAlasanTelepon = (kode: unknown) => ALASAN_TELEPON.find((x) => 
 export const STOK_TANPA_TELEPON: readonly string[] = ["toko_tutup", "menolak"];
 
 /** Keadaan nomor satu toko di layar kunjungan. `sudah` = tidak perlu ditanya pada kunjungan ini; `belum` = alasan yang dicatat hari ini. */
-export type TeleponToko = { nomor: string | null; asal: "kunjungan" | "accurate" | null; sudah: boolean; belum: string | null };
+export type TeleponToko = { nomor: string | null; asal: "kunjungan" | "accurate" | null; sudah: boolean; belum: string | null; sama?: Kembaran | null };
+/** Toko berkode lain yang tampaknya toko ini juga, dan nomornya sudah dipastikan Sales. */
+export type Kembaran = { kode: string; nama: string; alamat: string | null; nomor: string };
 
 /** Kode toko tanpa akhiran divisi (kembaran ./peluang-db kodeDasar). */
 export const kodeToko = (kode: string) => (/^[^-]+-[^-]+-.+$/.test(kode) ? kode.replace(/-[^-]*$/, "") : kode);

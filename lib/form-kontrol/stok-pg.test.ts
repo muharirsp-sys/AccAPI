@@ -419,3 +419,32 @@ test("PG telepon toko: ditanya sekali per toko, yang belum dapat ditanya lagi, H
     assert.deepEqual([await tp.daftarTelepon([]), (await tp.daftarTelepon(["S-LAIN"])).length, (await tp.daftarTelepon(["S-A"])).length], [[], 0, daftar.length]);
     await pool.query("DELETE FROM ao_control_daily");
 });
+
+test("PG telepon toko: toko yang sama dengan kode lain ditawarkan nomornya, dan nomor dari pengajuan toko baru tidak diminta lagi (owner 2 Jan 2027)", { skip: pgSkip }, async () => {
+    const tp = await import("./telepon-db.ts");
+    await pool.query(`INSERT INTO customer (id, "customerNo", name, alamat, branch_id, branch_name, suspended) VALUES (901, 'C-KA1-CS', 'TOKO KEMBAR {C-KA1}', 'JL. ANGGREK RAYA NO 44 DEPAN MASJID', 1, 'CUSSONS', false),
+        (902, 'C-KB1-HZ', 'KEMBAR, TK', 'ANGGREK RAYA NO.44', 2, 'HEINZ', false), (903, 'C-KC1-HZ', 'TK. KEMBAR', 'JL. TERATAI 3', 2, 'HEINZ', false)`);
+    const catat = (kode: string, nomor: string) => pool.query(`INSERT INTO toko_telepon (id, kode_toko, cust_code, sales_code, principle, tanggal, status, nomor, oleh, oleh_nama) VALUES (gen_random_uuid(), $1, $1, 'S-LAIN', 'HEINZ', '${T}', 'baru', $2, 'u2', 'SALES B')`, [kode, nomor]);
+    assert.equal(await tp.nomorKembaran("C-KA1"), null, "belum ada yang bernomor");
+    await catat("C-KC1", "081234567803");
+    assert.equal(await tp.nomorKembaran("C-KA1"), null, "nama sama di jalan lain bukan toko yang sama");
+    await catat("C-KB1", "081234567804");
+    const harap = { kode: "C-KB1", nama: "KEMBAR, TK", alamat: "ANGGREK RAYA NO.44", nomor: "081234567804" };
+    assert.deepEqual(await tp.nomorKembaran("C-KA1"), harap); assert.deepEqual(await tp.nomorKembaran("C-KA1-CS"), harap);
+    assert.equal((await tp.teleponToko(kunci("C-KA1"))).sudah, false, "hanya ditawarkan, Sales yang memastikan");
+    // Titik keduanya berjauhan: alamat yang mirip tidak cukup. Berdekatan: cukup walau alamatnya lain.
+    await pool.query("INSERT INTO toko_koordinat (cust_code, lat, lng, diperbarui_oleh) VALUES ('C-KA1', -5.1400, 119.4300, 'u'), ('C-KB1', -5.1500, 119.4300, 'u'), ('C-KC1', -5.1403, 119.4300, 'u')");
+    assert.equal((await tp.nomorKembaran("C-KA1"))?.kode, "C-KC1");
+    assert.equal(await tp.nomorKembaran("C-TIDAKADA"), null);
+    // HP Sales tidak pernah ditawarkan.
+    await pool.query("UPDATE sales_profile SET no_hp = '081234567803'"); assert.equal(await tp.nomorKembaran("C-KA1"), null); await pool.query("UPDATE sales_profile SET no_hp = NULL");
+    // Toko baru yang sudah terdaftar: nomor dari pengajuannya berlaku di semua divisi; yang masih diproses tidak.
+    const noo = (kode: string, status: string, no: string | null) => pool.query(`INSERT INTO noo_toko (id, kode, sales_code, principle, branch_id, tanggal, nama_toko, nama_pemilik, alamat, no_hp, nik, nama_ktp, foto_ktp, foto_toko, lat, lng, akurasi, status, dibuat_oleh, dibuat_oleh_nama, diputuskan_oleh, diputuskan_pada,
+            customer_no, customer_id, ditautkan_oleh, ditautkan_pada) VALUES ($1, $1, 'S-LAIN', 'HEINZ', 2, '${T}', 'TOKO BARU', 'PEMILIK', 'JL. A', '081234567805', '7371000000000001', 'X', gen_random_uuid() || '.jpg', gen_random_uuid() || '.jpg', -5, 119, 5, $2, 'u2', 'SALES B', 'spv', now() - interval '1 hour',
+            $3::text, CASE WHEN $3::text IS NOT NULL THEN 950 END, CASE WHEN $3::text IS NOT NULL THEN 'adm' END, CASE WHEN $3::text IS NOT NULL THEN now() END)`, [kode, status, no]);
+    await noo("NOO-AAAA0001", "disetujui", null); assert.equal((await tp.teleponToko(kunci("C-NB1"))).sudah, false);
+    await noo("NOO-AAAA0002", "terdaftar", "C-NB1-HZ");
+    assert.deepEqual(await tp.teleponToko(kunci("C-NB1")), { nomor: "081234567805", asal: "kunjungan", sudah: true, belum: null });
+    await catat("C-NB1", "081234567806"); assert.equal((await tp.teleponToko(kunci("C-NB1"))).nomor, "081234567806", "nomor dari kunjungan sesudahnya yang berlaku");
+    await pool.query("DELETE FROM noo_toko"); await pool.query("DELETE FROM toko_koordinat"); await pool.query("DELETE FROM customer WHERE id IN (901, 902, 903)");
+});

@@ -12,7 +12,7 @@ import { IZIN_LOKASI_BEBAS } from "@/lib/form-kontrol/gps";
 import { getVisitDetail, resolveScope, cekRuteKunjungan } from "@/lib/form-kontrol";
 import { kreditToko } from "@/lib/form-kontrol/kredit-toko";
 import { isKodeNoo } from "@/lib/form-kontrol/noo-aturan";
-import { teleponToko } from "@/lib/form-kontrol/telepon-db";
+import { nomorKembaran, teleponToko } from "@/lib/form-kontrol/telepon-db";
 import { witaToday } from "@/lib/beranda";
 import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
@@ -41,7 +41,7 @@ async function proses(req: Request) {
         }
         const [detail, kredit, telepon] = await Promise.all([getVisitDetail(salesCode, custCode, principle, date), kreditToko(custCode, principle),
             // Nomor telepon toko (owner 29 Des 2026). Gagal dibaca = tidak ditanya di layar; hasil kunjungan memeriksanya lagi.
-            isKodeNoo(custCode) ? null : teleponToko({ salesCode, custCode, principle, date }).catch(() => null)]);
+            isKodeNoo(custCode) ? null : teleponToko({ salesCode, custCode, principle, date }).then(async (t) => (t.sudah ? t : { ...t, sama: await nomorKembaran(custCode).catch(() => null) })).catch(() => null)]);
         if (!detail) return NextResponse.json({ error: "Store not found" }, { status: 404 });
         // FK-MSM3: toko tidak di rute tanggal ini (dan belum punya baris AO) → layar menampilkan penjelasan, bukan wizard check-in.
         const galat = await cekRuteKunjungan({ salesCode, custCode, principle, date, penulis: { pemilik: scope.salesCode === salesCode, hariIni: witaToday() } });
