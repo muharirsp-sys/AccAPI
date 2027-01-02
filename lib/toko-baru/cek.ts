@@ -1,9 +1,9 @@
 /*
  * Tujuan: Mencari toko yang sama sebelum toko baru diterima (owner 29 Des 2026): "kamu validasi apakah tidak ada toko yang sama, jika ada, langsung berikan
  *   tokonya ke sales", "jika ada dua sales mengajukan toko yang sama, beritahu ke sales lain kalau sudah diajukan", dan KTP yang sudah dipakai toko lain.
- * Caller: app/api/form-kontrol/noo/{route,periksa/route}.ts, lib/form-kontrol/noo.ts, ./daftar.ts.
+ * Caller: app/api/form-kontrol/noo/{route,periksa/route}.ts, lib/form-kontrol/noo.ts, lib/form-kontrol/telepon-db.ts (tokoSenama), ./daftar.ts.
  * Dependensi: db (customer, toko_koordinat, toko_telepon, noo_toko), ./aturan, ./accurate (boleh null: Accurate sedang tidak terbaca).
- * Main Functions: cariTokoSama, cariAjuan, pemakaiNik, pelangganToko, pelangganDivisi. Side Effects: hanya membaca; daftar nama toko disimpan di memori proses.
+ * Main Functions: cariTokoSama, cariAjuan, pemakaiNik, pelangganToko, pelangganDivisi, tokoSenama. Side Effects: hanya membaca; daftar nama toko disimpan di memori proses.
  * Beban (owner 29 Des 2026: tidak memberatkan server saat 105 Sales membuka bersamaan): nama ±7 ribu toko dibaca sekali lalu dipakai bersama; dibaca lagi begitu
  *   ada pelanggan baru, paling lama 15 menit. Divisi dan status aktif toko yang cocok selalu dibaca langsung lewat indeks.
  */
@@ -12,7 +12,7 @@ import { db } from "@/lib/db";
 import { customer, nooToko, tokoKoordinat } from "@/db/schema";
 import { normalHp, type StatusNoo } from "@/lib/form-kontrol/noo-aturan";
 import type { Accurate } from "./accurate";
-import { bandingkanToko, SEKITAR_M, siapNama, type Banding, type HasilBanding } from "./aturan";
+import { bandingkanToko, samaNama, SEKITAR_M, siapNama, type Banding, type HasilBanding } from "./aturan";
 
 export type TokoSama = { kode: string; nama: string; alamat: string | null; divisi: string[]; sebab: string[]; /** Toko itu di divisi pengaju; null = belum terdaftar di divisinya. */ disini: { customerNo: string; aktif: boolean } | null };
 /** Pengajuan Sales lain yang masih berjalan. Tanpa nama Sales, pemilik, dan nomor HP. */
@@ -42,6 +42,11 @@ async function tokoDikenal() {
         baru.isi.catch(() => { if (dikenal === baru) dikenal = null; });
     }
     return dikenal.isi;
+}
+/** Toko ini dan toko berkode lain yang namanya mirip. Alamat dan letaknya belum dibandingkan; `ini` null = tokonya belum ada di Accurate. */
+export async function tokoSenama(kode: string): Promise<{ ini: TokoDikenal | null; lain: TokoDikenal[] }> {
+    const semua = await tokoDikenal(), ini = semua.get(kodeDasar(kode)) ?? null;
+    return { ini, lain: ini ? [...semua.values()].filter((c) => c.kode !== ini.kode && samaNama(ini.siap!, c.siap!) >= 0.8) : [] };
 }
 const NOMOR = sql`upper(btrim(${customer.customerNo}))`;
 /** Semua pelanggan (tiap divisi) milik kode toko ini, terbaru dulu. Dua syarat terakhir memakai indeks customer; `ids` untuk kode berbagian empat yang tidak terjangkau indeks. */
