@@ -37,6 +37,7 @@ async function muat() {
         reports: await r("../../app/api/form-kontrol/reports/route.ts"),
         ack: await r("../../app/api/form-kontrol/reports/ack/route.ts"),
         spv: await r("../../app/api/form-kontrol/spv-dashboard/route.ts"),
+        laporan: await r("../../app/api/form-kontrol/reports/route.ts"),
         myScope: await r("../../app/api/form-kontrol/my-scope/route.ts"),
         profil: await r("../../app/api/form-kontrol/sales-profiles/route.ts"),
         frek: await r("../../app/api/form-kontrol/frequency/route.ts"),
@@ -224,6 +225,32 @@ test("butir 3: ack laporan hanya untuk tim sendiri (SPV tanpa profil)", { skip: 
     assert.equal((await ack("u-spvb", "M-SLC")).status, 200);
     assert.deepEqual((await pool.query(`SELECT sales_code, spv_ack FROM salesman_daily_report ORDER BY 1`)).rows,
         [{ sales_code: "M-SLA", spv_ack: true }, { sales_code: "M-SLC", spv_ack: true }]);
+});
+
+test("owner 31 Des 2026: toko yang sudah check-in tidak dihitung 'tidak dikunjungi' di Dashboard SPV dan Laporan Kunjungan (live dan tersimpan)", { skip: pgSkip }, async () => {
+    const T = "2026-10-13";
+    await pool.query(`INSERT INTO ao_control_daily (id, sales_code, cust_code, principle, date, period_month, period_year, status, checkin_at, checkout_at, created_at, updated_at) VALUES
+        ('h-1', 'M-SLA', 'H-1', 'PRINCIPLE A', $1, 10, 2026, 'not_visited', now(), NULL, now(), now()),
+        ('h-2', 'M-SLA', 'H-2', 'PRINCIPLE A', $1, 10, 2026, 'priority', now(), NULL, now(), now()),
+        ('h-3', 'M-SLA', 'H-3', 'PRINCIPLE A', $1, 10, 2026, 'not_visited', NULL, NULL, now(), now()),
+        ('h-4', 'M-SLA', 'H-4', 'PRINCIPLE A', $1, 10, 2026, 'ordered', now(), now(), now(), now())`, [T]);
+    const kartu = async () => {
+        const d = await jawab(await sebagai("u-spva", () => m.spv.GET(req(`/api/form-kontrol/spv-dashboard?date=${T}`))));
+        const r = (d.body.rows as Record<string, unknown>[]).find((x) => x.salesCode === "M-SLA")!;
+        return [r.totalRoute, r.checkedIn, r.ordered, r.belumHasil, r.notVisited];
+    };
+    const laporan = async () => ((await jawab(await sebagai("u-sla", () => m.laporan.GET(req(`/api/form-kontrol/reports?salesCode=M-SLA&date=${T}`))))).body.rows as Record<string, unknown>[])[0];
+    assert.deepEqual(await kartu(), [4, 3, 1, 2, 1]);
+    const live = await laporan();
+    assert.deepEqual([live.submittedAt, live.totalOrder, live.totalBelumHasil, live.totalNotVisited], [null, 1, 2, 1]);
+    const kirim = await jawab(await sebagai("u-admin", () => m.laporan.POST(req("/api/form-kontrol/reports", "POST", { salesCode: "M-SLA", date: T, tindakLanjut: "x" }))));
+    assert.equal(kirim.status, 200, JSON.stringify(kirim.body));
+    assert.equal((await laporan()).totalNotVisited, 1, "yang tersimpan juga tanpa toko yang sudah check-in");
+    // Hasil diisi: toko pindah dari "Belum ada hasil" ke Order.
+    await pool.query(`UPDATE ao_control_daily SET status = 'ordered' WHERE id = 'h-1'`);
+    assert.deepEqual(await kartu(), [4, 3, 2, 1, 1]);
+    await pool.query(`DELETE FROM ao_control_daily WHERE date = $1`, [T]);
+    await pool.query(`DELETE FROM salesman_daily_report WHERE date = $1`, [T]);
 });
 
 // =========================================================================== butir 4: cakupan JKS

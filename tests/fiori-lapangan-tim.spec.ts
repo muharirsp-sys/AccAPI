@@ -31,7 +31,9 @@ const SALESMAN = [
         submittedAt: kini, tindakLanjut: "TOKO A stok lama, kunjungi ulang Kamis.", spvAck: false, spvAckAt: null, totalFieldMinutes: 130,
         visits: [{ custCode: "C-01", custName: "TOKO A", status: "not_order", checkinAt: kini, checkoutAt: kini, durationMinutes: 3, gpsFlag: "akurasi_rendah", durFlag: "durasi_singkat", checkinPhotoUrl: null, checkoutPhotoUrl: null, merchDone: 6, merchTotal: 6, merchStepPhotos: null }],
     },
-    { salesCode: "S-02", salesName: "SALES B", totalRoute: 17, ordered: 7, notOrder: 3, notVisited: 7, checkedIn: 10, checkedOut: 10, submittedAt: null, tindakLanjut: null, spvAck: false, spvAckAt: null, visits: [], totalFieldMinutes: 0 },
+    // Kunjungan TOKO C sedang berjalan: check-in ada, hasil belum (owner 31 Des 2026: bukan "Tidak dikunjungi").
+    { salesCode: "S-02", salesName: "SALES B", totalRoute: 17, ordered: 7, notOrder: 3, notVisited: 6, belumHasil: 1, checkedIn: 11, checkedOut: 10, submittedAt: null, tindakLanjut: null, spvAck: false, spvAckAt: null, totalFieldMinutes: 0,
+        visits: [{ custCode: "C-03", custName: "TOKO C", status: "not_visited", checkinAt: kini, checkoutAt: null, durationMinutes: null, gpsFlag: null, durFlag: null, checkinPhotoUrl: null, checkoutPhotoUrl: null, merchDone: 0, merchTotal: 6, merchStepPhotos: null }] },
 ];
 const JKS = [
     { id: "j1", salesCode: "S-01", salesName: "SALES A", custCode: "C-01", custName: "TOKO A", market: "GT", alamat: "", kota: "KOTA A", hariKunjungan: "Senin", mingguPattern: "all", area: "AREA A", rayon: "R1", principle: "GODREJ", visitFrequency: 4, isActive: true },
@@ -184,6 +186,9 @@ test("Dashboard SPV: Default per salesman, Tandai sudah dibaca lewat dialog (pay
     await expect(andi.getByText("Akurasi GPS rendah 1")).toBeVisible();
     await expect(main.getByRole("article", { name: "SALES B" }).getByText("Belum kirim laporan")).toBeVisible();
     await expect(main.getByRole("article", { name: "SALES B" }).getByRole("button", { name: "Tandai sudah dibaca" })).toHaveCount(0);
+    // Owner 31 Des 2026: check-in tanpa hasil punya angka sendiri. Server lama tanpa belumHasil (SALES A) = 0, bukan kosong.
+    await expect(main.getByRole("article", { name: "SALES B" }).locator("dl")).toHaveText("Rute17Check-in11Order7Tidak order3Belum ada hasil1Tidak dikunjungi6");
+    await expect(andi.locator("dl")).toHaveText("Rute18Check-in15Order11Tidak order4Belum ada hasil0Tidak dikunjungi3");
     // it05 #15 kini keterangan biasa; satu catatan varian per layar = BL-28 (audit No 80).
     await expect(main.getByText("Persentase hanya menghitung toko yang status rutenya sudah tercatat hari itu")).toBeVisible();
     await expect(main.locator("aside.fi-varbox")).toHaveCount(1);
