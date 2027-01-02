@@ -17,7 +17,7 @@ eksplorasi `KASIR-EKSPLORASI-2026-10-11.md` §4–§5. Zona AGENTS §3: uang + s
 | Tutup (owner 11 Okt **T2**) | terhalang sampai SETIAP baris orang klop/dijelaskan DAN SETIAP ember tak teralokasi dijelaskan (`kasir_tak_teralokasi_catatan`, pelunasan + `sisa` sama). `alasan` = kalimat siap tampil. DB menolak event `tutup` yang `snapshot.terhalang` ≠ `[]` (CHECK `kasir_hari_event_tutup_tuntas`) | `penghalangTutup` |
 | Kunci (owner 11 Okt **T1**) | terkunci bila event terakhir (menurut id) `tutup`/`kunci`, atau ≥ 20.00 WITA hari itu tanpa event; `buka` beralasan (≥ 15) membuka sampai 20.00 WITA berikutnya sesudah waktu buka, lalu terkunci ulang otomatis; hari belum tiba (WITA) tidak boleh diubah. Kunci ≠ tutup: kunci 20.00 TETAP mengunci walau terhalang | `statusHari`, `bolehDiubah`, `batasKunci` |
 | Snapshot kunci | `snapshotHari` sama untuk tutup & kunci; snapshot KUNCI boleh berisi `terhalang` + `takTeralokasi[].dijelaskan = false` = catatan apa yang belum dijelaskan saat terkunci. Menjelaskannya sesudah itu butuh `buka` (OM/Admin, `kasir.buka`), lalu Kasir menjelaskan dan Tutup | `snapshotHari` |
-| Hari kerja | Senin–Sabtu | `hariKerja` |
+| Hari kerja | Senin–Sabtu dikurangi libur, ditambah hari kerja pengganti (`kalender_kerja`, diisi di Form Kontrol; sejak 31 Des 2026) | `lib/kalender-kerja` `hariKerja`, dibaca lewat `lib/kasir/kalender.ts` |
 
 ## 2. Lib `lib/kasir/rekonsiliasi.ts` (murni, tanpa I/O, tanpa jam sistem)
 
@@ -41,7 +41,7 @@ Semua nominal = **sen** (bilangan bulat aman). Nominal rusak = `RangeError` (gag
   "Uang tak teralokasi SR/2610/5 belum dijelaskan: Rp 100.000 (pelunasan Rp 1.000.000, faktur Rp 900.000).").
 - `snapshotHari(hasil)` (JSON murni, `versi: 1`: `total`, `baris[]`, `takTeralokasi[]` {pelunasanId, nomor, sisa, alasan, dijelaskan}, `terhalang` = alasan
   penghalang) — disimpan di `kasir_hari_event.snapshot`; beda dengan snapshot baru = "berubah sejak ditutup".
-- `statusHari(tanggal, EventHari[], sekarang) -> { terkunci, sebab: tutup|kunci|otomatis_20|null, kunciBerikutnya }`, `bolehDiubah(...)`, `batasKunci(tanggal)`, `hariKerja(tanggal)`.
+- `statusHari(tanggal, EventHari[], sekarang) -> { terkunci, sebab: tutup|kunci|otomatis_20|null, kunciBerikutnya }`, `bolehDiubah(...)`, `batasKunci(tanggal)`, `tenggatPosting(tanggal, ubahan)`; hari kerja dari `lib/kalender-kerja` (`hariKerja`, `hariKerjaBerikutnya`).
   `EventHari.pada` = `Date` (node-pg timestamptz) atau teks ISO BEROFSET (`Z` / `±hh:mm`); teks tanpa ofset = galat (zona tebakan menggeser kunci 20.00).
 
 ## 3. Tabel (db/schema.ts; SQL = migrate-pg = `db/migrations/0029_kasir.sql` = `docs/handover/DDL_K1A.sql`)
@@ -151,7 +151,7 @@ daftar id/nomor; bertahan sampai POST `konfirmasiHapus: true` oleh pemegang `kas
 `{ok, dariCache: true}` bila lengkap < 60 dtk lalu (tanpa Accurate), 409 `SEDANG_DIBACA` + status, 409 `HAPUS_MASSAL` + status, 503 `SESI_SINKRON`
 ("Sesi Accurate akun sinkron kedaluwarsa — admin login ulang di /sesi-accurate lalu pilih database"), 502 `BACA_GAGAL` + status.
 `GET /api/kasir/segarkan?tanggal=` → status TANPA Accurate (`belum_dibaca` bila tak ada baris). `GET /api/cron/kasir-pelunasan` (`CRON_SECRET`;
-`?tanggal=`, `?penuh=1`, `?check=1`): bawaan hari ini WITA + mundur sampai hari kerja sebelumnya (Senin: Sabtu & Minggu), berurutan, `sebagian`
+`?tanggal=`, `?penuh=1`, `?check=1`): bawaan hari ini WITA + mundur sampai hari kerja sebelumnya (Senin: Sabtu & Minggu; sesudah libur: seluruh hari liburnya), berurutan, `sebagian`
 dilanjutkan ≤ 3×; tanggal yang lease-nya dipegang tombol/cron lain = `sedang_dibaca` berketerangan (BUKAN galat); `penuh=1` yang bertemu lease
 MENUNGGU tiap 5 dtk sampai lease selesai/kedaluwarsa (≤ 2,5 mnt per tanggal) lalu `PENUH_TERTUNDA` (dicatat `penuh_tertunda_pada`; klaim berikut
 membaca penuh; tanggal `tidak_sempat` di bawah `penuh=1` juga ditandai). Cron bawaan IKUT membaca tanggal ≤ 7 hari yang masih bertanda
@@ -274,7 +274,7 @@ Membaca satu snapshot (REPEATABLE READ, baca-saja) dari cache K1b database sinkr
 
 ```
 { ok: true, tanggal, sekarang,
-  hari: { terkunci, sebab: "tutup"|"kunci"|"otomatis_20"|null, kunciBerikutnya: ISO|null, bolehDiubah, hariKerja,
+  hari: { terkunci, sebab: "tutup"|"kunci"|"otomatis_20"|null, kunciBerikutnya: ISO|null, bolehDiubah, hariKerja, tenggatPosting: ISO,
           berubahSejakDitutup: boolean|null,              // angka sekarang ≠ snapshot event tutup/kunci TERAKHIR; null = tak ada event / Incaso tak lengkap
           event: [{ id, jenis: "tutup"|"kunci"|"buka", alasan|null, oleh: <nama>|"Sistem", pada }] },   // urut id
   baca: StatusPublik|null,                                // §7 publikkan(); null = SESI_SINKRON
@@ -433,7 +433,7 @@ berbeda dari GET `/api/kasir`, ia TIDAK mencatat `kunci` otomatis 20.00 (uji PG:
   `total.takTeralokasiBelumDijelaskan` layar. Tile 1 = jumlahnya.
 - `belumSetor.jumlah` = SEMUA orang ber-pelunasan tanpa setoran (status `belum_setor`, termasuk yang sudah dijelaskan: mereka tetap belum
   menyetor); `belumDijelaskan` = `nBelum` layar. Tile 2 = `jumlah`, kakinya `belumDijelaskan`.
-- `hariBelumDitutup`: `jendela` = hari ini (`tanggal`, bila hari kerja; §9.2a) + 7 hari kerja (Senin–Sabtu, `hariKerja`) SEBELUMNYA; belum ditutup =
+- `hariBelumDitutup`: `jendela` = hari ini (`tanggal`, bila hari kerja; §9.2a) + 7 hari kerja (menurut kalender kerja) SEBELUMNYA; belum ditutup =
   `statusHari(...).sebab !== "tutup"` (fungsi yang sama dengan `hari.sebab` layar). Kunci otomatis 20.00 dan hari yang dibuka kembali lalu terkunci
   lagi = BELUM ditutup (kunci ≠ tutup). Tidak bergantung pada status baca Incaso.
 - **Incaso belum `lengkap`** (belum dibaca / berjalan / sebagian / gagal / sesi sinkron tanpa database): `selisih` dan `belumSetor` = `null`,
@@ -443,7 +443,7 @@ berbeda dari GET `/api/kasir`, ia TIDAK mencatat `kunci` otomatis 20.00 (uji PG:
 
 ### 9.2 Keputusan (tinjauan PR #200)
 
-- **(a) Minggu / bukan hari kerja dikecualikan**: `jendelaTutup(tanggal)` hanya memuat hari ini bila `hariKerja(tanggal)` (Senin–Sabtu); selalu
+- **(a) Minggu / bukan hari kerja dikecualikan**: `jendelaTutup(tanggal)` hanya memuat hari ini bila hari itu hari kerja menurut kalender kerja; selalu
   memuat 7 hari kerja sebelumnya. Hari ini hampir selalu "belum ditutup" sepanjang hari kerja, karena itu nada tile 3 = info bila HANYA hari ini yang
   terbuka, warn bila ada hari lampau belum ditutup.
 - **Hari lampau**: terkunci otomatis 20.00 dan Kasir tidak bisa menutupnya sendiri; footer tile 3 menyebut "minta OM/Admin membuka kembali"
@@ -522,7 +522,7 @@ Migrasi `0053_kasir_tiga_sumber.sql` (entri migrate-pg "kasir tiga sumber") HARU
   per lembar = "Nilai belum diketahui" (tidak ditebak, tidak ikut total).
 - Jatuh tempo: Kasir/Sales, lalu "21/12" di nomor cek, lalu tanggal cek Accurate bila berbeda dari tanggal pelunasan. Selain itu "belum pasti" dan
   tidak ikut peringatan. Yang tampil: jatuh tempo ≥ 1 Des 2026, atau pernah ditandai.
-- Lewat jatuh tempo = lebih dari 3 hari kerja (Senin sampai Sabtu) tanpa cair/ditolak.
+- Lewat jatuh tempo = lebih dari 3 hari kerja (menurut kalender kerja) tanpa cair/ditolak.
 
 ### 11.2 Status (`giro_event`, append-only)
 `diterima` -> `disetor` (Kasir, `kasir.catat`) -> `cair` | `ditolak` (Finance, `finance.update`). OM/Admin (`kasir.buka`) semua. `batal` beralasan ≥ 15 huruf

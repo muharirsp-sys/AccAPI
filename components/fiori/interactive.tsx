@@ -136,12 +136,12 @@ function ConfirmBody({ onClose, title, tag, description, facts, factsAlign, reas
 type FieldA11y = { id: string; "aria-describedby"?: string; "aria-invalid"?: true; required?: boolean };
 
 /** Label terikat ke field, wajib ditandai, bantuan/galat lewat aria-describedby. Isi = render prop yang menerima atribut a11y. */
-export function FormField({ label, required, help, error, children }: { label: string; required?: boolean; help?: string; error?: string; children: (a11y: FieldA11y) => ReactNode }) {
+export function FormField({ label, untuk, required, help, error, children }: { label: string; /** Pemilik isian (mis. nama principal) bila judul kartunya sudah menyebutnya: hanya dibacakan pembaca layar. */ untuk?: string; required?: boolean; help?: string; error?: string; children: (a11y: FieldA11y) => ReactNode }) {
     const id = useId();
     const describedBy = [error && `${id}-err`, help && `${id}-help`].filter(Boolean).join(" ") || undefined;
     return (
         <div className="fi-field">
-            <label className="fi-label" htmlFor={id}>{label}{required && <span className="fi-req" aria-hidden>*</span>}</label>
+            <label className="fi-label" htmlFor={id}>{label}{untuk && <span className="sr-only"> {untuk}</span>}{required && <span className="fi-req" aria-hidden>*</span>}</label>
             {children({ id, "aria-describedby": describedBy, "aria-invalid": error ? true : undefined, required })}
             {error && <p className="fi-msg" id={`${id}-err`}><TriangleAlert className="fi-icon" aria-hidden />{error}</p>}
             {help && <p className="fi-help" id={`${id}-help`}>{help}</p>}

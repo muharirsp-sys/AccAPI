@@ -271,7 +271,8 @@ test("Q315-Q321: anggaran, komitmen, realisasi dari jurnal, dan kelebihan yang h
     const pindah = ajuan(P.id, { jenis: "pindah", nilai: 5000, keId: A.id, keBulan: B }); await tolak(post("catat", "ajukan", pindah), 400, /Sisa yang bisa dipindahkan/); const kecil = { ...pindah, nilai: 100 }; await ok(post("setuju", "ajukan", kecil));
     await tolak(post("setuju", "putusAjuan", { id: kecil.id, putusan: "disetujui", lebih: 0 }), 400, /usulan Anda sendiri/); await ok(post("setuju", "putusAjuan", { id: kecil.id, putusan: "disetujui", lebih: 0, alasan: "Sudah dibahas" }));
     assert.deepEqual([(await isi(P.id)).kini[B - 1], (await isi(A.id)).kini[B - 1]], [900, 1100]);
-    await tolak(post("catat", "ajukan", ajuan(P.id, { jenis: "revisi", nilai: -901 })), 400, /bisa dikurangi dari bulan itu Rp 900/); if (mulai) await tolak(post("catat", "ajukan", ajuan(P.id, { bulan: mulai })), 400, /dihitung sejak September/);
+    // Di bulan pertama tahun anggaran belum ada sisa bulan sebelumnya, jadi yang sudah terpakai (250) membatasinya.
+    await tolak(post("catat", "ajukan", ajuan(P.id, { jenis: "revisi", nilai: -901 })), 400, new RegExp(`bisa dikurangi dari bulan itu Rp ${Math.min(900, penuh - 100)}\\.`)); if (mulai) await tolak(post("catat", "ajukan", ajuan(P.id, { bulan: mulai })), 400, /dihitung sejak September/);
     assert.deepEqual((await ok(get("catat", `bagian=anggaran&tahun=${TAHUN}`))).pos.find((p: Obj) => p.id === P.id).awal, Array.from({ length: 12 }, (_, i) => (i < mulai ? 0 : 1000)), "bulan yang pemakaiannya tidak terbaca tidak dianggarkan"); await tolak(get("catat", "bagian=anggaran&tahun=2026.5"), 400, /./);
 });
 

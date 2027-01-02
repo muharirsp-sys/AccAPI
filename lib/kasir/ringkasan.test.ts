@@ -57,6 +57,8 @@ test("jendelaTutup: hari ini + 7 hari kerja terakhir (Senin–Sabtu), Minggu dil
     assert.deepEqual(jendelaTutup("2026-10-18"), ["2026-10-10", "2026-10-12", "2026-10-13", "2026-10-14", "2026-10-15", "2026-10-16", "2026-10-17"]);
     // Lintas bulan/tahun: tanggal sah tetap (tanpa 31 Feb dsb).
     assert.deepEqual(jendelaTutup("2027-01-04"), ["2026-12-26", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-04"]);
+    // 1 dan 2 Januari diisi libur di web: tidak ditagih, digantikan hari kerja sebelumnya.
+    assert.deepEqual(jendelaTutup("2027-01-04", ["2027-01-01", "2027-01-02"].map((tanggal) => ({ tanggal, principle: "", kerja: false, keterangan: "Libur tahun baru" }))), ["2026-12-23", "2026-12-24", "2026-12-26", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-04"]);
 });
 
 test("bentukRingkasan: angka tile = hitungan layar /kasir dari JawabanHari yang sama (selisih orang, ember, belum setor)", () => {

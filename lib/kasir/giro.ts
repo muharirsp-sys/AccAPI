@@ -3,11 +3,12 @@
  *   Sales (Form Kontrol), setoran Kasir, pelunasan Accurate (satu lembar sering membayar banyak pelunasan). Tidak ada tabel lembar; yang disimpan
  *   hanya penandaan petugas (giro_event). Mesin status: diterima -> disetor -> cair | ditolak; `batal` mundur satu langkah.
  * Caller: lib/kasir/giro-db.ts, lib/form-kontrol/nota-db.ts (giroDitolak), app/(dashboard)/giro (tipe + aksiSah).
- * Dependensi: ./rekonsiliasi (hariKerja, tipe Sen).
+ * Dependensi: lib/kalender-kerja (hariKerja), ./rekonsiliasi (tipe Sen).
  * Main Functions: nomorGiro, pelipatNomor, statusGiro, rantaiBerlaku, kunciRantaiBaru, aksiSah, bolehAksi, susunGiro, lewatTempo, kunciDitolak, giroDitolak, pelunasanDitolak, tanpaGiroDitolak.
  * Side Effects: tidak ada.
  */
-import { hariKerja, type Sen } from "./rekonsiliasi.ts";
+import { hariKerja, type UbahanKalender } from "../kalender-kerja.ts";
+import type { Sen } from "./rekonsiliasi.ts";
 
 /** Lembar berjatuh tempo mulai tanggal ini masuk daftar (diagnosis 22 Des §8); yang lebih lama dianggap sudah beres di bank. */
 export const GIRO_MULAI = "2026-12-01";
@@ -174,12 +175,12 @@ function nominalTeks(teks: string | null): Sen | null {
     return m ? Number(m[1].replace(/[.,]/g, "")) * 100 : null;
 }
 
-/** Lewat `GIRO_TENGGANG` hari kerja sesudah jatuh tempo. */
-export function lewatTempo(jatuhTempo: string, hariIni: string): boolean {
+/** Lewat `GIRO_TENGGANG` hari kerja (kalender kerja) sesudah jatuh tempo. */
+export function lewatTempo(jatuhTempo: string, hariIni: string, ubahan: readonly UbahanKalender[] = []): boolean {
     let t = jatuhTempo;
     for (let n = 0; n < GIRO_TENGGANG;) {
         t = new Date(Date.parse(`${t}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-        if (hariKerja(t)) n++;
+        if (hariKerja(t, ubahan)) n++;
     }
     return hariIni > t;
 }
@@ -199,7 +200,7 @@ export function rantaiBerlaku<T extends { id: number; kunci: string; jenis: Aksi
 
 /** Semua lembar dari tiga sumber + penandaannya. Lembar yang pernah ditandai selalu ikut walau sumbernya sudah hilang (isi = saat ditandai). */
 export function susunGiro(x: { pelunasan: readonly PelunasanGiro[]; kasir: readonly SumberLapangan[]; sales: readonly SumberLapangan[];
-    event: readonly (EventGiro & { lembar: IsiLembar })[]; hariIni: string }): Lembar[] {
+    event: readonly (EventGiro & { lembar: IsiLembar })[]; hariIni: string; ubahan?: readonly UbahanKalender[] }): Lembar[] {
     const P = x.pelunasan.map((p) => ({ p, n: nomorGiro(p.chequeNo) }));
     const K = x.kasir.map((s) => ({ s, n: kunciIsian(s) }));
     const S = x.sales.map((s) => ({ s, n: kunciIsian(s) }));
@@ -286,7 +287,7 @@ export function susunGiro(x: { pelunasan: readonly PelunasanGiro[]; kasir: reado
             ...(tempo.size > 1 ? ["Tanggal jatuh tempo berbeda antara catatan Sales, Kasir, dan Accurate"] : []),
         ];
         hasil.push({ ...isi, status, event: b.e.map((e) => ({ id: e.id, kunci: e.kunci, jenis: e.jenis, tanggal: e.tanggal, bank: e.bank, alasan: e.alasan, oleh: e.oleh, pada: e.pada })), periksa,
-            lewat: (status === "diterima" || status === "disetor") && isi.jatuhTempoPasti && isi.jatuhTempo !== null && lewatTempo(isi.jatuhTempo, x.hariIni),
+            lewat: (status === "diterima" || status === "disetor") && isi.jatuhTempoPasti && isi.jatuhTempo !== null && lewatTempo(isi.jatuhTempo, x.hariIni, x.ubahan),
             belumDibatalkan: status === "ditolak" ? isi.pelunasan.filter((p) => idKini.has(p.id)).map((p) => p.nomor) : [] });
     }
     return hasil.sort((p, q) => (p.jatuhTempo ?? "").localeCompare(q.jatuhTempo ?? "") || p.kunci.localeCompare(q.kunci));

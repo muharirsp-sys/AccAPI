@@ -187,10 +187,10 @@ export function ObjectPageBatch(props: ObjectPageBatchProps) {
                 {tampilBagian(di("akhir"))}
                 {/* Satu catatan varian per layar, hanya Admin (audit No 80 + tinjauan K2): catatan modul peran (`varian`) digabung dengan batasan
                     bagian baca Object Page, supaya audiens tetap Admin dan kotaknya satu. */}
-                <VariantNote bl={[varian?.bl, "BL-07, BL-11, BL-33, BL-35"].filter(Boolean).join(", ")}>
+                <VariantNote bl={[varian?.bl, "BL-11, BL-33, BL-35"].filter(Boolean).join(", ")}>
                     {varian && <>{varian.isi} </>}
-                    Kelengkapan yang dipilih Klaim saat menyetujui belum tersimpan, jadi di Validasi klaim tampil &quot;Belum tercatat&quot;. Bukti yang bisa
-                    dibuka hanya PDF ringkasan pembayaran buatan sistem. Lampiran bank yang diunggah tidak disimpan. Riwayat mencatat siapa melakukan apa
+                    Kelengkapan yang dipilih Klaim saat menyetujui belum tersimpan, jadi di Validasi klaim tampil &quot;Belum tercatat&quot;. Bukti transfer dari
+                    bank hanya ada bila dilampirkan; pembayaran lama hanya punya PDF ringkasan buatan sistem. Riwayat mencatat siapa melakukan apa
                     dan statusnya, belum isian sebelum dan sesudahnya. Link ke Claim Workflow muncul setelah klaimnya dibuat, tetapi dari pembayaran klaim
                     belum ada link kembali ke batch ini.
                 </VariantNote>
@@ -230,13 +230,17 @@ function TabelItem({ items, uji }: { items: ItemOpc[]; uji: boolean }) {
 function BagianBayar({ total, payments, totalPaid, sisa, refund, muatUlang }: {
     total: number; payments: PembayaranOpc[]; totalPaid: number; sisa: number; refund: NonNullable<DetailProps["detail"]["data"]>["refund"]; muatUlang: () => void;
 }) {
+    const bukti = (p: PembayaranOpc) => (p.proofUrl || p.bankProofUrl ? <>
+        {p.bankProofUrl && <a href={p.bankProofUrl} target="_blank" rel="noreferrer">Bukti transfer dari bank</a>}{p.bankProofUrl && p.proofUrl && " · "}
+        {p.proofUrl && <a href={p.proofUrl} target="_blank" rel="noreferrer">{p.paymentProofName || "Buka bukti"}</a>}
+    </> : null);
     const kolom: Column<PembayaranOpc>[] = [
         { key: "no", header: "Pembayaran", cell: (p) => <span className="fi-tnum">Ke-{p.paymentNo}</span> },
         { key: "tgl", header: "Tanggal", cell: (p) => tanggalOpc(p.paymentDate) },
         { key: "metode", header: "Cara bayar", cell: (p) => p.paymentMethod || KOSONG },
         { key: "jumlah", header: "Jumlah", align: "end", cell: (p) => <span className="fi-tnum">{rupiah(p.paidAmount)}</span> },
         { key: "bank", header: "Bank pengirim", secondary: true, cell: (p) => p.senderBank || p.paymentSenderBank || KOSONG },
-        { key: "bukti", header: "Bukti", secondary: true, cell: (p) => (p.proofUrl ? <a href={p.proofUrl} target="_blank" rel="noreferrer">{p.paymentProofName || "Buka bukti"}</a> : KOSONG) },
+        { key: "bukti", header: "Bukti", secondary: true, cell: (p) => bukti(p) ?? KOSONG },
         { key: "catatan", header: "Catatan", secondary: true, cell: (p) => p.note || KOSONG },
     ];
     const r = refund.data;
@@ -258,7 +262,7 @@ function BagianBayar({ total, payments, totalPaid, sisa, refund, muatUlang }: {
             <ResponsiveTable title="Riwayat pembayaran" columns={kolom} rows={payments} rowKey={(p) => p.id}
                 empty={{ title: "Belum ada pembayaran", message: "Keuangan mencatat pembayaran setelah OM menyetujui." }}
                 mobileItem={(p) => <ListItem nama={`Pembayaran ke-${p.paymentNo}`} amount={rupiah(p.paidAmount)} title={tanggalOpc(p.paymentDate)}
-                    meta={[p.paymentMethod, p.senderBank || p.paymentSenderBank, p.note].filter(Boolean).join(" · ")} />} />
+                    meta={<>{[p.paymentMethod, p.senderBank || p.paymentSenderBank, p.note].filter(Boolean).join(" · ")}<br />{bukti(p)}</>} />} />
             <div className="fi-sect-in">
                 <h3 className="fi-caption">Pengembalian selisih</h3>
                 {refund.status === "memuat" && !r ? <Skeleton rows={2} label="Memuat pengembalian selisih" />
