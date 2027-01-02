@@ -132,8 +132,31 @@ def test_kolom_per_penanggung():
     assert "Beban principal" not in coklat and "Disc distributor" not in coklat and "2,5%" in coklat, coklat[:600]
 
 
+def test_tulisan_sama_dengan_form_manual():
+    """Pemilik 28 Des 2026 (Amago MSM 127 di produksi): '8+2,5%' dan 'TIDAK TERCANTUM' harus seperti Form manual."""
+    def b(teks, *persen):
+        return {"teks_tampilan": teks, "komponen": [{"nama": "Diskon", "nilai": n, "satuan": "%", "beban": "principal"} for n in persen]}
+    for teks, persen, hasil in [("8+2.5%", (8, 2.5), "8% + 2.5%"), ("15+5+20%", (15, 5, 20), "15% + 5% + 20%"), ("8% + 8%", (8, 8), "8% + 8%"),
+                                ("Min. 12 -> 5%+3%", (5, 3), "Min. 12 -> 5% + 3%"), ("10+5% (claim tidak tercantum)", (10, 5), "10% + 5% (claim tidak tercantum)"),
+                                # paket, satu persen, dan teks yang tidak sama dengan komponennya tidak disentuh
+                                ("12+1", (), "12+1"), ("2% + 12+1", (2,), "2% + 12+1"), ("12+1 + 5%", (5,), "12+1 + 5%"), ("3+1 (CR 25.0%)", (), "3+1 (CR 25.0%)"),
+                                ("Rp1.000+5%", (5,), "Rp1.000+5%"), ("8+2.5%", (8, 3), "8+2.5%"), ("2.5+8%", (8, 2.5), "2.5+8%")]:
+        assert f.teks_benefit(b(teks, *persen)) == hasil, (teks, f.teks_benefit(b(teks, *persen)))
+
+    for beban in ("principal", "distributor"):  # COKLAT (tanpa pecahan penanggung) dan MERAH
+        d = doc(1, beban)
+        d["programs"][0]["channel"] = "TIDAK_TERCANTUM"
+        d["item_rules"][0]["benefit"].update(teks_tampilan="8+2.5%", komponen=[{"nama": "Diskon", "nilai": n, "satuan": "%", "beban": beban} for n in (8, 2.5)])
+        with fitz.open(stream=f.form_pdf([(d, {})], date(2026, 12, 28)), filetype="pdf") as pdf:
+            t = " ".join(pdf[0].get_text().split())
+        assert "8% + 2,5%" in t and "8+2,5%" not in t, t[:900]
+        assert "GT & MT" in t and "TERCANTUM" not in t, t[:900]
+    assert [f.saluran({"channel": c}) for c in ("GT", "MT", "Online", None, "")] == ["GT", "MT", "Online", "GT & MT", "GT & MT"]
+
+
 if __name__ == "__main__":
     test_daftar_panjang_tidak_jadi_all_variant()
     test_form_hanya_isi_surat()
     test_kolom_per_penanggung()
+    test_tulisan_sama_dengan_form_manual()
     print("summary_program_form ok")

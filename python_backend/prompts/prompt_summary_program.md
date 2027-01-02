@@ -241,7 +241,9 @@ Data rule TIDAK diubah untuk tampilan; yang disusun ulang hanya letak sel. Setia
   principal + dana marketing tanpa distributor -> "SUMMARY PROGRAM ON FAKTUR BEBAN PRINCIPLE & DANA MARKETING / SDS / SELMAR
   (HIJAU)", header hijau muda (owner 10 Nov 2026).
   Baris "Dibuat tanggal" ikut: "(ON PRINCIPLE <WARNA>)".
-- Format seragam: desimal koma ("2,5%", "25%" bukan "25.0%"), "≥" bukan ">=", "→" bukan "->".
+- Format seragam: desimal koma ("2,5%", "25%" bukan "25.0%"), "≥" bukan ">=", "→" bukan "->"; diskon bertingkat memakai persen
+  di tiap angka ("8% + 2,5%", bukan "8+2,5%"; kode yang menulisnya, teks_tampilan model boleh keduanya) (owner 28 Des 2026).
+- Surat yang tidak menyebut channel: kolom GT/MT dicetak "GT & MT", bukan "TIDAK TERCANTUM" (owner 28 Des 2026).
 - Form hanya memuat isi surat dan dicetak setelah semuanya jelas (pengguna 20 Nov 2026): flag kritis/perlu_cek TIDAK
   dicetak (tanpa sel kuning, tanpa "PERLU CEK"); flag tetap di JSON/editor.
 - Lebar benefit dibagi rata sesuai jumlah kolom seksi (1-6 kolom).
