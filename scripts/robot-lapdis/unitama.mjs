@@ -11,6 +11,7 @@
  * Pakai: node unitama.mjs [--kirim] [--tanggal YYYY-MM-DD] [--paksa]
  *   tanpa --kirim = uji kering: ambil Excel, login lapdis, cek header, TIDAK mengunggah.
  *   --paksa = unggah walau closing akhir bulan / tanggal itu sudah pernah terkirim.
+ * Main Functions: putaran, tungguJaringan (gagal menyambung diulang, total 10 menit; unggahan tidak pernah), pantauStatus, lapor.
  * Side Effects: unggah laporan ke lapdis (hanya dengan --kirim); tulis arsip/, status/, robot.log di folder ini; lapor ke server, termasuk
  *   perubahan status laporan kiriman robot di lapdis (On Checking -> Accepted / Need Revise; status/lapdis.json).
  */
@@ -39,6 +40,27 @@ const log = (pesan) => { const baris = `${new Date().toISOString()} ${tanggal} $
 let cfg;
 try { cfg = JSON.parse(readFileSync(path.join(DIR, "config.json"), "utf8")); } catch { log("config.json tidak terbaca atau bukan JSON sah (cek tanda kutip/koma)"); process.exit(1); }
 const hasil = { tanggal, sumber: KIRIM ? (PAKSA ? "laptop-manual" : "laptop") : "laptop-uji", status: "gagal", galat: [], peringatan: [] };
+
+// ---------- tunggu jaringan ----------
+// Laptop sering belum/tidak tersambung saat jadwal tiba (baru menyala, Wi-Fi/DNS putus sebentar: 14, 16, 17 Des 2026). Gagal MENYAMBUNG
+// dicoba lagi tiap 30 detik, total 10 menit menunggu per putaran (menyusun akhir bulan ±10 menit; tugas Windows dihentikan paksa
+// sesudah 45 menit tanpa sempat melapor). Hanya membungkus pengambilan Excel dan login; unggahan (POST /admin/laporan) tidak pernah
+// diulang di sini karena bisa sudah diterima lapdis.
+// Penolakan dari server/lapdis sendiri bukan gangguan jaringan, apa pun isi pesannya.
+const takTersambung = (e) => !/^(Server menolak|Login lapdis ditolak)/.test(e?.message ?? "") && /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT|curl: \([67]\)|curl: \(28\) (Failed to connect|Connection timed out|Resolving timed out)/
+    .test(`${e?.code ?? ""} ${e?.message ?? e}`);
+let sisaTunggu = 10 * 60_000;
+async function tungguJaringan(kerja) {
+    for (let coba = 1; ; coba++) {
+        const mulai = Date.now();
+        try { return await kerja(); } catch (e) {
+            if (!takTersambung(e) || sisaTunggu <= 0) throw e;
+            if (coba === 1) log(`belum tersambung (${e.message || e.code}); dicoba lagi tiap 30 detik, paling lama 10 menit`);
+            await new Promise((r) => setTimeout(r, 30_000));
+            sisaTunggu -= Date.now() - mulai;
+        }
+    }
+}
 
 // ---------- server AccAPI ----------
 // node:https, bukan fetch: fetch (undici) memutus bila header jawaban belum datang dalam 5 menit, padahal menyusun akhir bulan
@@ -159,7 +181,7 @@ async function pantauStatus() {
     const pantau = bacaPantau(), batas = new Date(Date.now() - 45 * 86_400_000).toISOString();
     const terbuka = Object.entries(pantau).filter(([, v]) => v.status !== "Accepted" && v.sejak >= batas);
     if (!terbuka.length) return [];
-    if (!tokenMasuk) await masukLapdis();
+    if (!tokenMasuk) await masukLapdis(); // tanpa menunggu jaringan: hasil putaran harus segera dilaporkan, pantau diulang putaran berikutnya
     const daftar = await daftarLapdis(30), perubahan = [];
     for (const [id, v] of terbuka) {
         const r = daftar.find((x) => String(x.id) === id);
@@ -195,7 +217,7 @@ async function putaran() {
         hasil.status = "ditahan"; status.ditahan = new Date().toISOString(); simpan(); return;
     }
 
-    const lap = await ambilExcel();
+    const lap = await tungguJaringan(ambilExcel);
     hasil.baris = { sales: lap.baris }; hasil.dpp = lap.dpp;
     const nama = `Laporan Unitama Sari Mas ${tanggal.split("-").reverse().join("-")}.xlsx`;
     mkdirSync(path.join(DIR, "arsip", tanggal.slice(0, 7)), { recursive: true });
@@ -203,7 +225,7 @@ async function putaran() {
     if (lap.galat.length) { hasil.galat.push(...lap.galat); throw new Error("Data Accurate belum lengkap. Tidak diunggah"); }
     if (!lap.baris) { hasil.status = "dilewati"; hasil.peringatan.push("Belum ada faktur/retur Unitama bulan ini. Tidak diunggah"); return; }
 
-    const token = await masukLapdis();
+    const token = await tungguJaringan(masukLapdis);
     const { tubuh, jenis } = multipart(token, nama, lap.buku);
     const cek = await minta("POST", "/admin/laporan/check-headers", { tubuh, jenis, ajax: true });
     const c = json(cek)?.data;
