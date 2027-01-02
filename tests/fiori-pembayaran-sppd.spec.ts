@@ -63,8 +63,8 @@ test("Format SPPD: gagal muat = Simpan terkunci; nomor tidak boleh turun; Simpan
     const main = page.locator("main");
     await expect(main.getByRole("heading", { level: 1, name: "Format SPPD Bank Panin" })).toBeVisible(NAV);
     await expect(main.getByText("Setelan SPPD gagal dimuat")).toBeVisible(NAV);
-    await expect(main.locator(".fi-ftb")).toContainText("Setelan SPPD belum berhasil dimuat; muat ulang dulu agar urutan nomor tidak mundur.");
-    await expect(main.getByRole("button", { name: "Simpan…" })).toBeDisabled();
+    await expect(main.getByText("Simpan belum bisa dipakai agar nomor tidak mundur.", { exact: false })).toBeVisible();
+    await expect(main.getByRole("button", { name: "Simpan…" })).toHaveCount(0); // batang bawah baru muncul bila ada isian yang berubah
     await expect(main.getByLabel("Nomor surat terakhir")).toHaveCount(0); // nilai bawaan tidak ditampilkan sebagai nilai tersimpan
 
     rusak = false;
@@ -189,17 +189,17 @@ test("Format SPPD: pendamping kesehatan rekening (1-klik Samakan nama, 6 per hal
     await page.goto("/payments/sppd", NAV);
     const main = page.locator("main");
     const pendamping = main.getByRole("region", { name: "Pemeriksaan data rekening SPPD" });
-    await expect(pendamping.getByText("1 principal di rekaman tidak cocok dengan master rekening.")).toBeVisible(NAV);
-    await expect(pendamping.getByText("1 principal cocok dengan lebih dari satu rekening.")).toBeVisible();
-    await expect(pendamping.getByText("Tampilkan 1 saran lain")).toBeVisible(); // maks 3 terlihat
+    // Satu ringkasan di atas; tombol Samakan nama hanya di daftar per principal (dulu masalah yang sama tampil dua kali).
+    const ringkas = pendamping.getByText("1 principal di rekaman tidak cocok dengan master rekening. 1 principal cocok dengan lebih dari satu rekening. 1 principal tanpa nomor rekening di master.", { exact: false });
+    await expect(ringkas).toBeVisible(NAV);
+    await expect(main.getByRole("button", { name: /^Samakan nama/ })).toHaveCount(2);
     await page.screenshot({ path: "test-results/sppd-format-pendamping.png", fullPage: true });
 
-    await pendamping.getByRole("button", { name: "Samakan nama PRINCIPLE C" }).click();
+    await main.locator("#rekening .fi-page-bar").filter({ hasText: "PRINCIPLE C" }).getByRole("button", { name: "Samakan nama…" }).click();
     const dlg = page.getByRole("dialog");
     await expect(dlg.getByLabel("Nama lama (di rekaman)")).toHaveValue("PRINCIPLE C");
     await dlg.getByRole("button", { name: "Batal" }).click();
 
-    await pendamping.getByRole("button", { name: "Tampilkan 1 saran lain" }).click();
     await pendamping.getByRole("button", { name: "Pakai 6 per halaman" }).click();
     await expect(main.getByLabel("Transfer per halaman")).toHaveValue("6");
     await expect(pendamping.getByText("Halaman 1 hanya muat", { exact: false })).toHaveCount(0);
@@ -209,7 +209,8 @@ test("Format SPPD: pendamping kesehatan rekening (1-klik Samakan nama, 6 per hal
     expect(url.origin + url.pathname).toBe("http://localhost:8000/payments/sppd/preview-docx");
     expect(Object.fromEntries(url.searchParams)).toEqual({ halaman: "1", date: hariIni(), number_template: SETELAN.number_template, fixed_jaminan_date: "2026-02-19", maturity_months: "6", items_per_page: "6" });
     expect(new URL((await main.getByRole("link", { name: "Tes unduh contoh Word (multi-halaman)" }).getAttribute("href"))!).searchParams.get("halaman")).toBe("multi");
-    await main.getByLabel("Format nomor").fill("SPPD/{year}");
+    await main.getByText("Ubah pola nomor surat").click();
+    await main.getByLabel("Pola nomor surat").fill("SPPD/{year}");
     await expect(main.getByRole("button", { name: "Tes unduh contoh Word (1 lembar)" })).toBeDisabled();
     expect(kirim.filter((k) => k.path !== "/api/me")).toEqual([]); // pratinjau & pendamping tidak menulis apa pun
 });
@@ -239,7 +240,7 @@ test("Keranjang: pendamping 1-klik (hari ini, potongan), TRF tanpa rekening dibl
     await pendamping.getByRole("button", { name: "Pakai hari ini (WITA)" }).click();
     await expect(main.getByLabel("Tanggal bayar Finance")).toHaveValue(hariIni());
     await expect(pendamping.getByText("Tanggal bayar sudah lewat", { exact: false })).toHaveCount(0);
-    await expect(pendamping.getByText("PRINCIPLE A: potongan Rp 0 padahal nilai WIN lebih kecil Rp 900.000 dari invoice.")).toBeVisible();
+    await expect(pendamping.getByText("PRINCIPLE A: potongan Rp 0 padahal nilai di Accurate lebih kecil Rp 900.000 dari invoice.")).toBeVisible();
     await expect(pendamping.getByRole("button", { name: "Isi potongan klaim Rp 900.000" })).toBeVisible();
     await pendamping.getByRole("button", { name: "Isi potongan pembelian Rp 900.000" }).click();
     await expect(main.getByLabel("Potongan pembelian PRINCIPLE A")).toHaveValue("900000");
@@ -335,13 +336,15 @@ const REKAMAN_P = [
     { ...SIAP, record_id: "LPB-B-2", no_lpb: "LPB-B-2", principle: "PRINCIPLE B", invoice_no: "", jt_invoice: "2026-12-20", tgl_pembayaran: "2026-12-20" },
 ];
 
-test("Rekaman: pendamping — 1-klik pilih kelompok principal + tanggal bayar pabrik, sorot selisih WIN, lengkapi rekaman kurang 1 isian", async ({ page }) => {
+test("Rekaman: pendamping — 1-klik pilih kelompok principal + tanggal bayar pabrik, sorot selisih dengan Accurate, lengkapi rekaman kurang 1 isian", async ({ page }) => {
     await mock(page, (p, r) => (p === "/payments/data" ? json(r, { ok: true, data: REKAMAN_P }) : "lewat"));
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/payments", NAV);
     const main = page.locator("main");
     const pendamping = main.getByRole("region", { name: "Saran untuk rekaman" });
-    await expect(pendamping.getByText("1 rekaman siap punya selisih WIN ≥ Rp 1.000.")).toBeVisible(NAV);
+    await expect(pendamping.getByText("1 rekaman siap punya selisih dengan Accurate ≥ Rp 1.000.")).toBeVisible(NAV);
+    await expect(pendamping.getByRole("status")).toHaveCount(1); // diringkas satu baris
+    await pendamping.getByRole("button", { name: "Lihat semua" }).click();
     await expect(pendamping.getByText("3 rekaman PRINCIPLE A tanggal bayar pabrik 01/12/2026 siap diajukan bersama.")).toBeVisible();
     await page.screenshot({ path: "test-results/sppd-rekaman-pendamping.png", fullPage: true });
 

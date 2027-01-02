@@ -430,6 +430,7 @@ li:is(.fi-list > *, :has(> .fi-li)):not(:last-child) { border-bottom:1px solid v
 .fiori details:not(.fi-msel) > summary::-webkit-details-marker { display:none; }
 .fiori details:not(.fi-msel) > summary::after { content:""; flex:none; width:7px; height:7px; margin:-3px 3px 0 auto; border:solid var(--ink-subtle); border-width:0 1.75px 1.75px 0; transform:rotate(45deg); transition:transform var(--dur-fast); }
 .fiori details[open]:not(.fi-msel) > summary::after { transform:rotate(225deg); margin-top:4px; }
+.fiori details.fi-nota > summary { flex-wrap:wrap; column-gap:.35em; min-height:0; } .fiori details.fi-nota > summary::after { margin-left:4px; } /* daftar nomor nota di dalam sel: setinggi teksnya */
 .fiori details > summary:focus-visible { outline:2px solid var(--focus); outline-offset:2px; border-radius:var(--r-sm); }
 .fiori details:is(:not([class]), .fi-small, .fi-lipat) { border:1px solid var(--line); border-radius:var(--r-md); padding:0 12px; background:var(--surface); min-width:0; }
 .fiori details:is(:not([class]), .fi-small, .fi-lipat)[open] { padding-bottom:12px; }
@@ -520,6 +521,8 @@ li:is(.fi-list > *, :has(> .fi-li)):not(:last-child) { border-bottom:1px solid v
 .fi-page-bar .fi-input { width:auto; min-width:10rem; }
 .fi-page-bar > .fi-spacer { flex:1; }
 .fi-kcards { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap:12px; }
+/* Empat kotak yang selalu berempat mengisi satu baris penuh, supaya keterangannya tidak terlipat. */
+@media (min-width:900px) { .fi-kcards[data-empat] { grid-template-columns:repeat(4, minmax(0, 1fr)); } }
 .fi-kc { display:grid; gap:2px; align-content:start; padding:12px 16px 14px; border-radius:var(--r-lg); background:var(--surface); box-shadow:var(--shadow-1); color:var(--ink); text-decoration:none; text-align:left; font:inherit; border:0; min-width:0; }
 /* Hanya kartu yang benar-benar beraksi (tautan/tombol) yang berpenunjuk dan berubah saat hover; <div> ringkasan tetap diam. */
 :is(a, button).fi-kc { cursor:pointer; }

@@ -3,29 +3,33 @@
  *   sampai hari kerja sebelumnya (Senin: Sabtu & Minggu), berurutan — status tersimpan per tanggal terlihat di UI/Beranda.
  * Caller: crontab VPS (Bearer CRON_SECRET), dipasang IT. Usul jadwal K-2: tiap 15 menit 07.00–21.00 WITA Senin–Sabtu + `?penuh=1`
  *   sekali 19.30 WITA (faktur yang disunting mengganti salesman TANPA mengubah lastUpdate pelunasan).
- * Dependensi: lib/kasir/baca-pelunasan, lib/kasir/pembaca (tanggalCron), lib/api-security (requireCronSecret).
+ * Dependensi: lib/kasir/baca-pelunasan, lib/kasir/pembaca (tanggalCron), lib/pelunasan/tutup-terbukti, lib/api-security (requireCronSecret).
  * Main Functions: GET ?tanggal=YYYY-MM-DD (satu tanggal), ?penuh=1 (baca ulang semua detail), ?check=1 (laporan status tanpa Accurate).
  *   Bawaan juga membaca tanggal ≤ 16 hari yang masih bertanda baca penuh tertunda (mis. Sabtu/Minggu yang ditandai Senin) — klaimnya otomatis
  *   penuh; penanda lebih lama kedaluwarsa (tidak dijalankan otomatis: `?tanggal=…&penuh=1`) — DAN tanggal ≤ 16 hari yang belum `lengkap` (P0.4;
  *   paling cepat tiap 1 jam per tanggal, tidak pernah penuh). `penuh=1` (malam) sesudah itu membaca ulang DAFTAR 14 hari terakhir + maks. 14
  *   tanggal lebih lama yang kasusnya masih terbuka + maks. 14 tanggal giro (nomor cek belum terbaca / giro ditolak, lib/kasir/giro-db) (bukan penuh): pelunasan yang diinput mundur, diubah, atau dihapus di Accurate ikut terbaca.
  *   Sesudah satu tanggal terbaca lengkap: kasus selisih tanggal itu diperbarui (lib/kasir/hari perbaruiKasus). Tiap run juga mencatat bagian Sales yang
- *   baru selesai di Penutupan Hari (catatSalesSelesai; tidak bergantung sesi Accurate).
+ *   baru selesai di Penutupan Hari (catatSalesSelesai; tidak bergantung sesi Accurate). Di akhir run, pelunasan "Tidak pasti" yang terbukti sudah
+ *   ada di salinan itu ditutup sendiri (lib/pelunasan/tutup-terbukti); galatnya tidak menggagalkan pembacaan.
  *   200 bila SEMUA tanggal lengkap; 202 bila sisanya hanya `sedang_dibaca` (tombol/cron lain memegang lease — bukan galat); sesi sinkron
  *   mati -> 503; selain itu 502 dengan rincian. `penuh=1` yang bertemu lease pemegang lain MENUNGGU (tiap 5 dtk) sampai lease selesai /
  *   kedaluwarsa, baru menyerah `PENUH_TERTUNDA` (502) — baca penuh 19.30 tidak hilang karena bertabrakan dengan cron tiap 15 menit.
  * Side Effects: GET Accurate sales-receipt list.do/detail.do (baca-saja) + tulis cache kasir_pelunasan, kasir_pelunasan_faktur, kasir_pelunasan_baca +
- *   INSERT kasir_kasus, kasir_kasus_event, tutup_hari_event. ?check=1 = SELECT saja.
+ *   INSERT kasir_kasus, kasir_kasus_event, tutup_hari_event + UPDATE idempotency_log dan INSERT idempotency_resolution (yang terbukti). ?check=1 = SELECT saja.
  */
 import { NextResponse } from "next/server";
 import { requireCronSecret } from "@/lib/api-security";
 import { todayWita } from "@/lib/insentif-payment-date";
 import { bacaPelunasanHari, bawaan, LEASE_DETIK, publikkan, statusBaca, type HasilBaca } from "@/lib/kasir/baca-pelunasan";
 import { bawaanHari, perbaruiKasus } from "@/lib/kasir/hari";
+import { ubahanKalender } from "@/lib/kasir/kalender";
 import { tanggalBacaGiro } from "@/lib/kasir/giro-db";
 import { tanggalKasusTerbuka } from "@/lib/kasir/kasus-db";
 import { PESAN_SESI_SINKRON, tanggalCron, tanggalSah } from "@/lib/kasir/pembaca";
 import { catatSalesSelesai } from "@/lib/kasir/tutup-hari-db";
+import { tutupTerbukti } from "@/lib/pelunasan/tutup-terbukti";
+import { db } from "@/lib/db";
 import { sebabGalat } from "@/lib/sebab-galat";
 import { rute } from "@/lib/otomatis/catat";
 
@@ -62,7 +66,7 @@ export const GET = rute("kasir", async (req) => {
         const mundur = (n: number) => new Date(Date.parse(`${hariIni}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
         const sejak = mundur(TERTUNDA_HARI);
         const tertunda = !satu && databaseId ? await bawaan.toko().tanggalTertunda(databaseId, sejak) : [];
-        const pokok = satu ? [satu] : tanggalCron(hariIni);
+        const pokok = satu ? [satu] : tanggalCron(hariIni, await ubahanKalender(db, mundur(MALAM_HARI * 2), hariIni));
         const utama = [...new Set([...pokok, ...tertunda])];
         const lama = mintaPenuh && !satu && databaseId ? await tanggalKasusTerbuka(databaseId, mundur(MALAM_HARI), MALAM_HARI)
             .catch((e) => { console.error("[KASIR KASUS] tanggal terbuka", e); return [] as string[]; }) : [];
@@ -116,11 +120,12 @@ export const GET = rute("kasir", async (req) => {
                 ...(sibuk ? penuh ? { kode: "PENUH_TERTUNDA", keterangan: "Baca penuh menunggu pembaca lain sampai batas waktu. Sudah dicatat; klaim berikutnya membaca penuh." }
                     : { keterangan: "Sedang dibaca proses lain. Tanggal ini dilewati, bukan gagal." } : {}) });
         }
+        const tidakPasti = await tutupTerbukti(db).catch((e) => { console.error("[PELUNASAN TERBUKTI]", sebabGalat(e)); return "gagal" as const; });
         const lengkap = hasil.every((r) => r.status === "lengkap");
         // Cron biasa yang bertemu lease pemegang lain bukan galat (202); baca penuh yang menyerah sesudah menunggu = galat (PENUH_TERTUNDA).
         const terima = !lengkap && hasil.every((r) => r.status === "lengkap" || (r.status === "sedang_dibaca" && !r.kode));
         const sesi = hasil.some((r) => r.sebab === "sesi_sinkron");
-        return NextResponse.json({ ok: lengkap || terima, ...(sesi ? { kode: "SESI_SINKRON", error: PESAN_SESI_SINKRON } : {}), hasil },
+        return NextResponse.json({ ok: lengkap || terima, ...(sesi ? { kode: "SESI_SINKRON", error: PESAN_SESI_SINKRON } : {}), hasil, tidakPasti },
             { status: lengkap ? 200 : terima ? 202 : sesi ? 503 : 502 });
     } catch (error) {
         console.error("[CRON KASIR PELUNASAN]", error);

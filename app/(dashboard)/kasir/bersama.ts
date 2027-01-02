@@ -71,7 +71,7 @@ export type KasusHari = { id: number; nomor: string; orang: string; pelunasanId:
 export type TindakLanjut = "setor_susulan" | "koreksi_incaso" | "lapor_om";
 export type Hari = {
     ok: true; tanggal: string; sekarang: string;
-    hari: { terkunci: boolean; sebab: "tutup" | "kunci" | "otomatis_20" | null; kunciBerikutnya: string | null; bolehDiubah: boolean; hariKerja: boolean;
+    hari: { terkunci: boolean; sebab: "tutup" | "kunci" | "otomatis_20" | null; kunciBerikutnya: string | null; bolehDiubah: boolean; hariKerja: boolean; tenggatPosting: string;
         berubahSejakDitutup: boolean | null; event: EventHari[] };
     baca: StatusBaca | null;
     segarUntukTutup: boolean;

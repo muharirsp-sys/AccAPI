@@ -2,7 +2,8 @@
  * Tujuan: "Selesaikan" pelunasan TIDAK PASTI (S6e-2 butir 5, owner #7) — keputusan `terposting` (nomor Accurate wajib, harus
  *   ditemukan pencarian) atau `tidak_ada` (baris FAILED = boleh dikirim ulang), SESUDAH server mencari di Accurate. Tercatat di
  *   idempotency_resolution (siapa, kapan, database, sumber, alasan, nomor).
- * Caller: app/api/idempotency/resolve/route.ts (GET memakai bolehDiselesaikan; POST memakai selesaikanPelunasan).
+ * Caller: app/api/idempotency/resolve/route.ts (GET memakai bolehDiselesaikan; POST memakai selesaikanPelunasan), lib/pelunasan/tutup-terbukti
+ *   (bolehDiselesaikan, tetapkanPelunasan).
  * Dependensi: idempotency_log ("databaseId" dari lock), idempotency_resolution (DDL_S6E2.sql), pencarian `cari` DIINJEKSI
  *   (route: periksaRiwayatAccurate + bacaAccurate dengan sesi pemanggil).
  * Bukti (orkestrator 11 Okt, tinjauan B1 / REV-B D): pencarian = pelunasan di grup pelanggan+tanggal yang MENYENTUH faktur mana
@@ -133,6 +134,25 @@ type Hasil = { status: number; body: Record<string, unknown> };
 const tolak = (status: number, code: string, error: string, extra: Record<string, unknown> = {}): Hasil =>
     ({ status, body: { ok: false, code, error, ...extra } });
 
+/**
+ * SATU tempat menetapkan hasil baris tidak pasti (Finance lewat Selesaikan, sistem lewat lib/pelunasan/tutup-terbukti): CAS status + updatedAt
+ * teramati (pola takeover lock) dan jejaknya di transaksi yang sama. null = baris sudah berubah, tidak ada yang ditulis.
+ */
+export async function tetapkanPelunasan(db: NodePgDatabase, row: { key: string; status: string; updatedAt: Date | null; lockId: string | null },
+    k: { decision: "terposting" | "tidak_ada"; accurateNumber: string | null; databaseId: string; checkedSource: string; reason: string; actor: string }, now: Date): Promise<string | null> {
+    const id = randomUUID();
+    let berubah = true;
+    await db.transaction(async (tx) => {
+        const r = await tx.update(idempotencyLog).set({ status: k.decision === "terposting" ? "SUCCESS" : "FAILED", updatedAt: now })
+            .where(and(eq(idempotencyLog.key, row.key), eq(idempotencyLog.status, row.status),
+                sql`date_trunc('milliseconds', ${idempotencyLog.updatedAt}) IS NOT DISTINCT FROM ${row.updatedAt ? row.updatedAt.toISOString() : null}::timestamp`))
+            .returning({ key: idempotencyLog.key });
+        if (!r.length) { berubah = false; tx.rollback(); }
+        await tx.insert(idempotencyResolution).values({ id, key: row.key, lockId: row.lockId, previousStatus: row.status, ...k });
+    }).catch((e: unknown) => { if (!(e instanceof TransactionRollbackError)) throw e; });
+    return berubah ? id : null;
+}
+
 export async function selesaikanPelunasan(db: NodePgDatabase, inp: InputSelesaikan & { actor: string; sessionDatabaseId: string },
     cari: (t: TargetRiwayat) => Promise<HasilCari>, now = new Date()): Promise<Hasil> {
     const [row] = await db.select().from(idempotencyLog).where(eq(idempotencyLog.key, inp.key)).limit(1);
@@ -195,22 +215,9 @@ export async function selesaikanPelunasan(db: NodePgDatabase, inp: InputSelesaik
         }
     }
 
-    const id = randomUUID();
-    let berubah = true;
-    await db.transaction(async (tx) => {
-        // CAS status + updatedAt teramati (pola takeover lock): kiriman/keputusan lain di antaranya = tidak menimpa.
-        const r = await tx.update(idempotencyLog).set({ status: tujuan, updatedAt: now })
-            .where(and(eq(idempotencyLog.key, row.key), eq(idempotencyLog.status, row.status),
-                sql`date_trunc('milliseconds', ${idempotencyLog.updatedAt}) IS NOT DISTINCT FROM ${row.updatedAt ? row.updatedAt.toISOString() : null}::timestamp`))
-            .returning({ key: idempotencyLog.key });
-        if (!r.length) { berubah = false; tx.rollback(); }
-        await tx.insert(idempotencyResolution).values({
-            id, key: row.key, lockId: row.lockId, previousStatus: row.status, decision: inp.decision,
-            accurateNumber: inp.decision === "terposting" ? inp.accurateNumber : null, databaseId: inp.sessionDatabaseId,
-            checkedSource, reason: inp.reason, actor: inp.actor,
-        });
-    }).catch((e: unknown) => { if (!(e instanceof TransactionRollbackError)) throw e; });
-    if (!berubah) {
+    const id = await tetapkanPelunasan(db, row, { decision: inp.decision, accurateNumber: inp.decision === "terposting" ? inp.accurateNumber : null,
+        databaseId: inp.sessionDatabaseId, checkedSource, reason: inp.reason, actor: inp.actor }, now);
+    if (!id) {
         // Tinjauan B4: kalah CAS dari keputusan yang SAMA (dua tab / klik ganda serentak) = sudah selesai, bukan galat.
         const [kini] = await db.select({ status: idempotencyLog.status }).from(idempotencyLog).where(eq(idempotencyLog.key, row.key)).limit(1);
         if (kini?.status === tujuan) return { status: 200, body: { ok: true, alreadyResolved: true, status: tujuan } };

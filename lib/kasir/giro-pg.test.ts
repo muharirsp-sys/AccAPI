@@ -1,7 +1,8 @@
-/* P0.4 tahap 4A (owner 22 Des 2026) di Postgres EVALUASI (AM040_DATABASE_URL, bukan produksi); skema sekali-pakai per uji (pola kasus-pg.test.ts).
+/* Tujuan: uji P0.4 tahap 4A (owner 22 Des 2026) di Postgres EVALUASI (AM040_DATABASE_URL, bukan produksi); skema sekali-pakai per uji (pola kasus-pg.test.ts).
  * Dari tabel sampai jawaban: tiga sumber jadi satu lembar, penandaan berizin, klik ganda dan dua petugas serentak = satu kejadian, giro ditolak
  * membuat kasus Incaso berisi notanya (bukan bagian hari Kasir), batal menutup kasus, pelunasan yang dibatalkan, giro_event append-only, dan
- * nomor cek lama dibaca ulang. Tanpa env dilewati. */
+ * nomor cek lama dibaca ulang. Tanpa env dilewati.
+ * Caller: npm run test:pg. Dependensi: ./baca-pelunasan, ./giro-db, pg. Main Functions: - (kasus uji). Side Effects: membuat dan menghapus skema sementara. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -37,6 +38,7 @@ async function denganSkema(fn: (pool: Pool) => Promise<void>) {
         await pool.query(`
             CREATE TABLE ao_control_daily (id text PRIMARY KEY, sales_code text NOT NULL, cust_code text NOT NULL, date text NOT NULL, tagih_status text, tagih_cara text,
                 tagih_nominal numeric(18,2), tagih_nota jsonb, tagih_pembayaran jsonb, tagih_giro_nomor text, tagih_giro_jatuh_tempo date);
+            CREATE TABLE kalender_kerja (id bigserial PRIMARY KEY, tanggal date NOT NULL, principle text NOT NULL DEFAULT '', kerja boolean NOT NULL, keterangan text NOT NULL);
             CREATE TABLE accurate_employee (id bigint PRIMARY KEY, number text NOT NULL DEFAULT '', name text NOT NULL DEFAULT '');
             CREATE TABLE sales_invoice (id bigint PRIMARY KEY, customer_name text);
             INSERT INTO accurate_employee (id, number, name) VALUES (1, 'KDA', 'SALES KDA');

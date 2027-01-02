@@ -452,6 +452,7 @@ DashboardLayout -> session + RBAC union -> SidebarLayout (identitas akun)
 Beranda (Fiori, S1b) -> profil peran dari izin -> tile tugas (lib/beranda.ts, GET endpoint yang ada; profil kasir: /api/kasir/ringkasan, K3) + Pintasan + Pantauan + Semua aplikasi
   -> Admin Incaso (pelunasan.kirim, S6e-2b): tile Tidak pasti/Gagal + Pantauan dari GET /api/idempotency/summary?rows=1 (perDatabase,
      database aktif dari /api/auth/accurate-session); jawaban tanpa angka/daftar = galat, bukan 0
+  -> tile Pemeriksaan: tautan dihitung dari isinya (lib/beranda.ts), jadi membuka tab yang memuat temuan itu
 RootLayout -> app/globals.css (dasar Tailwind: target sentuh, fokus, reduced-motion) + app/fiori.css; semua isi di dalam .fiori
   (tema lama Office Calm/Neon/iOS/Surya pensiun, remap kelas Tailwind lama dihapus)
 SidebarLayout (shell Fiori, S1a) -> shell bar: logo resmi, cari menu Ctrl K, tombol SuPer AI, menu profil (Mode/Density, SuPer AI, Keluar)
@@ -653,6 +654,8 @@ Finance Payment:
   -> POST /api/off-program-control/batches/[id]/finance-payment
      -> canActorPerformOffAction(actor, "finance_payment")
      -> canProcessFinancePayment(batch) — lib/off-program-control/workflow.ts
+     -> [lampiran bank] lib/off-program-control/bukti-bank.ts: PDF/gambar diperiksa isinya, disimpan privat data/private/opc-bukti-bank/<paymentId>
+        SEBELUM transaksi, dihapus bila transaksinya batal; dibuka lewat GET /api/off-program-control/payments/[paymentId]/proof?berkas=bank
      -> db.insert(offPayment) + db.update(offBatch, { financeStatus })
      -> writeOffAudit()
 ```
@@ -888,6 +891,10 @@ Idempotency guard (bulk sales receipt, API Wrapper; gerbang = endpoint routeConf
      key terurai pasti: Σ bayar+potongan = amount baris, tanpa angka negatif); lalu CAS status +
      jejak idempotency_resolution, lib/idempotency-resolve.ts). Lock mencatat database di idempotency_log."databaseId" DAN
      idempotency_override.database_id (DDL_S6E2.sql); proxy menolak bila salah satunya ≠ database sesi
+  -> cron kasir-pelunasan (15 menit, sesudah salinan segar) -> lib/pelunasan/tutup-terbukti.ts tutupTerbukti: baris UNKNOWN yang punya tepat SATU
+     penerimaan di kasir_pelunasan (tanggal, himpunan faktur, dan nilai per faktur sama; salinan tanggal itu lengkap dan dibaca sesudah kirimannya;
+     tidak mungkin milik kiriman lain; bukan kiriman yang diizinkan dobel) -> SUCCESS + jejak idempotency_resolution pelaku "sistem"
+     (tetapkanPelunasan, CAS yang sama dengan Selesaikan). Tidak pernah menetapkan "tidak ada"; yang meragukan tetap untuk Finance. TANPA Accurate
   -> GET /api/idempotency/summary — Tidak pasti / Gagal boleh diulang (BL-41; pelunasan.kirim ATAU finance.resolve_unknown)
   Unggah (25 Nov 2026): Form Kerja Inc harian ("New Laporan AR\DD.xlsx"/"DDNKA.xlsx") dibaca APA ADANYA — lib/pelunasan-wizard.ts
      cariBarisHeader (header = baris ber-"Code Outlet"+"No. Nota", biasanya baris 4) + tanggalLaporan (D1 -> tanggal transaksi) +
@@ -1566,7 +1573,8 @@ AccAPI/_github_clean/
 | `app/api/off-program-control/batches/[id]/submit/route.ts` | `POST` | Submit ke SM, generate PDF |
 | `app/api/off-program-control/batches/[id]/sm-approve/route.ts` | `POST` | Persetujuan SM |
 | `app/api/off-program-control/batches/[id]/claim-review/route.ts` | `POST` | Review & approve Claim |
-| `app/api/off-program-control/batches/[id]/finance-payment/route.ts` | `POST` | Input pembayaran Finance |
+| `app/api/off-program-control/batches/[id]/finance-payment/route.ts` | `POST` | Input pembayaran Finance + simpan bukti transfer dari bank |
+| `lib/off-program-control/bukti-bank.ts` | `siapkanBuktiBank`, `simpanBuktiBank`, `bacaBuktiBank`, `denganBuktiBank` | Berkas bukti transfer dari bank per pembayaran (privat, bernama id pembayaran, tanpa kolom baru; disimpan selamanya); diuji `bukti-bank.test.ts` |
 | `app/api/off-program-control/batches/[id]/refund/route.ts` | `GET`, `POST`, `PATCH` | Refund kelebihan bayar: catat dan verifikasi, satu transaksi di bawah kunci baris batch (jumlah tidak bisa melebihi selisih) |
 | `app/api/off-program-control/periods/route.ts` | `GET`, `POST` | GET (audit desain 001 No 27): status penutupan `off_period_closure` per `?bulan=&tahun=[&principleCode=]` (sesi OPC + `off_program_control.view`; bulan/tahun tidak sah 400; baca-saja: status, penutup/pembuka + nama dari `user`, waktu) dipakai Ringkasan › Tutup periode (status nyata, Buka kunci untuk periode tertutup di server). POST close/unlock tidak berubah (izin `period_close`/`period_unlock`, total pengajuan = total klaim, audit per batch) |
 | `app/(dashboard)/off-program-control/page.tsx` | `OffProgramControlPage` | Rute Fiori S4d: izin server (`resolveRequestPermissionsH`) + `FioriScope` → `OpcApp` |
@@ -1616,11 +1624,12 @@ AccAPI/_github_clean/
 
 | File | Fungsi Utama | Peran |
 |---|---|---|
-| `app/(dashboard)/payments/Rekaman.tsx` | `simpanDraf`, tile/saringan, pilihan layar | Kunci baris dari `locked_reason` server; draf isian disimpan SATU `/payments/update` per rekaman (hasil per baris); pilihan tidak dikirim sebagai `ajukan`; keranjang butuh draf kosong; jawaban tidak pasti = muat ulang + kunci tulis |
+| `app/(dashboard)/payments/Rekaman.tsx` | `simpanDraf`, tile/saringan, pilihan layar | Dibuka dengan yang perlu dikerjakan saja, urut jatuh tempo (31 Des 2026); kunci baris dari `locked_reason` server; draf isian disimpan SATU `/payments/update` per rekaman (hasil per baris); pilihan tidak dikirim sebagai `ajukan`; keranjang butuh draf kosong; jawaban tidak pasti = muat ulang + kunci tulis |
 | `app/(dashboard)/payments/bersama.tsx` | `baca`, `tulis`, `sebab` | 401/403 diterjemahkan menurut kode status; 403 diulang sekali dengan token CSRF baru; putus/≥502/bukan JSON = "belum pasti" |
 | `app/(dashboard)/payments/cart/[draftId]/Keranjang.tsx` | `ajukan` | Rekening (lookup) + nomor SPPD sebelum Ajukan; potongan angka ketat; submit tidak pasti → muat ulang; 404 = draf terpakai, terkunci; TRF + rekening kosong = Ajukan dikunci, DF/VA + rekening kosong = centang sadar; pratinjau surat A4 |
 | `app/(dashboard)/payments/pengajuan/[id]/PengajuanDetail.tsx` | `buatUlang` | Unduh Word SPPD + Buat ulang Word SPPD (nomor sama) lewat ConfirmDialog; jawaban tidak pasti = muat ulang (aman diulang) |
 | `app/(dashboard)/payments/FormatSppd.tsx` | `simpan` | Simpan terkunci saat setelan gagal/sedang dimuat (AM-019); nomor terakhir hanya dikirim bila diubah + `expected_last_sequence`; nomor tidak boleh turun dalam sebulan (D-05, per bulan sejak 14 Des 2026) |
+| `lib/payments-daftar.ts` | `KELOMPOK_REKAMAN`, `kelompokDari`, `lolosStatus`, `jatuhTempo`, `urutKerja`, `rincianKelompok` | Sembilan status menjadi empat kelompok kotak, isi bawaan, dan urutan jatuh tempo daftar Rekaman; diuji `payments-daftar.test.ts` |
 | `lib/payments-ui.ts` | `statusRekaman`, `kurangLengkap`, `izinPembayaran`, `pratinjauNomor` | Helper murni (cermin validasi cart/create, izin → alasan nonaktif, templat nomor SPPD); diuji `payments-ui.test.ts` |
 | `lib/payments-supervisor.ts` | `saranRekaman`, `saranKeranjang`, `saranFormatSppd`, `suratSppd`, `perkiraanHalaman` | Pendamping deterministik (tanpa pustaka, O(n)): saran + aksi 1-klik di Rekaman/Keranjang/Format SPPD, isi surat SPPD A4 + perkiraan lembar (ukuran Word 16); diuji `payments-supervisor.test.ts` |
 
@@ -1883,7 +1892,7 @@ principal_log [append-only (trigger + REVOKE di DDL_S7_2): satu baris per buat/a
   Satu barang diubah atau dibuang lewat aksi `update_item`; `master_barang.awalan` (0096) = singkatan di depan nama. Barang tidak ditulis ke Accurate.
   Uji: `form.test.ts`, `banding.test.ts`, `master-pg.test.ts`, `tests/fiori-master-lama.spec.ts`.
 
-# Kasir ↔ Incaso (K1a BL-59; skema + lib murni lib/kasir/rekonsiliasi.ts; pembaca K1b, UI K2; DDL manual docs/handover/DDL_K1A.sql SEBELUM image; kontrak docs/handover/KASIR-KONTRAK.md)
+# Kasir ↔ Incaso (hari kerja, tenggat posting, dan jatuh tempo giro mengikuti kalender_kerja lewat lib/kasir/kalender.ts, 31 Des 2026; K1a BL-59; skema + lib murni lib/kasir/rekonsiliasi.ts; pembaca K1b, UI K2; DDL manual docs/handover/DDL_K1A.sql SEBELUM image; kontrak docs/handover/KASIR-KONTRAK.md)
 kasir_setoran [append-only; (tanggal, salesman_kode=ORANG, revisi) unik; revisi n+1 -> revisi n (FK komposit); tunai/transfer/giro >= 0; K2a: giro_nomor/giro_jatuh_tempo, bukti_transfer = nama berkas <uuid>.<jpg|png|pdf>]
 kasir_selisih_catatan [append-only; angka pelunasan/setoran saat dijelaskan; '' = Tanpa salesman] · kasir_tak_teralokasi_catatan [append-only; per pelunasan, angka sisa]
 kasir_hari_event [append-only; tutup (snapshot.terhalang WAJIB [] — owner T2) | kunci (otomatis 20.00 WITA, boleh terhalang) | buka(alasan >= 15)]

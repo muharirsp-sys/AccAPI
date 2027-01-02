@@ -57,7 +57,7 @@ function hari(o: Obj = {}): Obj {
     const lengkap = (o.incaso as Obj | undefined)?.lengkap ?? true;
     return {
         ok: true, tanggal: "", sekarang: new Date().toISOString(),
-        hari: { terkunci: false, sebab: null, kunciBerikutnya: jamLagi(6), bolehDiubah: true, hariKerja: true, berubahSejakDitutup: false, event: [] },
+        hari: { terkunci: false, sebab: null, kunciBerikutnya: jamLagi(6), bolehDiubah: true, hariKerja: true, tenggatPosting: jamLagi(48), berubahSejakDitutup: false, event: [] },
         baca: BACA_LENGKAP(), segarUntukTutup: true,
         incaso: { lengkap: true, sebab: null, pesan: null },
         kasus: [],

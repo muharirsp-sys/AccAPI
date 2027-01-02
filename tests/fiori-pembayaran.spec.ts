@@ -1,7 +1,7 @@
 /*
  * Tujuan: Fiori S6a Pembayaran (it08) — Rekaman (tile = saringan, kunci baris dari server, galat ≠ kosong, simpan PER REKAMAN dengan
  *   hasil per baris, unggah pratinjau → simpan), Keranjang (rute + tanggal WITA, rekening dicek sebelum Ajukan, submit tidak pasti →
- *   draf terpakai dikunci), Pengajuan & SPPD (daftar → detail, 404, galat), saringan rentang Actual date / Tanggal bayar pabrik.
+ *   draf terpakai dikunci), Pengajuan & SPPD (daftar → detail, 404, galat), saringan rentang Tanggal aktual / Tanggal bayar pabrik.
  * Caller: Playwright lokal (LOCAL_AUTH_BYPASS=true = izin admin):
  *   `npx playwright test tests/fiori-pembayaran.spec.ts --config playwright.fiori-local.config.ts --workers=1`.
  * Dependensi: FastAPI (dev: http://localhost:8000) di-mock dengan page.route + CORS/OPTIONS 204 + /api/me csrf.
@@ -68,7 +68,7 @@ test("Rekaman: galat bukan kosong, tile menyaring, baris terkunci tidak bisa diu
     await expect(main.getByRole("heading", { name: "Data gagal dimuat" })).toBeVisible(NAV);
     await expect(main.getByText("Belum ada rekaman pembayaran")).toHaveCount(0);
     await expect(main.getByText("jawaban rusak")).toBeVisible();
-    await expect(main.getByRole("button", { name: "Buat keranjang…" })).toBeDisabled();
+    await expect(main.getByRole("button", { name: "Buat keranjang…" })).toHaveCount(0); // batang bawah baru muncul bila ada pilihan
 
     mode = "kosong";
     await main.getByRole("button", { name: "Coba lagi" }).click();
@@ -79,18 +79,26 @@ test("Rekaman: galat bukan kosong, tile menyaring, baris terkunci tidak bisa diu
     const tabel = main.getByRole("table", { name: "Rekaman" });
     await expect(tabel.getByText("LPB-A-001")).toBeVisible();
     const tiles = main.getByRole("group", { name: "Filter status" });
-    await expect(tiles.getByRole("button", { name: /Siap diajukan\s*3/ })).toBeVisible();
-    await expect(tiles.getByRole("button", { name: /Draf · belum lengkap\s*1/ })).toBeVisible();
+    // Audit 31 Des 2026: sembilan status = empat kotak, dan daftar dibuka dengan yang perlu dikerjakan saja (tanpa yang menunggu Finance atau selesai).
+    await expect(tiles.getByRole("button")).toHaveCount(4);
+    await expect(tiles.getByRole("button", { name: /Perlu dilengkapi\s*1\s*1 draf, belum lengkap/ })).toBeVisible();
+    await expect(tiles.getByRole("button", { name: /Siap diajukan\s*4\s*3 siap diajukan · 1 ajukan ulang/ })).toBeVisible();
+    await expect(tabel.getByRole("row")).toHaveCount(6); // kepala + 5 baris
+    for (const id of ["LPB-B-010", "LPB-B-007"]) await expect(tabel.getByText(id, { exact: true })).toHaveCount(0);
+    // Mencari nomor yang sudah selesai tetap ketemu tanpa mengubah status.
+    await main.locator(".fi-fbar-fields").getByLabel("Cari").fill("LPB-B-007");
+    await expect(tabel.getByRole("row")).toHaveCount(2);
+    await main.locator(".fi-fbar-fields").getByLabel("Cari").fill("");
     await expect(main.getByText("Kurang: No. invoice")).toBeVisible();
     // Owner 14 Des 2026: kolom Terima barang (tanggal terima LPB; kosong = belum diisi).
     await expect(tabel.getByRole("columnheader", { name: "Terima barang" })).toBeVisible();
     await expect(tabel.getByRole("row", { name: /LPB-A-001/ }).getByText("05/10/2026", { exact: true }).first()).toBeVisible();
     await tabel.screenshot({ path: "test-results/rekaman-kolom-terima-barang.png" });
 
-    await tiles.getByRole("button", { name: /Sudah transfer/ }).click();
-    await expect(tiles.getByRole("button", { name: /Sudah transfer/ })).toHaveAttribute("aria-pressed", "true");
+    await tiles.getByRole("button", { name: /^Selesai/ }).click();
+    await expect(tiles.getByRole("button", { name: /^Selesai/ })).toHaveAttribute("aria-pressed", "true");
     await expect(tabel.getByRole("row")).toHaveCount(2); // kepala + 1 baris
-    await expect(tabel.getByText("Terkunci: sudah ditransfer")).toBeVisible();
+    await expect(tabel.getByRole("row", { name: /LPB-B-007/ })).toContainText("Sudah transfer"); // alasan kunci lengkapnya di rincian
     await expect(tabel.getByRole("checkbox", { name: "Pilih LPB-B-007" })).toBeDisabled();
 
     await tabel.getByRole("button", { name: "Buka rincian LPB-B-007" }).click();
@@ -102,13 +110,13 @@ test("Rekaman: galat bukan kosong, tile menyaring, baris terkunci tidak bisa diu
     await dlg.getByRole("button", { name: "Selesai" }).click();
 
     // Diajukan juga terkunci (BL-49); centang tidak tersedia.
-    await tiles.getByRole("button", { name: /Diajukan · belum transfer/ }).click();
+    await tiles.getByRole("button", { name: /Menunggu Finance/ }).click();
     await expect(tabel.getByText(/Terkunci: sudah diajukan/)).toBeVisible();
     await expect(tabel.getByRole("checkbox", { name: "Pilih LPB-B-010" })).toBeDisabled();
     await page.screenshot({ path: "test-results/s6a-rekaman-desktop.png", fullPage: true });
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await tiles.getByRole("button", { name: /Diajukan · belum transfer/ }).click();
+    await tiles.getByRole("button", { name: /Menunggu Finance/ }).click();
     await expect(main.getByRole("list", { name: "Rekaman" }).getByText("LPB-A-001")).toBeVisible();
     await noOverflow(page);
     await page.screenshot({ path: "test-results/s6a-rekaman-ponsel.png", fullPage: true });
@@ -197,12 +205,13 @@ test("Rekaman: LPB lunas di Accurate = tile sendiri & terkunci; Segarkan status 
     await expect(tabel.getByText("LPB-A-001")).toBeVisible(NAV);
     await expect(main.getByText(/Status lunas Accurate belum pernah dimuat/)).toBeVisible();
     const tiles = main.getByRole("group", { name: "Filter status" });
-    await expect(tiles.getByRole("button", { name: /Lunas di Accurate\s*1\s*tidak bisa diajukan/ })).toBeVisible();
-    await tiles.getByRole("button", { name: /Lunas di Accurate/ }).click();
+    const status = main.locator(".fi-fbar-fields").getByLabel("Status");
+    await expect(tiles.getByRole("button", { name: /Selesai\s*2\s*1 sudah transfer · 1 lunas di Accurate/ })).toBeVisible();
+    await status.selectOption({ label: "Lunas di Accurate" });
     await expect(tabel.getByRole("row")).toHaveCount(2);
-    await expect(tabel.getByText("Terkunci: sudah lunas di Accurate (23/02/2026)")).toBeVisible();
+    await expect(tabel.getByRole("row", { name: /LPB-A-009/ })).toContainText("23/02/2026");
     await expect(tabel.getByRole("checkbox", { name: "Pilih LPB-A-009" })).toBeDisabled();
-    await tiles.getByRole("button", { name: /Lunas di Accurate/ }).click();
+    await status.selectOption("");
 
     await main.getByRole("button", { name: "Muat ulang status Accurate" }).click();
     await expect(main.getByText("Status Accurate dimuat ulang: 3.712 faktur pembelian, 2 lunas.")).toBeVisible();
@@ -216,9 +225,10 @@ test("Rekaman: LPB lunas di Accurate = tile sendiri & terkunci; Segarkan status 
     await dlg.getByRole("radio", { name: /Non Panin/ }).check();
     await dlg.getByRole("button", { name: "Buat keranjang" }).click();
     await expect(dlg.getByText(/1 LPB sudah lunas di Accurate \(LPB-A-002\)/)).toBeVisible();
-    await expect(tiles.getByRole("button", { name: /Lunas di Accurate\s*2/ })).toBeVisible();
+    await expect(tiles.getByRole("button", { name: /Selesai\s*3\s*1 sudah transfer · 2 lunas di Accurate/ })).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(tabel.getByText("Terkunci: sudah lunas di Accurate (09/12/2026)")).toBeVisible();
+    await status.selectOption({ label: "Lunas di Accurate" });
+    await expect(tabel.getByRole("row", { name: /LPB-A-002/ })).toContainText("09/12/2026");
     await expect(tabel.getByRole("checkbox", { name: "Pilih LPB-A-002" })).toBeDisabled();
     await expect(tabel.getByRole("checkbox", { name: "Pilih LPB-A-002" })).not.toBeChecked();
     await page.screenshot({ path: "test-results/lpb-lunas-accurate.png", fullPage: true });
@@ -248,9 +258,10 @@ test("Rekaman tahap 2: LPB dari Accurate = Belum disetor, tidak bisa dipilih; Ko
     const tabel = main.getByRole("table", { name: "Rekaman" });
     await expect(tabel.getByText("LPB/2612/HZ00007")).toBeVisible(NAV);
     const tiles = main.getByRole("group", { name: "Filter status" });
-    await expect(tiles.getByRole("button", { name: /Belum disetor\s*1\s*konfirmasi dokumen LPB/ })).toBeVisible();
-    await tiles.getByRole("button", { name: /Belum disetor/ }).click();
+    await expect(tiles.getByRole("button", { name: /Perlu dilengkapi\s*2\s*1 belum disetor · 1 draf, belum lengkap/ })).toBeVisible();
+    await main.locator(".fi-fbar-fields").getByLabel("Status").selectOption({ label: "Belum disetor" });
     await expect(tabel.getByRole("row")).toHaveCount(2);
+    await expect(tabel.getByRole("row", { name: /HZ00007/ })).toContainText("31/12/2026 (dari Accurate)"); // jatuh tempo invoice belum diisi
     await expect(tabel.getByText("LPB · dari Accurate")).toBeVisible();
     await expect(tabel.getByRole("checkbox", { name: "Pilih LPB/2612/HZ00007" })).toBeDisabled();
 
@@ -273,8 +284,7 @@ test("Rekaman tahap 2: LPB dari Accurate = Belum disetor, tidak bisa dipilih; Ko
     const upd = kirim.filter((k) => k.path === "/payments/update").map((k) => (k.body as { items: Array<Record<string, unknown>> }).items[0]);
     expect(upd).toEqual([{ record_id: "LPB/2612/HZ00007", source_updated_at: "u9", tgl_setor: hariIni }]);
     // Sudah disetor: pindah ke Draf (isian invoice masih kurang), bukan lagi Belum disetor.
-    await expect(tiles.getByRole("button", { name: /Belum disetor\s*0/ })).toBeVisible();
-    await expect(tiles.getByRole("button", { name: /Draf · belum lengkap\s*2/ })).toBeVisible();
+    await expect(tiles.getByRole("button", { name: /Perlu dilengkapi\s*2\s*2 draf, belum lengkap/ })).toBeVisible();
 });
 
 test("Pendamping: peringatan invoice kembar bisa ditandai sudah dicek (tersimpan di server) dan hilang selama datanya sama", async ({ page }) => {
@@ -295,8 +305,9 @@ test("Pendamping: peringatan invoice kembar bisa ditandai sudah dicek (tersimpan
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/payments", NAV);
     const pend = page.locator("main").getByRole("region", { name: "Saran untuk rekaman" });
-    const strip = pend.getByText(/Invoice 1110001509 PRINCIPLE V: 2 LPB bernilai WIN sama persis/);
-    await expect(strip).toBeVisible(NAV);
+    const strip = pend.getByText(/Invoice 1110001509 PRINCIPLE V: 2 LPB bernilai sama persis di Accurate/);
+    await expect(strip).toBeVisible(NAV); // yang paling berat langsung terbaca di baris ringkas
+    await pend.getByRole("button", { name: "Lihat semua" }).click();
     await pend.getByRole("button", { name: "Tandai sudah dicek" }).first().click();
     const dlg = page.getByRole("dialog", { name: "Tandai peringatan ini sudah dicek?" });
     await dlg.getByLabel("Hasil pemeriksaan (catatan)").fill("Dua pengiriman berbeda, dokumen fisik dicek.");
@@ -333,7 +344,7 @@ test("Rekaman: unggah LPB = pratinjau dulu (tanpa tulis), lalu simpan; baris bar
     await expect(baris.getByText("Baru")).toBeVisible();
 });
 
-test("Rekaman: saringan rentang Actual date & Tanggal bayar pabrik — batas inklusif, format lama DD/MM/YYYY, format tak dikenal & tanpa tanggal disembunyikan, gabung saringan lama, pasangan sebaris, picker bebas, dari > sampai", async ({ page }) => {
+test("Rekaman: saringan rentang Tanggal aktual & Tanggal bayar pabrik — batas inklusif, format lama DD/MM/YYYY, format tak dikenal & tanpa tanggal disembunyikan, gabung saringan lama, pasangan sebaris, picker bebas, dari > sampai", async ({ page }) => {
     // [actual_date, tgl_pembayaran] per rekaman (urutan REKAMAN): batas tepat, di luar batas, format lama, kosong, tak dikenal.
     const TGL: Array<[string, string]> = [
         ["2026-10-01", "2026-10-20"], // LPB-A-001  PRINCIPLE A
@@ -354,10 +365,11 @@ test("Rekaman: saringan rentang Actual date & Tanggal bayar pabrik — batas ink
     const tiles = main.getByRole("group", { name: "Filter status" });
     const chips = main.getByRole("list", { name: "Filter aktif" });
     await expect(tabel.getByText("LPB-A-001")).toBeVisible(NAV);
-    await expect(tabel.getByRole("row")).toHaveCount(8);
+    await expect(tabel.getByRole("row")).toHaveCount(6); // bawaan: yang perlu dikerjakan
     await expect(main.getByText(/baris tanpa .* disembunyikan/)).toHaveCount(0);
+    await bar.getByRole("button", { name: "Filter tanggal…" }).click();
     // Tiap pasangan dari–sampai satu sel saringan: sebaris di 1366 (tidak terpisah baris grid).
-    for (const judul of ["Actual date", "Tanggal bayar pabrik"]) {
+    for (const judul of ["Tanggal aktual", "Tanggal bayar pabrik"]) {
         const pasangan = bar.getByRole("group", { name: judul });
         await expect(pasangan).toBeVisible(); // gagal cepat (boundingBox menunggu sampai batas waktu uji)
         const dari = await pasangan.getByLabel(`${judul} dari`).boundingBox();
@@ -365,18 +377,18 @@ test("Rekaman: saringan rentang Actual date & Tanggal bayar pabrik — batas ink
         expect(dari && sampai && Math.abs(dari.y - sampai.y) < 1 && sampai.x > dari.x, `${judul}: dari & sampai sebaris`).toBe(true);
     }
 
-    await bar.getByLabel("Actual date dari").fill("2026-10-01");
-    await bar.getByLabel("Actual date sampai").fill("2026-10-31");
+    await bar.getByLabel("Tanggal aktual dari").fill("2026-10-01");
+    await bar.getByLabel("Tanggal aktual sampai").fill("2026-10-31");
     await expect(tabel.getByRole("row")).toHaveCount(5); // kepala + 01/10, 31/10 (batas) + 15/10/2026 (format lama) + 15/10
     for (const id of ["LPB-A-001", "LPB-A-002", "CBD_1A2B3C4D", "LPB-A-004"]) await expect(tabel.getByText(id, { exact: true })).toBeVisible();
     for (const id of ["LPB-A-003", "LPB-B-010", "LPB-B-007"]) await expect(tabel.getByText(id, { exact: true })).toHaveCount(0);
-    await expect(tabel.getByRole("row", { name: /CBD_1A2B3C4D/ })).toContainText("Actual date 15/10/2026");
-    await expect(chips.getByText("Actual date: 01/10/2026–31/10/2026")).toBeVisible();
-    await expect(main.getByText("baris tanpa Actual date disembunyikan", { exact: false })).toBeVisible();
+    await expect(tabel.getByRole("row", { name: /CBD_1A2B3C4D/ })).toContainText("Tanggal aktual 15/10/2026");
+    await expect(chips.getByText("Tanggal aktual: 01/10/2026–31/10/2026")).toBeVisible();
+    await expect(main.getByText("baris tanpa Tanggal aktual disembunyikan", { exact: false })).toBeVisible();
     // Tile ikut saringan tanggal: draf (actual "12") & sudah transfer (01/11) keluar.
-    await expect(tiles.getByRole("button", { name: /Draf · belum lengkap\s*0/ })).toBeVisible();
-    await expect(tiles.getByRole("button", { name: /Sudah transfer\s*0/ })).toBeVisible();
-    await expect(tiles.getByRole("button", { name: /Siap diajukan\s*3/ })).toBeVisible();
+    await expect(tiles.getByRole("button", { name: /Perlu dilengkapi\s*0/ })).toBeVisible();
+    await expect(tiles.getByRole("button", { name: /Selesai\s*0/ })).toBeVisible();
+    await expect(tiles.getByRole("button", { name: /Siap diajukan\s*4/ })).toBeVisible();
 
     // Gabung saringan lama (principal) + Tanggal bayar pabrik satu sisi (s.d. 20/10, inklusif): LPB-A-002 (kosong) dan
     // LPB-A-004 ("0", dulu terbaca 1 Jan 2000) keluar.
@@ -385,12 +397,12 @@ test("Rekaman: saringan rentang Actual date & Tanggal bayar pabrik — batas ink
     await bar.getByLabel("Tanggal bayar pabrik sampai").fill("2026-10-20");
     await expect(tabel.getByRole("row")).toHaveCount(2);
     await expect(tabel.getByText("LPB-A-001", { exact: true })).toBeVisible();
-    await expect(tabel.getByRole("row", { name: /LPB-A-001/ })).toContainText("Actual date 01/10/2026 · Tanggal bayar pabrik 20/10/2026");
+    await expect(tabel.getByRole("row", { name: /LPB-A-001/ })).toContainText("Tanggal aktual 01/10/2026 Tanggal bayar pabrik 20/10/2026");
     await expect(chips.getByText("Tanggal bayar pabrik: s.d. 20/10/2026")).toBeVisible();
-    await expect(main.getByText("baris tanpa Actual date atau Tanggal bayar pabrik disembunyikan.", { exact: false })).toBeVisible();
+    await expect(main.getByText("baris tanpa Tanggal aktual atau Tanggal bayar pabrik disembunyikan.", { exact: false })).toBeVisible();
     // Picker bebas: tidak ada min/max saling-terkait yang menonaktifkan tanggal di luar pasangannya.
-    await expect(bar.getByLabel("Actual date dari")).not.toHaveAttribute("max");
-    await expect(bar.getByLabel("Actual date sampai")).not.toHaveAttribute("min");
+    await expect(bar.getByLabel("Tanggal aktual dari")).not.toHaveAttribute("max");
+    await expect(bar.getByLabel("Tanggal aktual sampai")).not.toHaveAttribute("min");
     await expect(bar.getByLabel("Tanggal bayar pabrik dari")).not.toHaveAttribute("max");
     // Label lama "Tanggal bayar pusat" hilang dari layar; rincian memakai label baru (kunci data tetap tgl_pembayaran).
     await tabel.getByRole("button", { name: "Buka rincian LPB-A-001" }).click();
@@ -400,15 +412,15 @@ test("Rekaman: saringan rentang Actual date & Tanggal bayar pabrik — batas ink
     await dlg.getByRole("button", { name: "Terapkan ke draf" }).click();
 
     // Dari > sampai: galat di isian, tidak ada baris (bukan diam-diam semua).
-    await bar.getByLabel("Actual date dari").fill("2026-11-01");
+    await bar.getByLabel("Tanggal aktual dari").fill("2026-11-01");
     await expect(bar.getByText("Tanggal akhir lebih awal dari tanggal awal.")).toBeVisible();
     await expect(main.getByText("Tidak ada rekaman untuk filter ini")).toBeVisible();
     await page.screenshot({ path: "test-results/pb-filter-tanggal-desktop.png", fullPage: true });
 
-    // Hapus semua → kembali 7 rekaman, isian tanggal kosong.
+    // Hapus semua → kembali ke 5 rekaman yang perlu dikerjakan, isian tanggal kosong.
     await chips.getByRole("button", { name: "Hapus semua" }).click();
-    await expect(tabel.getByRole("row")).toHaveCount(8);
-    await expect(bar.getByLabel("Actual date dari")).toHaveValue("");
+    await expect(tabel.getByRole("row")).toHaveCount(6);
+    await expect(bar.getByLabel("Tanggal aktual dari")).toHaveValue("");
     await expect(bar.getByLabel("Tanggal bayar pabrik sampai")).toHaveValue("");
 
     // Ponsel: saringan di bottom sheet; Tanggal bayar pabrik sejak 31/10 (inklusif) → LPB-B-007 (31/10) + CBD (01/11).
@@ -605,10 +617,11 @@ test("Owner 16 Des 2026: LPB bertanda CBD = tile sendiri & tidak bisa dipilih; a
     await page.goto("/payments", NAV);
     const main = page.locator("main");
     const tile = main.getByRole("group", { name: "Filter status" });
-    await expect(tile.getByRole("button", { name: /CBD · belum dihubungkan/ })).toContainText("1", NAV);
+    await expect(tile.getByRole("button", { name: /Perlu dilengkapi/ })).toContainText("1 CBD, belum dihubungkan", NAV);
     const pendamping = main.getByRole("region", { name: "Saran untuk rekaman" });
     await expect(pendamping.getByText("1 LPB PRINCIPLE B bertanda CBD belum dihubungkan (Rp 12.500.000).")).toBeVisible();
-    await tile.getByRole("button", { name: /CBD · belum dihubungkan/ }).click();
+    await pendamping.getByRole("button", { name: "Lihat semua" }).click();
+    await main.locator(".fi-fbar-fields").getByLabel("Status").selectOption({ label: "CBD · belum dihubungkan" });
     await expect(main.getByRole("checkbox", { name: "Pilih LPB-B-020" })).toBeDisabled();
     await page.screenshot({ path: "test-results/pembayaran-cbd-lepas.png" });
     await pendamping.getByRole("button", { name: "Buka CBD PRINCIPLE B" }).click();
@@ -621,7 +634,7 @@ test("Owner 16 Des 2026: LPB bertanda CBD = tile sendiri & tidak bisa dipilih; a
     await hub.getByRole("button", { name: "Simpan hubungan" }).click();
     await expect(main.getByText("1 LPB terhubung ke CBD PRINCIPLE B.")).toBeVisible(NAV);
     expect(kirim.filter((k) => k.path === "/payments/cbd/hubungkan").at(-1)?.body).toEqual({ submission_id: "S-77", principle: "PRINCIPLE B", record_ids: ["LPB-B-020"], sebelum: [] });
-    await expect(tile.getByRole("button", { name: /Terhubung ke CBD/ })).toContainText("1");
+    await expect(tile.getByRole("button", { name: /Selesai/ })).toContainText("1 terhubung ke CBD");
     await expect(pendamping.getByText(/bertanda CBD belum dihubungkan/)).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 844 });
     await noOverflow(page);

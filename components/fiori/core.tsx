@@ -5,7 +5,7 @@
  * Main Functions: Button, StatusBadge, MessageStrip, Tile, ListItem, ObjectPageHeader, Flow, AnchorBar, FooterToolbar,
  *   KeyValues, DaftarNilai, Nama, EmptyState, ErrorState, Skeleton, ResponsiveTable, FlexibleColumnLayout, Section, VariantNote.
  * Side Effects: Tidak ada; aksi diteruskan ke callback pemanggil. Button nonaktif beralasan hanya menampilkan gelembung alasan.
- *   AnchorBar membaca posisi gulir untuk menandai bagian yang sedang dibaca. ResponsiveTable memegang state buka/tutup baris rincian; ListItem `href` + `onClick` = tautan nyata dengan klik biasa ke callback.
+ *   AnchorBar membaca posisi gulir untuk menandai bagian yang sedang dibaca. ResponsiveTable memegang state buka/tutup baris rincian dan baru memasang isinya di tampilan yang terlihat; ListItem `href` + `onClick` = tautan nyata dengan klik biasa ke callback.
  */
 // Modul klien: Button memegang state gelembung alasan. Semua pemakai sudah komponen klien; komponen server boleh merender
 // komponen di sini selama props-nya bisa diserialisasi (tanpa fungsi).
@@ -319,7 +319,7 @@ type ResponsiveTableProps<T> = {
     selectableRow?: (row: T) => boolean;
     /** Nama aksesibel kotak pilih per baris (bawaan: "Pilih <rincian.nama>" atau "Pilih <rowKey>"). */
     rowLabel?: (row: T) => string;
-    /** Baris sisipan per baris, dibuka lewat tombol "Rincian <nama>" (kolom terakhir; di ponsel di bawah item). Dirender hanya saat dibuka. */
+    /** Baris sisipan per baris, dibuka lewat tombol "Rincian <nama>" (kolom terakhir; di ponsel di bawah item). Dirender hanya saat dibuka, dan baru di tampilan yang terlihat. */
     rincian?: { isi: (row: T) => ReactNode; nama: (row: T) => string };
     /** Baris total (tfoot): isi per key kolom; kolom pertama tanpa isi memakai `label`. Di ponsel jadi daftar label-nilai. */
     foot?: { label: string; cells: Partial<Record<string, ReactNode>> };
@@ -327,6 +327,22 @@ type ResponsiveTableProps<T> = {
 
 /** Kolom berisi nama diberi lebar minimum (fiori.css .fi-kolnama): tanpa itu kolom kalimat di sebelahnya menjepitnya sampai nama patah per kata. */
 const KOLOM_NAMA = /^(Outlet|Toko|Pelanggan|Customer|Nama|Barang|Produk|Program|Sales|Salesman|Penerima|No Surat|SO)\b/;
+
+/**
+ * Isi rincian baru dipasang saat tampilannya (tabel ATAU daftar ponsel) terlihat: rincian yang memuat data sendiri tidak meminta dua kali.
+ * Sesudah itu tetap terpasang, supaya isian yang belum disimpan tidak hilang saat ponsel diputar atau kolomnya tertutup sebentar.
+ */
+function SaatTerlihat({ children }: { children: ReactNode }) {
+    const ref = useRef<HTMLDivElement>(null);
+    const [terlihat, setTerlihat] = useState(false);
+    useEffect(() => {
+        const el = ref.current!;
+        const pantau = new ResizeObserver(() => { if (el.getClientRects().length) setTerlihat(true); });
+        pantau.observe(el);
+        return () => pantau.disconnect();
+    }, []);
+    return <div ref={ref}>{terlihat && children}</div>;
+}
 
 // ponytail: tabel desktop dan daftar ponsel dirender dua-duanya lalu dipilih lewat container query — DOM ganda.
 // Cukup untuk halaman berpaginasi (≤ ratusan baris); virtualisasi bila satu halaman memuat ribuan baris.
@@ -417,7 +433,7 @@ export function ResponsiveTable<T>(props: ResponsiveTableProps<T>) {
                                         ))}
                                         {rincian && <td className="fi-end">{tombolRincian(row, key, target)}</td>}
                                     </tr>
-                                    {rincian && buka[key] && <tr id={target} className="fi-rinci"><td colSpan={nCol}>{rincian.isi(row)}</td></tr>}
+                                    {rincian && buka[key] && <tr id={target} className="fi-rinci"><td colSpan={nCol}><SaatTerlihat>{rincian.isi(row)}</SaatTerlihat></td></tr>}
                                 </Fragment>
                             );
                         })}
@@ -440,7 +456,7 @@ export function ResponsiveTable<T>(props: ResponsiveTableProps<T>) {
                         {rincian && (
                             <div className="fi-li-rinci">
                                 {tombolRincian(row, keys[i], `${id}-m${i}`)}
-                                {buka[keys[i]] && <div id={`${id}-m${i}`}>{rincian.isi(row)}</div>}
+                                {buka[keys[i]] && <div id={`${id}-m${i}`}><SaatTerlihat>{rincian.isi(row)}</SaatTerlihat></div>}
                             </div>
                         )}
                     </li>

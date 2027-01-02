@@ -3,7 +3,7 @@
  *   halaman kosong, rowCount bergeser, id ganda), urai detail.do -> Pelunasan (lib/kasir/rekonsiliasi), rencana baca inkremental
  *   PER ID (lastUpdate teks list.do), kelas galat + jadwal ulang, status akhir putaran (lengkap/sebagian/gagal), tanggal cron.
  * Caller: lib/kasir/baca-pelunasan.ts (pelaksana server), app/api/cron/kasir-pelunasan; uji lib/kasir/pembaca.test.ts.
- * Dependensi: lib/kasir/rekonsiliasi (hariKerja, tipe Pelunasan) — murni.
+ * Dependensi: lib/kalender-kerja (hariKerja), lib/kasir/rekonsiliasi (tipe Pelunasan) — murni.
  * Main Functions: kueriDaftar, uraiHalamanDaftar, bacaDaftar (ambil halaman DISUNTIK), uraiDetail, rencanaBaca, kelasGalat,
  *   saringPesan, tundaUlang, bacaRetryAfter, statusAkhir, tanggalCron, keTanggalAccurate, tanggalSah.
  * Side Effects: tidak ada (tanpa I/O dan tanpa jam sistem; `bacaDaftar` memanggil fungsi ambil yang disuntik).
@@ -12,7 +12,8 @@
  * 9 halaman, lastUpdate ada) + S6e2-BUKTI-DETAIL-DO-2026-10-10.md (detail: transDate dd/MM/yyyy, paymentMethod, chequeAmount,
  * detailInvoice[].invoice.{id,number,masterSalesmanId}, invoiceId, invoicePayment).
  */
-import { hariKerja, type Pelunasan, type PelunasanFaktur } from "./rekonsiliasi.ts";
+import { hariKerja, type UbahanKalender } from "../kalender-kerja.ts";
+import type { Pelunasan, PelunasanFaktur } from "./rekonsiliasi.ts";
 
 /** Kelas galat pembaca (kolom kasir_pelunasan_baca.sebab; CHECK di DDL = daftar ini). */
 export const KELAS_GALAT = ["sesi_sinkron", "hak_akses", "batas_laju", "accurate_5xx", "jaringan", "tidak_pasti", "ditolak", "bentuk",
@@ -375,14 +376,14 @@ export function statusAkhir(r: {
     return { status: "lengkap", sebab: null, pesan: null, ...dasar };
 }
 
-/** Tanggal yang dibaca cron bawaan: hari ini (WITA) + mundur sampai hari kerja sebelumnya (Senin: Minggu & Sabtu). */
-export function tanggalCron(hariIni: string): string[] {
+/** Tanggal yang dibaca cron bawaan: hari ini (WITA) + mundur sampai hari kerja sebelumnya (Senin: Minggu & Sabtu; sesudah libur: sampai hari sebelum liburnya). */
+export function tanggalCron(hariIni: string, ubahan: readonly UbahanKalender[] = []): string[] {
     if (!tanggalSah(hariIni)) throw new Error(`Format tanggal salah: ${hariIni}`);
     const keluar = [hariIni];
     let t = hariIni;
     do {
         t = new Date(Date.parse(`${t}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
         keluar.push(t);
-    } while (!hariKerja(t));
+    } while (!hariKerja(t, ubahan));
     return keluar;
 }
