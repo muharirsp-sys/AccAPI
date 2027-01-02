@@ -1,18 +1,19 @@
 /*
  * Tujuan: Satu pertanyaan ke SuPer AI (P1.3; Q869, Q899): aturan memilih keahlian, menu, atau panduan; AI hanya dipanggil bila aturan tidak cukup, dan hanya boleh MEMILIH keahlian
  *   yang memang diizinkan atau merangkum artikel yang ditemukan. Tanpa AI, jawabannya tetap ada: data, panduan, pilihan, atau nama petugas yang bisa ditanya.
+ *   Pertanyaan yang hanya berisi nama dicari dulu sebagai toko di jadwal akun itu (31 Des 2026).
  * Caller: app/api/super-ai/route.ts. Dependensi: ./{aturan,keahlian,panduan,samar,jelaskan,penyedia,db}, lib/rbac (menu yang boleh dibuka). Main Functions: tanyaSuperAi.
  * Side Effects: SELECT lewat ./keahlian; HTTPS dan catatan token lewat ./penyedia. Tidak menyimpan percakapan (route yang menyimpan). Uji: ./asisten.test.ts.
  */
 import { canAccessPathWithKeys } from "../rbac";
 import { sebabGalat } from "../sebab-galat";
-import { KEAHLIAN, bagianTanya, bolehKeahlian, cariKeahlian, mintaUbah, nomorDi, pilihKeahlian, tanpaBagaimana, type Jawaban, type KodeKeahlian, type Mode } from "./aturan";
+import { KEAHLIAN, bagianTanya, bolehKeahlian, cariKeahlian, mintaUbah, nomorDi, pilihKeahlian, tampakNamaToko, tanpaBagaimana, type Jawaban, type KodeKeahlian, type Mode } from "./aturan";
 import { angkaSah, bacaObjek, jelaskan } from "./jelaskan";
 import { ADA, CALON, YAKIN, cariMenu, cariPanduan, judulPersis, kosakata, type Artikel } from "./panduan";
 import { panggil, type Layanan } from "./penyedia";
 import { buatKosakata, pasangKembali, periksaKeluar, samarkan } from "./samar";
 import type { Akun, JejakJawaban } from "./db";
-import type { Hasil, Konteks } from "./keahlian";
+import type { Hasil, Konteks } from "./hasil";
 
 export type Tanya = { akun: Akun; teks: string; halaman: string; kueri: URLSearchParams; mode: Mode; kini?: Date;
     /** Pertanyaan data sebelumnya di percakapan yang sama, untuk "kenapa?"; izinnya diperiksa ulang seperti pertanyaan baru. */
@@ -60,7 +61,7 @@ async function jawabData(t: Tanya, kode: KodeKeahlian, nomor: string[], minta: b
         return j({ status: "tidak_tahu", keahlian: kode, kalimat: [`Data ${k.nama.toLowerCase()} gagal dibaca, jadi belum bisa dijawab. Coba lagi sebentar atau buka layarnya langsung.`], tautan: k.halaman.filter((x) => x.split("/").length === 2 && canAccessPathWithKeys(x, [...t.akun.izin])).slice(0, 1).map((href) => ({ label: `Buka ${cariMenu(href, (m) => m === href)[0]?.label ?? k.nama}`, href })) });
     }
     const jawaban: Jawaban = { status: h.status ?? "jawab", keahlian: kode, kalimat: h.kalimat, tabel: h.tabel, tautan: h.tautan, sumber: h.sumber, peringatan: h.peringatan, kandidat: h.kandidat, bisaDijelaskan: Boolean(h.fakta) };
-    if (h.fakta && (minta || t.mode === "terpandu")) jawaban.penjelasan = await jelaskan(h.fakta, { fitur: kode === "saran_order" ? "saran" : kode === "kinerja" ? "diagnosis" : "asisten", keahlian: kode, pemakai: t.akun }, alat.layanan);
+    if (h.fakta && (minta || t.mode === "terpandu")) jawaban.penjelasan = await jelaskan(h.fakta, { fitur: kode === "saran_order" ? "saran" : kode === "kinerja" || kode === "kegiatan" ? "diagnosis" : "asisten", keahlian: kode, pemakai: t.akun }, alat.layanan);
     // Profesional: angka dan pengecualian saja; tabelnya sudah memuat rinciannya.
     if (t.mode === "profesional" && h.tabel) jawaban.kalimat = h.kalimat.slice(0, 1);
     return { jawaban, jejak: { izin: h.izin, cakupan: h.cakupan } };
@@ -91,6 +92,10 @@ export async function tanyaSuperAi(t: Tanya, alat: Alat = ALAT): Promise<Balasan
         // Datanya tidak ada tetapi panduannya jelas: yang ditanyakan caranya, bukan datanya.
         return b.jawaban.status === "tidak_tahu" && b.jejak.izin.length && !p.nomor.length && yakin.length ? beri(dariArtikel(t, [yakin[0].artikel])) : b;
     }
+    // Hanya sebuah nama ("sinar jaya", "buka toko sinar jaya"): cari di jadwal kunjungan akun ini sebelum menawarkan panduan. Tidak ketemu = lanjut seperti biasa.
+    const nama = p.jenis === "menu" ? (cariMenu(p.cari, boleh).length ? "" : p.cari) : tampakNamaToko(t.teks) ? t.teks : "";
+    const dicari = nama !== "" && bolehKeahlian(cariKeahlian("toko")!, t.akun.izin);
+    if (dicari) { const b = await jawabData({ ...t, teks: nama }, "toko", [], false, alat); if (b.jawaban.status !== "tidak_tahu") return b; }
     if (p.jenis === "ditolak" && !(p.lemah && yakin.length)) return ditolak(p.kode);
     if (p.jenis === "menu") {
         const m = cariMenu(p.cari, boleh);
@@ -107,6 +112,6 @@ export async function tanyaSuperAi(t: Tanya, alat: Alat = ALAT): Promise<Balasan
     if (ai && "kode" in ai) return jawabData(t, ai.kode, nomorDi(t.teks), false, alat);
     if (ai) { const b = dariArtikel(t, ai.artikel); return beri({ ...b, jawaban: { ...b.jawaban, kalimat: [], penjelasan: { sumber: "ai", poin: ai.poin } } }); }
     if (temuan.length) return beri(j({ status: "pilih", keahlian: "panduan", kalimat: ["Saya belum yakin maksudnya. Ini panduan yang paling dekat."], kandidat: pilihan(temuan.slice(0, 4)) }));
-    const bagian = bagianTanya(t.teks, t.halaman), nama = bagian ? await alat.petugas([bagian]).catch(() => []) : [];
-    return beri(j({ status: "tidak_tahu", kalimat: ["Belum ada data atau panduan yang menjawab ini, jadi saya tidak menebak.", nama.length ? `Tanyakan ke petugas bagian terkait: ${nama.join(", ")}.` : "Tanyakan ke atasan Anda, atau laporkan lewat tombol di bawah supaya panduannya dibuat."] }));
+    const bagian = bagianTanya(t.teks, t.halaman), petugas = bagian ? await alat.petugas([bagian]).catch(() => []) : [];
+    return beri(j({ status: "tidak_tahu", kalimat: ["Belum ada data atau panduan yang menjawab ini, jadi saya tidak menebak.", petugas.length ? `Tanyakan ke petugas bagian terkait: ${petugas.join(", ")}.` : "Tanyakan ke atasan Anda, atau laporkan lewat tombol di bawah supaya panduannya dibuat.", ...(dicari ? ["Bila maksudnya nama toko: toko itu tidak ada di jadwal kunjungan Anda."] : [])] }));
 }

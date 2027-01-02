@@ -8,6 +8,7 @@
  * Main Functions: TabAo, badgeToko, badgeNoo, susunKiriman.
  * Side Effects: HTTP GET rute; GET ulang + POST ao-control per toko saat Kirim status; sessionStorage daftar toko rute (Order Sales).
  *
+ * Owner 31 Des 2026: di dialog Kirim status, "Belum dikunjungi" = tanpa check-in; yang sudah check-in tanpa hasil = "Belum ada hasil" (constants.ts).
  * FK-MSM2: kunjungan LUAR RUTE (./LuarRute TambahLuarRute) — salesman pemilik menambah pelanggan cabangnya ke kunjungan HARI INI; baris itu
  * ikut rute (server, `luarRute`) dengan penanda "Luar rute". Salesman TANPA JKS memakai principal cabang Accurate (my-scope
  * `principalCabang`): rute tidak buntu, penjelasan tetap tampil; tanpa principal cabang = penjelasan + alasan dari server.
@@ -42,7 +43,7 @@ import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { KOSONG, waktuWita } from "@/lib/tampil";
 import { type Scope, type AoRow, LencanaJks, compareRoute, dariSalinan, hariIniWita, rentangWita, penjelasanTanpaJks, principalAwal, useIzinFk, visitDurationMin } from "../shared";
-import { KALIMAT_KARYAWAN, adaHasilKunjungan, keteranganPelanggan, mingguSiklus, statusBintang, type StatusKaryawan } from "@/lib/form-kontrol/constants";
+import { KALIMAT_KARYAWAN, adaHasilKunjungan, belumAdaHasil, keteranganPelanggan, mingguSiklus, statusBintang, tidakDikunjungi, type StatusKaryawan } from "@/lib/form-kontrol/constants";
 import { sisaLimit } from "@/lib/form-kontrol/order-kunjungan";
 import { alamatRingkas, htmlRute, punyaTitik, teksRute, urlPeta } from "@/lib/form-kontrol/peta";
 import { bacaFk, ditolakBukanRute, keBarisRute, kirimFk, simpanRute, useHariBeku } from "../lapangan";
@@ -297,7 +298,8 @@ export default function TabAo({ scope }: { scope: Scope }) {
         aktif: rows.filter((r) => r.status === "active").length,
         tidak: rows.filter((r) => r.status === "not_order" && !r.tujuan).length,
         prioritas: rows.filter((r) => r.status === "priority").length,
-        belum: rows.filter((r) => r.status === "not_visited").length,
+        belum: rows.filter(tidakDikunjungi).length,
+        belumHasil: rows.filter(belumAdaHasil).length,
         dikunjungi: rows.filter((r) => r.checkinAt).length,
         belumSelesai: rows.filter((r) => !r.checkoutAt).length,
         perhatian: rows.filter((r) => r.isPriority || r.needsAttention).length,
@@ -689,6 +691,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
                     ...(n.aktif ? [["Aktif", String(n.aktif)] as [string, string]] : []),
                     ["Tidak order", String(n.tidak)],
                     ["Prioritas", String(n.prioritas)],
+                    ...(n.belumHasil ? [["Belum ada hasil", `${n.belumHasil} (sudah check-in)`] as [string, string]] : []),
                     ["Belum dikunjungi", String(n.belum)],
                 ]}
                 confirmLabel="Kirim status" onConfirm={kirimStatus} />

@@ -5,7 +5,7 @@
  * Caller: app/api/form-kontrol/luar-rute/route.ts (GET daftar, POST tambah), app/api/form-kontrol/luar-rute/konfirmasi/route.ts.
  * Dependensi: db (kunjungan_luar_rute, jks_master, ao_control_daily, sales_profile, kontrol_audit_log), lib/order-cabang (cocokKodeRute,
  *   GalatOrder), ./constants (hariBaku, HARI_KUNJUNGAN, MINGGU_PATTERNS, terjadwalPada).
- * Main Functions: periksaKeputusan (murni; kodeJksUntuk di ./constants agar dipakai layar); tambahLuarRute, daftarLuarRute, konfirmasiLuarRute,
+ * Main Functions: periksaKeputusan, labelMinggu (murni; kodeJksUntuk di ./constants agar dipakai layar); tambahLuarRute, daftarLuarRute, konfirmasiLuarRute,
  *   batalLuarRute (DB).
  * Side Effects: INSERT/UPDATE kunjungan_luar_rute, INSERT/UPDATE jks_master (konfirmasi), INSERT kontrol_audit_log. Tidak pernah DELETE: "Batalkan"
  *   = batal LUNAK (dibatalkan_pada/oleh); baris batal tidak dibaca rute/daftar/kunjungan/Dashboard SPV dan tidak menghalangi tambah ulang.
@@ -38,7 +38,7 @@ export function periksaKeputusan(body: Record<string, unknown>): Keputusan | { e
     return { keputusan: "jks", hari, minggu: minggu as Minggu };
 }
 
-const labelMinggu = (m: string | null | undefined) => (m === "all" ? "setiap minggu" : m === "ganjil" ? "minggu ganjil" : m === "genap" ? "minggu genap"
+export const labelMinggu = (m: string | null | undefined) => (m === "all" ? "setiap minggu" : m === "ganjil" ? "minggu ganjil" : m === "genap" ? "minggu genap"
     : /^m[1-4]{1,3}$/.test(m ?? "") ? `minggu ke-${m!.slice(1).split("").join(", ")} dari jadwal 4 minggu (${m!.slice(1).split("").map((x) => `M${x}`).join("+")})` : m || "minggu belum diisi");
 const jadwal = (j: { hariKunjungan: string | null; mingguPattern: string | null }) => `${j.hariKunjungan || "hari belum diisi"} · ${labelMinggu(j.mingguPattern)}`;
 const galat = (status: number, kode: string, error: string): { galat: GalatOrder } => ({ galat: { status, kode, error } });

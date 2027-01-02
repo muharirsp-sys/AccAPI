@@ -1,3 +1,10 @@
+/*
+ * Tujuan: Nilai tetap dan aturan PURE Form Kontrol (alasan tidak order, hari dan minggu JKS, identitas pelanggan, hasil kunjungan, bintang prioritas).
+ * Caller: lib/form-kontrol/*, app/api/form-kontrol/*, layar app/(dashboard)/form-kontrol/**, laporan-sales, supervisor-review.
+ * Dependensi: tidak ada DB (aman diimpor layar).
+ * Main Functions: hariBaku, polaBerlaku, kodeJksUntuk, statusPelanggan, adaHasilKunjungan, belumAdaHasil, tidakDikunjungi, statusBintang.
+ * Side Effects: Tidak ada.
+ */
 export const NO_ORDER_REASONS = [
     { id: "R01", reasonCode: "R01", label: "Stok masih cukup",               category: "stok",    sortOrder: 1,  isActive: true },
     { id: "R02", reasonCode: "R02", label: "SKU belum lengkap",               category: "produk",  sortOrder: 2,  isActive: true },
@@ -351,6 +358,12 @@ export const MERCHANDISING_ITEMS = [
 
 /** Prioritas = status "priority" (tidak ada kolom terpisah), jadi bintang hanya untuk toko yang belum punya hasil kunjungan. */
 export const adaHasilKunjungan = (status: string) => status === "ordered" || status === "active" || status === "not_order";
+
+type StatusKunjungan = { status: string; checkinAt?: unknown };
+/** Sudah check-in, hasilnya belum diisi (sedang dikunjungi, atau ditinggalkan). Check-in menulis "not_visited" dan tidak mengganti "priority". */
+export const belumAdaHasil = (r: StatusKunjungan) => Boolean(r.checkinAt) && !adaHasilKunjungan(r.status);
+/** "Tidak dikunjungi" = tidak pernah check-in (owner 31 Des 2026). Status "not_visited" saja tidak cukup: check-in juga menulisnya. */
+export const tidakDikunjungi = (r: StatusKunjungan) => r.status === "not_visited" && !r.checkinAt;
 
 /** Toggle bintang: prioritas ↔ tidak dikunjungi. Batal bintang BUKAN "tidak order" (owner 8 Okt 2026). Hasil kunjungan tidak disentuh. */
 export function statusBintang<S extends string>(status: S): S | "priority" | "not_visited" {

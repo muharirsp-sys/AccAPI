@@ -1,3 +1,10 @@
+/*
+ * Tujuan: Akses data Form Kontrol: JKS dan rute harian, check-in/check-out, status dan order kunjungan, laporan harian, Dashboard SPV, briefing, Kontrol SM.
+ * Caller: app/api/form-kontrol/*, app/api/customers/rute, lib/form-kontrol (indeks) dan modul lain yang membaca rute.
+ * Dependensi: lib/db, db/schema, ./constants (aturan pure, termasuk belumAdaHasil dan tidakDikunjungi), ./radius, ./luring, ./terbuka-db, lib/order-cabang.
+ * Main Functions: getTodayRoute, upsertJksRows, saveCheckin, saveCheckout, upsertAoControl, saveReport, getReport, acknowledgeReport, getVisitDetail, getSpvDashboard.
+ * Side Effects: DB read/write (jks_master, ao_control_daily, salesman_daily_report, spv_briefing, sm_control, kontrol_audit_log, stok_toko_kunjungan).
+ */
 import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, isNull, like, sql, type AnyColumn } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
@@ -13,8 +20,8 @@ import type { CekOutlet } from "./saran-stok";
 import { benderaWajah } from "./wajah";
 import { cocokKodeRute, type GalatOrder } from "@/lib/order-cabang";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
-import { DAY_TO_HARI, NO_ORDER_REASONS, POLA_JKS, frekuensiBawaan, hariBaku, kodeJksUntuk, kunciHari, kunciNama, labelAlasanLuarRute, polaBerlaku,
-    statusPelanggan, type CalonPelanggan, type StatusKaryawan, type StatusPelanggan } from "./constants";
+import { DAY_TO_HARI, NO_ORDER_REASONS, POLA_JKS, belumAdaHasil, frekuensiBawaan, hariBaku, kodeJksUntuk, kunciHari, kunciNama, labelAlasanLuarRute, polaBerlaku,
+    statusPelanggan, tidakDikunjungi, type CalonPelanggan, type StatusKaryawan, type StatusPelanggan } from "./constants";
 import { kunciKunjungan } from "./luring";
 import { namaSaja } from "@/lib/nama";
 import { isKodeNoo, type StatusNoo } from "./noo-aturan";
@@ -898,7 +905,9 @@ async function computeReportSummary(salesCode: string, dateStr: string) {
 
     const totalOrder      = aoRows.filter(r => r.status === "ordered" || r.status === "active").length;
     const totalNotOrder   = aoRows.filter(r => r.status === "not_order" && !r.tujuan).length;
-    const totalNotVisited = aoRows.filter(r => r.status === "not_visited").length;
+    const totalNotVisited = aoRows.filter(tidakDikunjungi).length;
+    // Hanya angka live: salesman_daily_report tidak punya kolomnya, jadi laporan yang sudah terkirim tidak memuatnya.
+    const totalBelumHasil = aoRows.filter(belumAdaHasil).length;
     const totalActive     = aoRows.filter(r => r.status === "priority").length;
 
     const reasonSummary: Record<string, number> = {};
@@ -921,7 +930,7 @@ async function computeReportSummary(salesCode: string, dateStr: string) {
         totalTokoJks = cnt[0]?.count ?? aoRows.length;
     }
 
-    return { totalTokoJks, totalOrder, totalActive, totalNotOrder, totalNotVisited, reasonSummary };
+    return { totalTokoJks, totalOrder, totalActive, totalNotOrder, totalNotVisited, totalBelumHasil, reasonSummary };
 }
 
 export async function saveReport(data: {
@@ -1430,7 +1439,8 @@ export async function getSpvDashboard(spvName: string, dateStr: string) {
         // Also count JKS total for today
         const ordered    = rows.filter(r => r.status === "ordered" || r.status === "active").length;
         const notOrder   = rows.filter(r => r.status === "not_order" && !r.tujuan).length;
-        const notVisited = rows.filter(r => r.status === "not_visited").length;
+        const notVisited = rows.filter(tidakDikunjungi).length;
+        const belumHasil = rows.filter(belumAdaHasil).length;
         const checkedIn  = rows.filter(r => r.checkinAt !== null).length;
         const checkedOut = rows.filter(r => r.checkoutAt !== null).length;
 
@@ -1484,6 +1494,7 @@ export async function getSpvDashboard(spvName: string, dateStr: string) {
             ordered,
             notOrder,
             notVisited,
+            belumHasil,
             checkedIn,
             checkedOut,
             submittedAt: report?.submittedAt ?? null,
