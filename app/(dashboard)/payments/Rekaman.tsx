@@ -1,14 +1,15 @@
 /*
- * Tujuan: Layar "Rekaman pembayaran" (Fiori S6a, it08 List Report): tile status sekaligus saringan, FilterBar (cari, principal, tipe,
- *   rentang Actual date & Tanggal bayar pabrik = `actual_date` / `tgl_pembayaran`; disaring di klien karena /payments/data memuat semua),
+ * Tujuan: Layar "Rekaman pembayaran" (Fiori S6a, it08 List Report): dibuka dengan yang perlu dikerjakan saja, urut jatuh tempo; empat kotak
+ *   kelompok status sekaligus saringan (lib/payments-daftar), FilterBar (cari, principal, status, tipe, rentang Tanggal aktual & Tanggal bayar pabrik = `actual_date` / `tgl_pembayaran`; disaring di klien karena /payments/data memuat semua),
  *   tabel 8 kolom dengan kunci per baris dari server (`locked_reason`), pilihan HANYA di layar (tidak disimpan, tidak menyeberangi
  *   saringan, hanya baris Siap diajukan), draf isian per rekaman yang disimpan SATU PERMINTAAN PER REKAMAN (hasil per baris; kaki
  *   menyebut nilai lama → baru, audit desain 001 No 64 pola Draf), lalu Buat keranjang. Pengganti grid 18 kolom + "Hapus Ceklis" +
  *   "Clear Semua" di page.tsx lama. Pendamping (lib/payments-supervisor): kelompok principal + tanggal bayar pabrik siap → 1-klik pilih,
- *   kurang 1 isian → buka rincian, selisih WIN → sorot, invoice kembar berisiko (faktur ganda → sorot; nilai invoice = total / jauh dari WIN → buka rincian; teks bukan nomor dan invoice dipecah ke beberapa LPB diam) (saringan "Saran", bisa dihapus).
+ *   kurang 1 isian → buka rincian, selisih dengan Accurate → sorot, invoice kembar berisiko (faktur ganda → sorot; nilai invoice = total / jauh dari nilai Accurate → buka rincian; teks bukan nomor dan invoice dipecah ke beberapa LPB diam) (saringan "Saran", bisa dihapus).
+ *   Peringatan pendamping diringkas satu baris yang bisa dibuka; batang bawah muncul hanya bila ada pilihan atau draf.
  * Caller: app/(dashboard)/payments/page.tsx (prop permKeys).
  * Dependensi: ./bersama (baca, tulis, RangkaPembayaran, Pendamping), ./RekamanDialog (dialog unggah/manual/keranjang/rincian/hapus),
- *   components/fiori/*, lib/payments-ui, lib/payments-supervisor, lib/promo-ui (rupiah), lib/tampil (KOSONG), next/navigation.
+ *   components/fiori/*, lib/payments-ui, lib/payments-daftar, lib/payments-supervisor, lib/promo-ui (rupiah), lib/tampil (KOSONG), next/navigation.
  * Main Functions: Rekaman (default), simpanDraf.
  * Side Effects: GET /payments/data; POST /payments/update per rekaman berubah (izin payments.update); POST /payments/lpb/status-accurate
  *   (Muat ulang status Accurate, payments.edit: LPB lunas di Accurate terkunci, yang sudah diajukan ditutup). Dialog: upload, manual/add,
@@ -20,15 +21,16 @@
  */
 "use client";
 
-import { useCallback, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useCallback, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { BadgeCheck, Download, Lock, Plus, RefreshCw, ShoppingCart, Upload } from "lucide-react";
 import { Button, FooterToolbar, ListItem, MessageStrip, ResponsiveTable, StatusBadge, type Column } from "@/components/fiori/core";
 import { ConfirmDialog, FilterBar, FormField, useLoad, useUnsavedGuard } from "@/components/fiori/interactive";
 import {
-    ISIAN, STATUS_REKAMAN, alasanHubungkanCbd, angka, bisaDiajukan, dalamRentang, galatIsian, hariIniWita, izinPembayaran, kurangLengkap, nilaiAwal, statusRekaman, tanggalTampil, tipeRekaman,
+    ISIAN, LABEL_TIPE, STATUS_REKAMAN, alasanHubungkanCbd, angka, bisaDiajukan, dalamRentang, galatIsian, hariIniWita, izinPembayaran, kurangLengkap, labelTipe, nilaiAwal, statusRekaman, tanggalTampil, tipeRekaman,
     type Draf, type Isian, type Rekaman as Baris, type SinkronAccurate, type StatusRekaman,
 } from "@/lib/payments-ui";
+import { KELOMPOK_REKAMAN, jatuhTempo, kelompokDari, lolosStatus, rincianKelompok, urutKerja, type KelompokRekaman, type SaringStatus } from "@/lib/payments-daftar";
 import { saranRekaman, type Aksi, type Saran } from "@/lib/payments-supervisor";
 import { rupiah } from "@/lib/promo-ui";
 import { KOSONG as NILAI_KOSONG } from "@/lib/tampil";
@@ -38,13 +40,15 @@ import { DialogHapus, DialogKeranjang, DialogManual, DialogUnggah, RincianRekama
 
 const KOSONG: ReadonlySet<string> = new Set();
 const PAGE = 50;
-const urutStatus: StatusRekaman[] = ["setor", "cbd_lepas", "draf", "siap", "diajukan", "ulang", "transfer", "cbd", "lunas"];
+const KELOMPOK = Object.keys(KELOMPOK_REKAMAN) as KelompokRekaman[];
+const labelSaring = (s: SaringStatus) => s === "semua" ? "Semua status" : s && s in KELOMPOK_REKAMAN ? KELOMPOK_REKAMAN[s as KelompokRekaman].label : s ? STATUS_REKAMAN[s as StatusRekaman].label : "Perlu dikerjakan";
 const nama = (r: Baris) => r.no_lpb || r.record_id;
 const TANPA_RENTANG = { dari: "", sampai: "" };
 type Rentang = typeof TANPA_RENTANG;
 const aktif = (x: Rentang) => Boolean(x.dari || x.sampai);
 const labelRentang = (x: Rentang) => x.dari && x.sampai ? `${tanggalTampil(x.dari)}–${tanggalTampil(x.sampai)}` : x.dari ? `sejak ${tanggalTampil(x.dari)}` : `s.d. ${tanggalTampil(x.sampai)}`;
 const galatRentang = (x: Rentang) => (x.dari && x.sampai && x.dari > x.sampai ? "Tanggal akhir lebih awal dari tanggal awal." : undefined);
+const nomorBayar = (r: Baris) => [r.sppd_no, r.accurate_purchase_payment_number].filter(Boolean).join(" · ");
 const dokumen = (r: Baris) => (tipeRekaman(r) === "NON_LPB" ? [r.nomor_dokumen, r.jenis_dokumen].filter(Boolean).join(" · ") : r.invoice_no || r.invoice || "");
 
 export default function Rekaman({ permKeys }: { permKeys: string[] }) {
@@ -59,13 +63,14 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
     const byId = useMemo(() => new Map(rows.map((r) => [r.record_id, r])), [rows]);
 
     // Saringan
-    const [tile, setTile] = useState<StatusRekaman | null>(null);
+    const [saring, setSaring] = useState<SaringStatus>(null);
     const [cari, setCari] = useState("");
     const [principal, setPrincipal] = useState("");
     const [tipe, setTipe] = useState("");
-    // Rentang tanggal: Actual date = actual_date; Tanggal bayar pabrik = tgl_pembayaran (kolom Excel "Tgl Pembayaran").
+    // Rentang tanggal: Tanggal aktual = actual_date (kolom Excel "Actual Date"); Tanggal bayar pabrik = tgl_pembayaran (kolom Excel "Tgl Pembayaran").
     const [actual, setActual] = useState<Rentang>(TANPA_RENTANG);
     const [bayar, setBayar] = useState<Rentang>(TANPA_RENTANG);
+    const [bukaTanggal, setBukaTanggal] = useState(false);
     const [hal, setHal] = useState(1);
     // Saringan dari Pendamping: tepat baris yang disarankan (menggantikan saringan lain sampai chip-nya dihapus).
     const [fokus, setFokus] = useState<ReadonlySet<string> | null>(null);
@@ -76,17 +81,21 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
         && (!principal || (r.principle ?? "").trim() === principal)
         && (!tipe || tipeRekaman(r) === tipe)
         && dalamRentang(r.actual_date, actual) && dalamRentang(r.tgl_pembayaran, bayar)), [rows, q, principal, tipe, actual, bayar, fokus]);
-    const jumlahTile = useMemo(() => {
+    const mencari = Boolean(q || fokus || aktif(actual) || aktif(bayar));
+    const jumlahStatus = useMemo(() => {
         const n: Record<StatusRekaman, number> = { setor: 0, cbd_lepas: 0, draf: 0, siap: 0, diajukan: 0, ulang: 0, transfer: 0, cbd: 0, lunas: 0 };
         for (const r of tersaring) n[statusRekaman(r)] += 1;
         return n;
     }, [tersaring]);
-    const terlihat = useMemo(() => (tile ? tersaring.filter((r) => statusRekaman(r) === tile) : tersaring), [tersaring, tile]);
+    // Penanda baris baru setelah unggah/tambah manual: id yang belum ada sebelum aksi.
+    const [sebelum, setSebelum] = useState<ReadonlySet<string> | null>(null);
+    const baru = useMemo(() => (sebelum && load.status === "siap" ? new Set(rows.map((r) => r.record_id).filter((id) => !sebelum.has(id))) : KOSONG), [sebelum, rows, load.status]);
+    const terlihat = useMemo(() => urutKerja(tersaring.filter((r) => (saring === null && baru.has(r.record_id)) || lolosStatus(statusRekaman(r), saring, mencari)), baru), [tersaring, saring, mencari, baru]);
     const nHal = Math.max(1, Math.ceil(terlihat.length / PAGE));
     const halAktif = Math.min(hal, nHal);
     const barisHal = terlihat.slice((halAktif - 1) * PAGE, halAktif * PAGE);
     const ubahSaring = (f: () => void) => { f(); setHal(1); };
-    const hapusSaringan = () => ubahSaring(() => { setTile(null); setCari(""); setPrincipal(""); setTipe(""); setActual(TANPA_RENTANG); setBayar(TANPA_RENTANG); setFokus(null); });
+    const hapusSaringan = () => ubahSaring(() => { setSaring(null); setCari(""); setPrincipal(""); setTipe(""); setActual(TANPA_RENTANG); setBayar(TANPA_RENTANG); setFokus(null); });
 
     // Draf isian (per rekaman) + hasil simpan per baris
     const [draf, setDraf] = useState<Draf>({});
@@ -116,9 +125,6 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
     const pilihanSah: ReadonlySet<string> = new Set([...pilihan].filter((id) => { const r = byId.get(id); return r ? bolehPilih(r) : false; }));
     const total = dipilih.reduce((a, r) => a + (angka(r.nilai_invoice) || 0), 0);
 
-    // Penanda baris baru setelah unggah/tambah manual: id yang belum ada sebelum aksi.
-    const [sebelum, setSebelum] = useState<ReadonlySet<string> | null>(null);
-    const baru = useMemo(() => (sebelum && load.status === "siap" ? new Set(rows.map((r) => r.record_id).filter((id) => !sebelum.has(id))) : KOSONG), [sebelum, rows, load.status]);
     const [pesan, setPesan] = useState<string | null>(null);
 
     const terkunci = kunciPada !== null && kunciPada === load.data;
@@ -236,14 +242,16 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
                 <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
                 {baru.has(r.record_id) && <StatusBadge tone="info">Baru</StatusBadge>}
                 {draf[r.record_id] && <span className="fi-draft">Diubah, belum disimpan</span>}
-                {(r.sppd_no || r.accurate_purchase_payment_number) && <span className="fi-codes">{[r.sppd_no, r.accurate_purchase_payment_number].filter(Boolean).join(" · ")}</span>}
+                {nomorBayar(r) ? <span className="fi-codes">{nomorBayar(r)}</span>
+                    : statusRekaman(r) === "lunas" && r.accurate_lunas_tanggal && <span className="fi-small fi-subtle">{tanggalTampil(r.accurate_lunas_tanggal)}</span>}
                 {kurang.length > 0 && <span className="fi-small fi-subtle">Kurang: {kurang.join(", ")}</span>}
                 {statusRekaman(r) === "setor" && !draf[r.record_id] && (
                     <Button variant="tertiary" busy={menyetor === r.record_id} disabled={Boolean(alasanSetor) || menyetor !== null} disabledReason={alasanSetor}
                         aria-label={`Konfirmasi ${nama(r)} sudah disetor`} onClick={() => konfirmasiSetor(r)}>Konfirmasi disetor</Button>
                 )}
                 {statusRekaman(r) === "cbd_lepas" && <span className="fi-small fi-subtle">{r.accurate_cbd} di Accurate</span>}
-                {r.locked_reason && <span className="fi-small fi-subtle"><Lock className="fi-icon" aria-hidden /> Terkunci: {r.locked_reason}</span>}
+                {/* Yang selesai cukup labelnya dan nomor atau tanggal lunasnya; alasan kunci lengkapnya ada di rincian. */}
+                {r.locked_reason && kelompokDari(statusRekaman(r)) !== "selesai" && <span className="fi-small fi-subtle"><Lock className="fi-icon" aria-hidden /> Terkunci: {r.locked_reason}</span>}
                 {galatBaris[r.record_id] && <span className="fi-msg" role="alert">Ditolak: {galatBaris[r.record_id]}</span>}
             </span>
         );
@@ -277,24 +285,30 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
         return `${nama(r)} · ${label}: ${tampilIsian(p.k, nilaiAwal(r, p.k))} → ${tampilIsian(p.k, p.v)}${perubahan.length > 1 ? ` · +${perubahan.length - 1} lainnya` : ""}`;
     })();
 
+    /** Isian draf dulu; jatuh tempo dari Accurate disebut sumbernya karena belum menjadi isian invoice. */
+    const tempo = (r: Baris) => {
+        const isian = tampil(r, "jt_invoice"), acc = jatuhTempo(r);
+        return isian ? tanggalTampil(isian) : acc.dariAccurate && acc.tanggal ? `${tanggalTampil(acc.tanggal)} (dari Accurate)` : "";
+    };
     const kolom: Column<Baris>[] = [
         { key: "rekaman", header: "Rekaman", cell: (r) => (
             <span className="grid">
                 <button type="button" className="fi-btn fi-btn--tertiary fi-mono" style={{ justifySelf: "start", paddingInline: 0 }} onClick={() => setRincian(r.record_id)} aria-label={`Buka rincian ${nama(r)}`}>{nama(r)}</button>
-                <span className="fi-small fi-subtle">{tipeRekaman(r)}{r.sumber === "accurate" ? " · dari Accurate" : ""}</span>
+                <span className="fi-small fi-subtle">{LABEL_TIPE[tipeRekaman(r)]}{r.sumber === "accurate" ? " · dari Accurate" : ""}</span>
             </span>
         ) },
         { key: "principal", header: "Principal", cell: (r) => tampil(r, "principle") || NILAI_KOSONG },
         { key: "invoice", header: "Invoice", cell: (r) => (tipeRekaman(r) === "NON_LPB" ? [tampil(r, "nomor_dokumen"), tampil(r, "jenis_dokumen")].filter(Boolean).join(" · ") : tampil(r, "invoice_no")) || NILAI_KOSONG },
         // Saringan tanggal aktif → tanggal yang disaring ikut tampil (teks sebaris, juga di pop-in sempit) agar hasilnya bisa diperiksa.
-        { key: "tanggal", header: "Tanggal · JT", secondary: true, cell: (r) => [
-            `${tanggalTampil(tampil(r, "tgl_invoice"))} · JT ${tanggalTampil(tampil(r, "jt_invoice"))}`,
-            aktif(actual) && `Actual date ${tanggalTampil(r.actual_date)}`, aktif(bayar) && `Tanggal bayar pabrik ${tanggalTampil(r.tgl_pembayaran)}`,
-        ].filter(Boolean).join(" · ") },
+        { key: "tanggal", header: "Jatuh tempo", secondary: true, cell: (r) => {
+            const lain = [tampil(r, "tgl_invoice") && `Invoice ${tanggalTampil(tampil(r, "tgl_invoice"))}`,
+                aktif(actual) && `Tanggal aktual ${tanggalTampil(r.actual_date)}`, aktif(bayar) && `Tanggal bayar pabrik ${tanggalTampil(r.tgl_pembayaran)}`].filter(Boolean) as string[];
+            return <>{tempo(r) || NILAI_KOSONG}{lain.map((x) => <Fragment key={x}>{" "}<span className="fi-small fi-subtle" style={{ display: "inline-block", whiteSpace: "nowrap" }}>{x}</span></Fragment>)}</>;
+        } },
         // Owner 14 Des 2026: tanggal terima barang sebagai kolom sendiri (hanya LPB; isian di rincian rekaman).
         { key: "terima", header: "Terima barang", secondary: true, cell: (r) => (tipeRekaman(r) === "LPB" ? tanggalTampil(tampil(r, "tgl_terima_barang")) : NILAI_KOSONG) },
         { key: "nilai", header: "Nilai invoice", align: "end", cell: (r) => <span className="fi-tnum">{nilaiTampil(r)}</span> },
-        { key: "selisih", header: "Selisih WIN", align: "end", secondary: true, cell: (r) => <span className="fi-tnum">{selisih(r)}</span> },
+        { key: "selisih", header: "Selisih Accurate", align: "end", secondary: true, cell: (r) => <span className="fi-tnum">{selisih(r)}</span> },
         { key: "status", header: "Status", cell: statusSel },
     ];
 
@@ -307,13 +321,12 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
     );
 
     const status = load.status;
-    const disaring = Boolean(tile || q || principal || tipe || aktif(actual) || aktif(bayar) || fokus);
     const chips = [
         ...(fokus ? [{ label: `Saran: ${fokus.size} rekaman`, onRemove: () => ubahSaring(() => setFokus(null)) }] : []),
-        ...(tile ? [{ label: `Status: ${STATUS_REKAMAN[tile].label}`, onRemove: () => ubahSaring(() => setTile(null)) }] : []),
+        ...(saring ? [{ label: `Status: ${labelSaring(saring)}`, onRemove: () => ubahSaring(() => setSaring(null)) }] : []),
         ...(principal ? [{ label: `Principal: ${principal}`, onRemove: () => ubahSaring(() => setPrincipal("")) }] : []),
-        ...(tipe ? [{ label: `Tipe: ${tipe}`, onRemove: () => ubahSaring(() => setTipe("")) }] : []),
-        ...(aktif(actual) ? [{ label: `Actual date: ${labelRentang(actual)}`, onRemove: () => ubahSaring(() => setActual(TANPA_RENTANG)) }] : []),
+        ...(tipe ? [{ label: `Tipe: ${labelTipe(tipe)}`, onRemove: () => ubahSaring(() => setTipe("")) }] : []),
+        ...(aktif(actual) ? [{ label: `Tanggal aktual: ${labelRentang(actual)}`, onRemove: () => ubahSaring(() => setActual(TANPA_RENTANG)) }] : []),
         ...(aktif(bayar) ? [{ label: `Tanggal bayar pabrik: ${labelRentang(bayar)}`, onRemove: () => ubahSaring(() => setBayar(TANPA_RENTANG)) }] : []),
     ];
     // Satu pasangan dari–sampai = satu sel saringan (.fi-fpair, 2 kolom) agar tidak terpisah baris. Sengaja TANPA min/max saling-
@@ -331,7 +344,7 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
 
     return (
         <RangkaPembayaran halaman="rekaman" judul="Rekaman pembayaran" permKeys={permKeys}
-            deskripsi="Tagihan principal dari LPB, CBD (bayar di muka), dan dokumen lain. Pilih baris yang siap, lalu buat keranjang pengajuan ke Finance."
+            deskripsi="Tagihan principal dari LPB, CBD (bayar di muka), dan tagihan tanpa LPB. Centang yang siap diajukan, lalu buat keranjang untuk Finance."
             aksi={
                 <>
                     {nIsian > 0 && <span className="fi-draft">Draf belum disimpan</span>}
@@ -349,13 +362,12 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
                 </MessageStrip>
             )}
             {status !== "galat" || rows.length > 0 ? (
-                <div className="fi-kcards" role="group" aria-label="Filter status">
-                    {urutStatus.map((s) => (
-                        <button key={s} type="button" className="fi-kc" aria-pressed={tile === s} onClick={() => ubahSaring(() => setTile(tile === s ? null : s))}
-                            style={STATUS_REKAMAN[s].tone === "warn" && jumlahTile[s] > 0 ? ({ "--tf": "var(--warn)" } as CSSProperties) : undefined}>
-                            <span>{STATUS_REKAMAN[s].label}</span>
-                            <b>{load.data === undefined ? NILAI_KOSONG : jumlahTile[s]}</b>
-                            <small>{STATUS_REKAMAN[s].catatan}</small>
+                <div className="fi-kcards" data-empat role="group" aria-label="Filter status">
+                    {KELOMPOK.map((k) => (
+                        <button key={k} type="button" className="fi-kc" aria-pressed={saring === k} onClick={() => ubahSaring(() => setSaring(saring === k ? null : k))}>
+                            <span>{KELOMPOK_REKAMAN[k].label}</span>
+                            <b>{load.data === undefined ? NILAI_KOSONG : KELOMPOK_REKAMAN[k].isi.reduce((a, s) => a + jumlahStatus[s], 0).toLocaleString("id-ID")}</b>
+                            <small>{load.data === undefined ? "" : rincianKelompok(k, jumlahStatus)}</small>
                         </button>
                     ))}
                 </div>
@@ -368,7 +380,7 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
                 </p>
             )}
             {segar.hasil && <MessageStrip tone={segar.hasil.tone} title={segar.hasil.judul} onClose={() => setSegar({ jalan: false })}>{segar.hasil.isi}</MessageStrip>}
-            <Pendamping saran={saran} onAksi={onAksi} label="Saran untuk rekaman" onDicek={(s) => { setCatatanDicek(""); setTandai(s); }} alasanDicek={izin.ubah ?? kunciTulis} />
+            <Pendamping ringkas saran={saran} onAksi={onAksi} label="Saran untuk rekaman" onDicek={(s) => { setCatatanDicek(""); setTandai(s); }} alasanDicek={izin.ubah ?? kunciTulis} />
             <ConfirmDialog open={tandai !== null} onClose={() => setTandai(null)} tag="Saran" title="Tandai peringatan ini sudah dicek?"
                 confirmLabel="Tandai sudah dicek" onConfirm={simpanDicek} confirmDisabled={izin.ubah ?? kunciTulis}
                 facts={tandai ? [["Peringatan", tandai.judul], ["Berlaku", "Sampai rekaman atau nilainya berubah; dicatat atas nama Anda."]] : undefined}>
@@ -392,19 +404,31 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
                                 {principals.map((p) => <option key={p} value={p}>{p}</option>)}
                             </select>}
                         </FormField>
-                        <FormField label="Tipe">
-                            {(a) => <select {...a} className="fi-input" value={tipe} onChange={(e) => ubahSaring(() => setTipe(e.target.value))}>
-                                <option value="">Semua tipe</option><option value="LPB">LPB</option><option value="CBD">CBD</option><option value="NON_LPB">NON_LPB</option>
+                        <FormField label="Status">
+                            {(a) => <select {...a} className="fi-input" value={saring ?? ""} onChange={(e) => ubahSaring(() => setSaring((e.target.value || null) as SaringStatus))}>
+                                <option value="">Perlu dikerjakan</option><option value="semua">Semua status</option>
+                                {KELOMPOK.map((k) => (
+                                    <optgroup key={k} label={KELOMPOK_REKAMAN[k].label}>
+                                        {KELOMPOK_REKAMAN[k].isi.length > 1 && <option value={k}>{KELOMPOK_REKAMAN[k].label} (semua)</option>}
+                                        {KELOMPOK_REKAMAN[k].isi.map((s) => <option key={s} value={s}>{STATUS_REKAMAN[s].label}</option>)}
+                                    </optgroup>
+                                ))}
                             </select>}
                         </FormField>
-                        {isianRentang("Actual date", actual, setActual)}
-                        {isianRentang("Tanggal bayar pabrik", bayar, setBayar)}
+                        <FormField label="Tipe">
+                            {(a) => <select {...a} className="fi-input" value={tipe} onChange={(e) => ubahSaring(() => setTipe(e.target.value))}>
+                                <option value="">Semua tipe</option>{Object.entries(LABEL_TIPE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                            </select>}
+                        </FormField>
+                        {bukaTanggal || aktif(actual) || aktif(bayar)
+                            ? <>{isianRentang("Tanggal aktual", actual, setActual)}{isianRentang("Tanggal bayar pabrik", bayar, setBayar)}</>
+                            : <Button variant="tertiary" onClick={() => setBukaTanggal(true)}>Filter tanggal…</Button>}
                     </>
                 }
             />
             {(aktif(actual) || aktif(bayar)) && (
                 <p className="fi-small fi-subtle">
-                    Filter tanggal aktif (tanggal batas ikut dihitung): baris tanpa {[aktif(actual) && "Actual date", aktif(bayar) && "Tanggal bayar pabrik"].filter(Boolean).join(" atau ")} disembunyikan.
+                    Filter tanggal aktif (tanggal batas ikut dihitung): baris tanpa {[aktif(actual) && "Tanggal aktual", aktif(bayar) && "Tanggal bayar pabrik"].filter(Boolean).join(" atau ")} disembunyikan.
                 </p>
             )}
             <ResponsiveTable<Baris>
@@ -419,32 +443,31 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
                     </div>
                 ) : undefined}
                 empty={rows.length === 0
-                    ? { title: "Belum ada rekaman pembayaran", message: "Unggah LPB dari template, atau tambah pengajuan CBD/NON_LPB lewat Tambah manual. Rekaman yang sudah diajukan ada di kartu Diajukan." }
-                    : { title: "Tidak ada rekaman untuk filter ini", message: `${rows.length} rekaman lain tidak tampil karena filter.`, action: <Button onClick={hapusSaringan}>Hapus filter</Button> }}
+                    ? { title: "Belum ada rekaman pembayaran", message: "Unggah LPB dari template, atau tambah tagihan CBD atau tanpa LPB lewat Tambah manual." }
+                    : chips.length === 0 && !q ? { title: "Tidak ada yang perlu dikerjakan", message: "Semua tagihan sudah diajukan atau selesai. Bukalah lewat kotak di atas bila ingin melihatnya." }
+                        : { title: "Tidak ada rekaman untuk filter ini", message: `${rows.length} rekaman lain tidak tampil karena filter.`, action: <Button onClick={hapusSaringan}>Hapus filter</Button> }}
                 mobileItem={(r) => (
                     <div className="fi-wl-row">
                         {bisaDiajukan(r) && kotak(r)}
                         <ListItem doc={nama(r)} amount={nilaiTampil(r)} title={`${tampil(r, "principle") || NILAI_KOSONG} · ${dokumen(r) || "invoice kosong"}`}
                             meta={r.locked_reason ? `Terkunci: ${r.locked_reason}` : galatBaris[r.record_id] ? `Ditolak: ${galatBaris[r.record_id]}` : draf[r.record_id] ? "Diubah, belum disimpan"
-                                : [tanggalTampil(r.tgl_invoice), aktif(actual) && `Actual date ${tanggalTampil(r.actual_date)}`, aktif(bayar) && `Tanggal bayar pabrik ${tanggalTampil(r.tgl_pembayaran)}`].filter(Boolean).join(" · ")}
+                                : [tempo(r) ? `Jatuh tempo ${tempo(r)}` : r.tgl_invoice && `Invoice ${tanggalTampil(r.tgl_invoice)}`, aktif(actual) && `Tanggal aktual ${tanggalTampil(r.actual_date)}`, aktif(bayar) && `Tanggal bayar pabrik ${tanggalTampil(r.tgl_pembayaran)}`].filter(Boolean).join(" · ")}
                             badge={<StatusBadge tone={STATUS_REKAMAN[statusRekaman(r)].tone}>{STATUS_REKAMAN[statusRekaman(r)].label}</StatusBadge>}
                             onClick={() => setRincian(r.record_id)} />
                     </div>
                 )}
             />
             {nIsian > 0 && <p className="fi-small fi-subtle">Tiap rekaman disimpan satu per satu; isian yang ditolak tetap di layar.</p>}
-            <p className="fi-small fi-subtle">Pilih semua hanya memilih baris Siap diajukan di halaman ini. Pilihan hilang bila barisnya tidak tampil karena filter.{disaring && dipilih.length < pilihan.size ? ` ${pilihan.size - dipilih.length} pilihan lain tidak ikut karena tidak tampil di filter ini.` : ""}</p>
+            {pilihanSah.size > 0 && <p className="fi-small fi-subtle">Pilih semua hanya memilih baris Siap diajukan di halaman ini.{dipilih.length < pilihanSah.size ? ` ${pilihanSah.size - dipilih.length} pilihan lain tidak ikut karena tidak tampil di filter ini.` : ""}</p>}
 
             {nIsian > 0 ? (
                 <FooterToolbar message={alasanSimpan ? <span className="fi-why">{alasanSimpan}</span> : `${nIsian} isian di ${idDraf.length} rekaman belum disimpan. ${contohUbah}`}>
                     <Button variant="tertiary" disabled={menyimpan} onClick={() => { setDraf({}); setGalatBaris({}); }}>Batalkan perubahan</Button>
                     <Button variant="primary" busy={menyimpan} disabled={Boolean(alasanSimpan)} disabledReason={alasanSimpan} onClick={simpanDraf}>Simpan {nIsian} perubahan</Button>
                 </FooterToolbar>
-            ) : (
-                <FooterToolbar message={dipilih.length > 0
-                    ? <span className="fi-sum"><b>{dipilih.length} dipilih</b> · {rupiah(total)}{alasanKeranjang && <span className="fi-why"> · {alasanKeranjang}</span>}</span>
-                    : <span className="fi-why">{alasanKeranjang}</span>}>
-                    {dipilih.length > 0 && <Button variant="tertiary" onClick={() => setPilihan(KOSONG)}>Kosongkan pilihan</Button>}
+            ) : dipilih.length > 0 && (
+                <FooterToolbar message={<span className="fi-sum"><b>{dipilih.length} dipilih</b> · {rupiah(total)}{alasanKeranjang && <span className="fi-why"> · {alasanKeranjang}</span>}</span>}>
+                    <Button variant="tertiary" onClick={() => setPilihan(KOSONG)}>Kosongkan pilihan</Button>
                     <Button variant="primary" icon={<ShoppingCart className="fi-icon" aria-hidden />} disabled={Boolean(alasanKeranjang)} disabledReason={alasanKeranjang} onClick={() => setDialog("keranjang")}>
                         Buat keranjang…
                     </Button>

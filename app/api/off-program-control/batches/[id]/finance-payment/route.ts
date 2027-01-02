@@ -1,3 +1,11 @@
+/*
+ * Tujuan: Mencatat pembayaran item OFF Program oleh Keuangan, atau potong tagihan oleh Incaso (ZONA UANG). Bukti transfer dari bank yang dilampirkan ikut disimpan.
+ * Caller: opc/peran/Keuangan.tsx dan opc/peran/Incaso.tsx (FormData).
+ * Dependensi: lib/off-program-control (batch, PDF bukti, audit), ./bukti-bank (berkas bank), ./potong-tagihan(-db), lib/dana/db (periksaBayarDana), lib/rbac/resolve.
+ * Main Functions: POST -> 200 { batch, payment, payments, paymentSummary } | 400 isian | 403 izin | 409 status berubah atau sudah dibayar | 500.
+ * Side Effects: satu transaksi off_payment + off_potong_tagihan + off_batch_item + off_batch + off_audit_log; tulis PDF bukti dan berkas bank sebelum transaksi,
+ *   dihapus lagi hanya bila transaksinya pasti batal. Tidak menulis ke Accurate.
+ */
 import { NextResponse } from "next/server";
 import { asc, eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
@@ -5,6 +13,7 @@ import { unlink } from "node:fs/promises";
 import { db } from "@/lib/db";
 import { offBatch, offBatchItem, offPayment, offPotongTagihan } from "@/db/schema";
 import { PESAN_CARA_BAYAR, canProcessFinancePayment, computeOffFinancePaymentSummary, computeOffPaymentSummary, generateOffPaymentProofPdf, getBatchWithItems, isOffPeriodClosedForBatch, normalizeOffPaymentMethod, publicBatch, publicPayment, requireOffSession, writeOffAudit } from "@/lib/off-program-control";
+import { denganBuktiBank, hapusBuktiBank, siapkanBuktiBank, simpanBuktiBank, type BuktiBank } from "@/lib/off-program-control/bukti-bank";
 import { cariFakturPotong, kunciFakturPotong, potonganTerpakai } from "@/lib/off-program-control/potong-tagihan-db";
 import { periksaBayarDana } from "@/lib/dana/db";
 import { witaToday } from "@/lib/beranda";
@@ -109,10 +118,14 @@ export async function POST(request: Request, context: Context) {
 
         const hasProof = proof instanceof File && proof.size > 0;
         let uploadedProofName: string | null = null;
+        let buktiBank: BuktiBank | null = null;
         if (hasProof) {
             const proofFile = proof as File;
             if (!proofMimeOk(proofFile.type)) return NextResponse.json({ ok: false, error: "Bukti pembayaran harus PDF, PNG, JPG, atau JPEG." }, { status: 400 });
             if (proofFile.size > 5 * 1024 * 1024) return NextResponse.json({ ok: false, error: "Ukuran berkas maksimal 5 MB." }, { status: 400 });
+            // Isi berkasnya yang menentukan, bukan jenis yang disebut browser.
+            buktiBank = await siapkanBuktiBank(proofFile);
+            if (!buktiBank) return NextResponse.json({ ok: false, error: "Lampiran bank tidak bisa dibaca. Pakai PDF, PNG, atau JPG yang utuh." }, { status: 400 });
             uploadedProofName = proofFile.name;
         }
 
@@ -148,6 +161,8 @@ export async function POST(request: Request, context: Context) {
             uploadedProofName,
             potongTagihan: potong ? alokasi.map((a) => ({ itemNo: selectedItems.find((item) => item.id === a.itemId)?.itemNo ?? 0, nomorFaktur: nomorResmi.get(nomorFakturKunci(a.nomorFaktur)) ?? a.nomorFaktur, nominal: a.nominal })) : undefined,
         });
+        // Berkas dulu, baru pembayaran: kalau berkas gagal ditulis, tidak ada pembayaran yang tercatat tanpa buktinya.
+        if (buktiBank) await simpanBuktiBank(paymentId, buktiBank).catch(async (e: unknown) => { await unlink(generatedProof.filePath).catch(() => undefined); throw e; });
         let auditGagal = false;
         const [payment] = await db.transaction(async (tx) => {
             // AM-023 (H12): baca & cek di atas terjadi DI LUAR transaksi — dua pembayaran bersamaan
@@ -249,10 +264,12 @@ export async function POST(request: Request, context: Context) {
             // Galat lain (mis. saat COMMIT) bisa ambigu: bukti dibiarkan agar pembayaran tersimpan tak kehilangan berkas.
             if (auditGagal || (error instanceof Error && (error.message === OFF_PAYMENT_CONFLICT || error.message.startsWith(OFF_POTONG_INVALID)))) {
                 await unlink(generatedProof.filePath).catch(() => undefined); // bukti tanpa pembayaran
+                if (buktiBank) await hapusBuktiBank(paymentId);
             }
             throw error;
         });
         const updated = await getBatchWithItems(id);
+        const [payments, [dicatat]] = await Promise.all([denganBuktiBank(updated?.payments.map(publicPayment) || []), denganBuktiBank([publicPayment(payment)])]);
         return NextResponse.json({
             ok: true,
             message: potong
@@ -261,8 +278,8 @@ export async function POST(request: Request, context: Context) {
                 ? "Pembayaran lunas dan dikirim ke verifikasi final Klaim."
                 : "Pembayaran tercatat. Pengajuan masih dibayar sebagian di Keuangan.",
             batch: updated ? publicBatch(updated.batch) : null,
-            payment: publicPayment(payment),
-            payments: updated?.payments.map(publicPayment) || [],
+            payment: dicatat,
+            payments,
             paymentSummary: updated ? computeOffFinancePaymentSummary(totalNominal, updated.payments) : { totalNominal, totalPaid: totalPaidAfter, remainingAmount, isFullyPaid },
         });
     } catch (error) {

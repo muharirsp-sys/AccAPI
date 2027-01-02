@@ -13,15 +13,16 @@
  *   (d) kunci hari: tutup/kunci tercatat ATAU ≥ 20.00 WITA; dibuka kembali hanya oleh event buka beralasan.
  * Keputusan owner: scratch/fiori-intake/OWNER-ANSWERS-S7-2026-10-10.md (C8 + Kasir 11 Okt). Kontrak: docs/handover/KASIR-KONTRAK.md.
  * Caller: K1b (pembaca Accurate, cache kasir_pelunasan*), K2 (route & UI /kasir), K3 (Beranda).
- * Dependensi: lib/insentif-payment-date (todayWita), lib/promo-ui (rupiah) — keduanya murni.
+ * Dependensi: lib/insentif-payment-date (todayWita), lib/promo-ui (rupiah), lib/kalender-kerja (hari kerja; ubahannya diberikan pemanggil) — semuanya murni.
  * Main Functions: keSen, senKeTeks, alokasiPelunasan, orangDariKode, orangDariSalesmanId, orangFaktur, denganPenagih, klop, bulatkanKeAtas100,
- *   rekonsiliasiHari, menghalangi, tenggatPosting, rencanaSetoranOrang, penghalangTutup, snapshotHari, batasKunci, statusHari, bolehDiubah, hariKerja.
+ *   rekonsiliasiHari, menghalangi, tenggatPosting, rencanaSetoranOrang, penghalangTutup, snapshotHari, batasKunci, statusHari, bolehDiubah.
  * Side Effects: tidak ada.
  *
  * SEMUA nominal = SEN (bilangan bulat aman; Rp 1 = 100 sen) — tanpa galat floating. Nominal rusak = RangeError (gagal keras),
  * bukan 0 dan bukan dibulatkan.
  */
 import { todayWita } from "../insentif-payment-date.ts";
+import { hariKerjaBerikutnya, type UbahanKalender } from "../kalender-kerja.ts";
 import { rupiah } from "../promo-ui.ts";
 
 /** Rupiah dalam sen (bilangan bulat aman). */
@@ -698,15 +699,8 @@ export function bolehDiubah(tanggal: string, events: readonly EventHari[], sekar
     return !statusHari(tanggal, events, sekarang).terkunci && tanggal <= todayWita(sekarang);
 }
 
-/** Tenggat posting Accurate (owner 22 Des): hari kerja BERIKUTNYA sesudah `tanggal`, pukul 20.00 WITA. */
-export function tenggatPosting(tanggal: string): Date {
-    let t = tanggal;
-    do t = new Date(Date.parse(`${t}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10); while (!hariKerja(t));
-    return batasKunci(t);
-}
-
-/** Hari kerja Senin–Sabtu (owner 11 Okt). */
-export function hariKerja(tanggal: string): boolean {
+/** Tenggat posting Accurate (owner 22 Des): hari kerja BERIKUTNYA sesudah `tanggal` menurut kalender kerja, pukul 20.00 WITA. */
+export function tenggatPosting(tanggal: string, ubahan: readonly UbahanKalender[] = []): Date {
     wajibTanggal(tanggal);
-    return new Date(`${tanggal}T00:00:00Z`).getUTCDay() !== 0;
+    return batasKunci(hariKerjaBerikutnya(tanggal, ubahan));
 }

@@ -19,7 +19,7 @@ import {
     AnchorBar, Button, EmptyState, ErrorState, KeyValues, ListItem, MessageStrip, ObjectPageHeader, ResponsiveTable, Section, Skeleton, StatusBadge, VariantNote, type Column,
 } from "@/components/fiori/core";
 import { ConfirmDialog, useLoad } from "@/components/fiori/interactive";
-import { izinPembayaran, namaAkun, statusFinance, tanggalTampil } from "@/lib/payments-ui";
+import { izinPembayaran, labelTipe, namaAkun, statusFinance, tanggalTampil } from "@/lib/payments-ui";
 import { rupiah } from "@/lib/promo-ui";
 import { baca, tulis, unduhUrl } from "../../bersama";
 import { STATUS_PENGAJUAN, jamTampil, type RingkasPengajuan } from "../Pengajuan";
@@ -87,7 +87,7 @@ export default function PengajuanDetail({ id, permKeys }: { id: string; permKeys
     const posted = d.posting.posted ?? 0;
     const dikembalikan = d.transfer["Ajukan Ulang"] ?? 0;
     const kolom: Column<BarisFinance>[] = [
-        { key: "rekaman", header: "Rekaman", cell: (r) => <span className="grid"><span className="fi-mono">{nama(r)}</span><span className="fi-small fi-subtle">{r.tipe_pengajuan}</span></span> },
+        { key: "rekaman", header: "Rekaman", cell: (r) => <span className="grid"><span className="fi-mono">{nama(r)}</span><span className="fi-small fi-subtle">{labelTipe(r.tipe_pengajuan)}</span></span> },
         { key: "principal", header: "Principal", cell: (r) => r.principle || KOSONG },
         { key: "invoice", header: "Invoice", secondary: true, cell: (r) => r.invoice_no || KOSONG },
         { key: "bayar", header: "Nilai bayar", align: "end", cell: (r) => <span className="grid justify-items-end"><span className="fi-tnum">{rupiah(r.nilai_pembayaran)}</span>{r.potongan > 0 && <span className="fi-small fi-subtle fi-tnum">potongan {rupiah(r.potongan)}</span>}</span> },
@@ -132,7 +132,7 @@ export default function PengajuanDetail({ id, permKeys }: { id: string; permKeys
                     empty={{ title: "Tanpa rekaman", message: "Rekaman pengajuan ini sudah tidak ada di Pembayaran (dihapus atau data lama)." }}
                     mobileItem={(r) => {
                         const st = statusFinance(r.status_pembayaran, r.accurate_post_status);
-                        return <ListItem doc={nama(r)} amount={rupiah(r.nilai_pembayaran)} title={`${r.principle} · ${r.tipe_pengajuan}`}
+                        return <ListItem doc={nama(r)} amount={rupiah(r.nilai_pembayaran)} title={`${r.principle} · ${labelTipe(r.tipe_pengajuan)}`}
                             meta={r.accurate_purchase_payment_number || r.locked_reason || r.invoice_no} badge={<StatusBadge tone={st.tone}>{st.label}</StatusBadge>} />;
                     }} />
                 <p className="fi-small fi-subtle" style={{ padding: "8px 16px 12px" }}>
@@ -177,7 +177,7 @@ export default function PengajuanDetail({ id, permKeys }: { id: string; permKeys
                     {keranjang.length === 0 ? <p className="fi-small fi-subtle">Ringkasan keranjang tidak tersimpan (data lama).</p>
                         : keranjang.map(([k, it]) => (
                             <KeyValues key={k} items={[
-                                ["Principal", `${it.principle ?? k.split("||")[0]} · ${it.tipe_pengajuan ?? ""}`],
+                                ["Principal", `${it.principle ?? k.split("||")[0]} · ${labelTipe(it.tipe_pengajuan)}`],
                                 ["Jenis · potongan", `${it.jenis_pembayaran || KOSONG} · ${rupiah(Number(it.potongan ?? 0))}`],
                                 ["Nilai bayar", rupiah(Number(it.nilai_pembayaran ?? 0))],
                                 ["Keterangan", it.keterangan || KOSONG],

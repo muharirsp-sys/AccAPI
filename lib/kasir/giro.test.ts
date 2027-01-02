@@ -1,4 +1,7 @@
-/* Aturan daftar giro (P0.4 tahap 4A) — murni. Nomor cek dan nama rekaan. */
+/*
+ * Tujuan: uji aturan daftar giro (P0.4 tahap 4A), termasuk jatuh tempo menurut kalender kerja. Nomor cek dan nama rekaan.
+ * Caller: npm test (tsx --test). Dependensi: ./giro. Main Functions: - (kasus uji). Side Effects: Tidak ada.
+ */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { aksiSah, bolehAksi, giroDitolak, kunciDitolak, lewatTempo, nomorGiro, pelipatNomor, pelunasanDitolak, rantaiBerlaku, kunciRantaiBaru, statusGiro, susunGiro, tanpaGiroDitolak, type EventGiro, type IsiLembar,
@@ -49,6 +52,9 @@ test("mesin status: langkah sah, batal mundur satu langkah, izin per langkah, le
     assert.deepEqual([bolehAksi("ditolak", "disetor", finance), bolehAksi("batal", "ditolak", finance), bolehAksi("disetor", "diterima", finance), bolehAksi("disetor", "diterima", om), bolehAksi("cair", "disetor", om)], [true, true, false, true, true]);
     // Jumat 18 Des + 3 hari kerja (Sabtu, Senin, Selasa) = 22 Des.
     assert.deepEqual([lewatTempo("2026-12-18", "2026-12-22"), lewatTempo("2026-12-18", "2026-12-23")], [false, true]);
+    // 31 Des + 3 hari kerja, 1 dan 2 Januari libur di web (3 Januari Minggu) = 6 Jan.
+    const libur = ["2027-01-01", "2027-01-02"].map((tanggal) => ({ tanggal, principle: "", kerja: false, keterangan: "Libur tahun baru" }));
+    assert.deepEqual([lewatTempo("2026-12-31", "2027-01-06", libur), lewatTempo("2026-12-31", "2027-01-07", libur)], [false, true]);
 });
 
 test("giro ditolak: isi saat ditandai dipertahankan sesudah pelunasannya dihapus; event bernomor tanpa seri ikut lembar berseri", () => {

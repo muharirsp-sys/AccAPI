@@ -202,7 +202,7 @@ function TaskTile({ id, load, onRetry }: { id: TileId; load?: Load; onRetry: () 
         </button>;
     }
     const value: TileValue = spec.pick(load.data);
-    return <Tile title={spec.title} subtitle={spec.subtitle} icon={<Icon className="fi-icon" />} value={value.value === null ? KOSONG : value.more ? `${value.value}+` : value.value} unit={value.unit} tone={value.tone} footer={value.footer} href={spec.href} />;
+    return <Tile title={spec.title} subtitle={spec.subtitle} icon={<Icon className="fi-icon" />} value={value.value === null ? KOSONG : value.more ? `${value.value}+` : value.value} unit={value.unit} tone={value.tone} footer={value.footer} href={value.href ?? spec.href} />;
 }
 
 function CardRows({ kind, rows }: { kind: "list" | "kv"; rows: ReturnType<NonNullable<ReturnType<typeof cardFor>>["rows"]> }) {

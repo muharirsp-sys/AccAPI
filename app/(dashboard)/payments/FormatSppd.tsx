@@ -2,7 +2,8 @@
  * Tujuan: Object Page "Format SPPD Bank Panin" (Fiori S6a, it08): nomor berikutnya, setelan surat (validasi di layar: nomor tidak turun
  *   dalam setahun D-05, jatuh tempo 1–24, transfer per halaman 1–20, templat bernomor urut), data rekening principal (laporan cocok,
  *   Samakan nama), dan operasi data yang selalu Pratinjau → Terapkan (Excel data SPPD, ganti nama, perbaiki nama otomatis, pulihkan cadangan).
- *   Pendamping di atas: kesehatan kecocokan rekening (tidak cocok/ambigu/kosong) dengan 1-klik Samakan nama; Tes unduh contoh Word
+ *   Pendamping di atas: satu ringkasan masalah kecocokan rekening (perbaikannya, dengan tombol Samakan nama per principal, hanya di bagian Data
+ *   rekening). Pola nomor surat dilipat karena berisi kode; yang tampil contoh nomor jadinya. Tes unduh contoh Word
  *   (1 lembar / multi-halaman) dari isian DI LAYAR tanpa menaikkan nomor (GET /payments/sppd/preview-docx).
  *   Pengganti payments/sppd/page.tsx lama (toast, Replace All langsung menulis, Simpan dari nilai bawaan saat gagal muat).
  * Caller: app/(dashboard)/payments/sppd/page.tsx (prop permKeys).
@@ -20,13 +21,13 @@
 "use client";
 
 import { useCallback, useMemo, useState, type ReactNode } from "react";
-import { Database, Download, FileText, History, PencilLine, RefreshCw, RotateCcw, Upload, Wand2 } from "lucide-react";
+import { Database, Download, FileText, PencilLine, RefreshCw, RotateCcw, Upload, Wand2 } from "lucide-react";
 import {
-    AnchorBar, Button, EmptyState, ErrorState, FooterToolbar, KeyValues, ListItem, MessageStrip, ResponsiveTable, Section, Skeleton, VariantNote,
+    Button, EmptyState, ErrorState, FooterToolbar, KeyValues, ListItem, MessageStrip, ResponsiveTable, Section, Skeleton,
 } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard } from "@/components/fiori/interactive";
 import { galatTemplat, hariIniWita, izinPembayaran, namaAkun, pratinjauNomor, tanggalTampil } from "@/lib/payments-ui";
-import { saranFormatSppd, type Aksi } from "@/lib/payments-supervisor";
+import { saranFormatSppd, type Aksi, type Saran } from "@/lib/payments-supervisor";
 import { Pendamping, RangkaPembayaran, baca, tulis, unduhUrl } from "./bersama";
 import { KOSONG } from "@/lib/tampil";
 import { DialogAutoFix, DialogExcel, DialogGantiNama, DialogRestore } from "./FormatSppdDialog";
@@ -37,7 +38,7 @@ type BarisRekening = { principle: string; bank: string; rekening: string; peneri
 type Laporan = { matched: Array<{ web_name: string; excel_name: string }>; unmatched: string[]; ambiguous: string[]; empty_rekening: Array<{ principle: string; reason: string }> };
 type Kunci = "nomor" | "template" | "jaminan" | "jatuhTempo" | "perHalaman";
 
-const LABEL: Record<Kunci, string> = { nomor: "Nomor surat terakhir", template: "Format nomor", jaminan: "Tanggal jaminan", jatuhTempo: "Jatuh tempo bank (bulan)", perHalaman: "Transfer per halaman" };
+const LABEL: Record<Kunci, string> = { nomor: "Nomor surat terakhir", template: "Pola nomor surat", jaminan: "Tanggal jaminan", jatuhTempo: "Jatuh tempo bank (bulan)", perHalaman: "Transfer per halaman" };
 const bulat = (v: string) => (/^\d+$/.test(v.trim()) ? Number(v.trim()) : NaN);
 /** Lompatan nomor sebesar ini wajib diketik ulang: nomor tidak bisa diturunkan lagi bulan ini (D-05), jadi salah ketik 310 untuk 31 permanen. */
 const LOMPAT_KETIK_ULANG = 50;
@@ -148,13 +149,17 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
         muatLap(); if (nomor) muatSet();
     };
 
-    // Pendamping: kesehatan master rekening + daya muat halaman 1. Aksi Samakan nama hanya bila izin & tidak terkunci.
-    const saran = lap.data ? saranFormatSppd(lap.data, bulat(nilai("perHalaman")) || undefined)
-        .map((x) => (x.aksi?.jenis === "samakan" && (izin.gantiNama || opTerkunci)) || (x.aksi?.jenis === "perHalaman" && !bisaIsi) ? { ...x, aksi: undefined } : x) : [];
-    const onAksi = (a: Aksi) => {
-        if (a.jenis === "samakan") { setNamaLama(a.nama); setDialog("ganti"); }
-        else if (a.jenis === "perHalaman") isi("perHalaman")(String(a.nilai));
-    };
+    // Pendamping: masalah rekening diringkas jadi satu (rincian + tombol per principal ada di bagian Data rekening) + daya muat halaman 1.
+    const semuaSaran = lap.data ? saranFormatSppd(lap.data, bulat(nilai("perHalaman")) || undefined) : [];
+    const halaman = semuaSaran.filter((x) => x.id === "perHalaman").map((x) => (bisaIsi ? x : { ...x, aksi: undefined }));
+    const masalah = semuaSaran.filter((x) => x.id !== "perHalaman");
+    const saran: Saran[] = [...(masalah.length ? [{
+        id: "rekening", tingkat: masalah[0].tingkat, judul: "Sebagian principal belum siap diajukan lewat Bank Panin.",
+        isi: masalah.map((x) => x.judul).join(" "), aksi: { jenis: "tautan" as const, href: "#rekening", label: "Lihat dan perbaiki" },
+    }] : []), ...halaman];
+    const onAksi = (a: Aksi) => { if (a.jenis === "perHalaman") isi("perHalaman")(String(a.nilai)); };
+    // Pola nomor berisi kode: dilipat, terbuka sendiri bila isinya salah.
+    const [bukaPola, setBukaPola] = useState(false);
     // Tes unduh contoh Word: setelan di layar (boleh belum disimpan) -> server merender contoh bernomor CONTOH-, tanpa menulis apa pun.
     const galatContoh = galat.template ?? galat.jaminan ?? galat.jatuhTempo ?? galat.perHalaman;
     const urlContoh = (halaman: "1" | "multi") => unduhUrl(`/payments/sppd/preview-docx?${new URLSearchParams({
@@ -181,12 +186,15 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
             {set.status === "galat" && <MessageStrip tone="neg" title="Setelan gagal dimuat ulang.">{set.error} Yang tampil hasil sebelumnya; Simpan belum bisa dipakai. <Button variant="tertiary" onClick={muatSet}>Coba lagi</Button></MessageStrip>}
             <div className="fi-formgrid">
                 {bidang("nomor", { help: `Nomor tertinggi yang sudah terbit ${bulanIni}: ${String(s.efektif).padStart(3, "0")}. Urutan diulang tiap bulan menurut tanggal bayar (bulan baru mulai 001); di bulan yang sama hanya boleh naik, dan nomor di antaranya tidak akan terbit.${s.efektif !== s.settings.last_sequence ? ` Urutan ${periodeTersimpan(s)} berakhir di ${s.settings.last_sequence}.` : ""}` })}
-                {bidang("template", { mono: true, type: "text", help: "Isian: {seq:03d} nomor urut, {roman_month} bulan Romawi, {year} tahun." })}
                 {bidang("jaminan", { type: "date" })}
                 {bidang("jatuhTempo", { help: "1–24" })}
                 {bidang("perHalaman", { help: "1–20 penerima, lalu pindah halaman manual. Halaman 1 (bersama kepala surat) muat ±6." })}
             </div>
             <KeyValues items={[["Pratinjau nomor berikutnya", <b key="p" className="fi-mono">{pratinjau || KOSONG}</b>], ["Penandatangan dan kop", "mengikuti template Word Bank Panin; tidak diubah dari sini"]]} />
+            <details className="fi-lipat" open={bukaPola || Boolean(galat.template)} onToggle={(e) => setBukaPola(e.currentTarget.open)}>
+                <summary>Ubah pola nomor surat</summary>
+                {bidang("template", { mono: true, type: "text", help: "Bagian dalam kurung kurawal diisi sistem: {seq:03d} nomor urut, {roman_month} bulan Romawi, {year} tahun. Yang boleh diganti hanya tulisan di luarnya." })}
+            </details>
             <div className="fi-btnrow" role="group" aria-label="Tes unduh contoh Word">
                 {galatContoh ? (
                     <>
@@ -264,7 +272,6 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
                 <div><dt>Nomor berikutnya</dt><dd className="fi-mono">{s ? (pratinjau || KOSONG) : KOSONG}</dd></div>
                 <div><dt>Terakhir diubah oleh</dt><dd>{s?.settings.updated_by ? namaAkun(s.settings.updated_by) : KOSONG}</dd></div>
             </dl>
-            <AnchorBar anchors={[{ id: "nomor", label: "Nomor & surat" }, { id: "rekening", label: "Data rekening" }, { id: "operasi", label: "Ubah data" }, { id: "riwayat", label: "Riwayat" }]} />
             {pesan && <MessageStrip tone={pesan.tone} title={pesan.judul} onClose={() => setPesan(null)}>{pesan.isi}</MessageStrip>}
             {saran.length > 0
                 ? <Pendamping saran={saran} onAksi={onAksi} label="Pemeriksaan data rekening SPPD" />
@@ -283,16 +290,10 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
                     <p className="fi-small fi-subtle">Rekaman yang sudah diajukan, ditransfer, atau terposting tidak ikut diubah. Pulihkan cadangan menambah rekaman dan bisa menaikkan nomor SPPD, tidak pernah menurunkannya.</p>
                 </div>
             </Section>
-            <Section id="riwayat" title="Riwayat" subtitle="nilai lama → baru" actions={<History className="fi-icon" aria-hidden />}>
-                <div className="fi-sect-in">
-                    <VariantNote bl="BL-33">Riwayat perubahan setelan belum bisa dilihat di sini. Nilai lama → baru hanya tampil sekali di pesan berhasil sesudah Simpan.</VariantNote>
-                </div>
-            </Section>
-
-            <FooterToolbar message={alasanSimpan ? <span className="fi-why">{alasanSimpan}</span> : `${berubah.length} isian berubah: ${berubah.map((k) => LABEL[k]).join(", ")}.`}>
-                {berubah.length > 0 && <Button variant="tertiary" onClick={() => setUbah({})}>Batalkan perubahan</Button>}
+            {berubah.length > 0 && <FooterToolbar message={alasanSimpan ? <span className="fi-why">{alasanSimpan}</span> : `${berubah.length} isian berubah: ${berubah.map((k) => LABEL[k]).join(", ")}.`}>
+                <Button variant="tertiary" onClick={() => setUbah({})}>Batalkan perubahan</Button>
                 <Button variant="primary" disabled={Boolean(alasanSimpan)} disabledReason={alasanSimpan} onClick={() => { setKetikUlang(""); setDialog("simpan"); }}>Simpan…</Button>
-            </FooterToolbar>
+            </FooterToolbar>}
 
             <ConfirmDialog alasanTerlihat open={dialog === "simpan"} onClose={() => setDialog(null)} title="Simpan format SPPD?" tag="Setelan" confirmLabel="Simpan" confirmDisabled={alasanSimpan ?? alasanKetik} onConfirm={simpan}
                 facts={[

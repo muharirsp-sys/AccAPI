@@ -20,7 +20,7 @@ import { Button, KeyValues, ListItem, MessageStrip, ResponsiveTable, Skeleton, S
 import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactive";
 import Dialog from "@/components/ui/Dialog";
 import {
-    ISIAN, STATUS_REKAMAN, angka, besokWita, cbdBerjalan, galatIsian, hariIniWita, nilaiAwal, statusRekaman, tanggalTampil, tipeRekaman,
+    ISIAN, LABEL_TIPE, STATUS_REKAMAN, angka, besokWita, cbdBerjalan, galatIsian, hariIniWita, nilaiAwal, statusRekaman, tanggalTampil, tipeRekaman,
     type Isian, type Rekaman as Baris,
 } from "@/lib/payments-ui";
 import { rupiah } from "@/lib/promo-ui";
@@ -125,7 +125,7 @@ export function DialogManual({ open, onClose, izin, kunci, onSelesai, onTidakPas
     const nilai = angka(f.nilai);
     const galatNilai = !f.nilai.trim() ? undefined : Number.isNaN(nilai) ? `“${f.nilai}” bukan angka rupiah. Contoh: 3.250.000` : nilai <= 0 ? "Nilai invoice wajib lebih dari 0." : undefined;
     const alasan = izin ?? kunci ?? (belumPasti ? KUNCI_PASTI : !f.principle.trim() ? "Isi principal dulu."
-        : !f.nilai.trim() ? "Isi nilai invoice dulu." : galatNilai ?? (f.tipe === "NON_LPB" && (!f.jenis_dokumen.trim() || !f.nomor_dokumen.trim()) ? "NON_LPB wajib Jenis dokumen dan Nomor dokumen." : undefined));
+        : !f.nilai.trim() ? "Isi nilai invoice dulu." : galatNilai ?? (f.tipe === "NON_LPB" && (!f.jenis_dokumen.trim() || !f.nomor_dokumen.trim()) ? "Tagihan tanpa LPB wajib Jenis dokumen dan Nomor dokumen." : undefined));
 
     async function simpan() {
         const body = {
@@ -144,9 +144,9 @@ export function DialogManual({ open, onClose, izin, kunci, onSelesai, onTidakPas
     }
 
     return (
-        <ConfirmDialog alasanTerlihat open={open} onClose={tutup} title="Tambah pengajuan manual" tag="CBD / NON_LPB" confirmLabel="Simpan" confirmDisabled={alasan} onConfirm={simpan}>
+        <ConfirmDialog alasanTerlihat open={open} onClose={tutup} title="Tambah pengajuan manual" tag="CBD / tanpa LPB" confirmLabel="Simpan" confirmDisabled={alasan} onConfirm={simpan}>
             <div className="fi-segs" role="group" aria-label="Tipe">
-                {(["CBD", "NON_LPB"] as const).map((x) => <button key={x} type="button" aria-pressed={f.tipe === x} onClick={() => set("tipe")(x)}>{x}</button>)}
+                {(["CBD", "NON_LPB"] as const).map((x) => <button key={x} type="button" aria-pressed={f.tipe === x} onClick={() => set("tipe")(x)}>{LABEL_TIPE[x]}</button>)}
             </div>
             <div className="fi-formgrid">
                 <FormField label="Principal" required>{(a) => <input {...a} className="fi-input" value={f.principle} onChange={(e) => set("principle")(e.target.value)} />}</FormField>
@@ -246,8 +246,8 @@ export function RincianRekaman({ baris, onClose, draf, galat, izinUbah, izinHapu
                         {galat && <MessageStrip tone="neg" title="Simpan terakhir ditolak.">{galat}</MessageStrip>}
                         {r.sumber === "accurate" && <p className="fi-small fi-subtle">Dibuat otomatis dari Faktur Pembelian Accurate{r.dilengkapi_at ? "; isian invoice dilengkapi dari unggahan" : ""}. Tanggal setor kosong = dokumen LPB belum disetor (belum bisa diajukan).</p>}
                         <KeyValues items={[
-                            ["Tanggal WIN · JT", `${tanggalTampil(r.tgl_win)} · ${tanggalTampil(r.tgl_jtempo_win || r.jt_win)}`],
-                            ["Nilai WIN", r.nilai_win_display ? `Rp ${r.nilai_win_display}` : KOSONG],
+                            ["Tanggal · jatuh tempo di Accurate", `${tanggalTampil(r.tgl_win)} · ${tanggalTampil(r.tgl_jtempo_win || r.jt_win)}`],
+                            ["Nilai di Accurate", r.nilai_win_display ? `Rp ${r.nilai_win_display}` : KOSONG],
                             ["Pengajuan · SPPD", [r.submission_id, r.sppd_no].filter(Boolean).join(" · ") || KOSONG],
                             ...(r.nomor_va ? [["No. VA tujuan", <span key="va" className="fi-mono">{r.nomor_va}</span>] as [string, ReactNode]] : []),
                             ["Pembayaran Pembelian", r.accurate_purchase_payment_number || KOSONG],

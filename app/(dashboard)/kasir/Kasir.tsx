@@ -260,7 +260,7 @@ export default function Kasir({ permKeys, tanggalAwal, hariIni, jamServerMs }: {
                     {(a) => <input {...a} className="fi-input" type="date" max={batasHari} value={tanggal} onChange={(e) => gantiTanggal(e.target.value)} />}
                 </FormField>
                 <dl className="fi-attrs">
-                    <div><dt>Hari</dt><dd>{tanggalPanjang(tanggal)}{h && !h.hari.hariKerja ? " (Minggu)" : ""}</dd></div>
+                    <div><dt>Hari</dt><dd>{tanggalPanjang(tanggal)}{h && !h.hari.hariKerja ? " (hari libur)" : ""}</dd></div>
                     <div><dt>Pelunasan Accurate</dt><dd>{sb ? <StatusBadge tone={sb.tone} wrap busy={h?.baca?.status === "berjalan" && h.baca.aktif}>{sb.teks}</StatusBadge> : KOSONG}</dd></div>
                     {h?.hari.terkunci && !izin.buka && <div><dt>Buka kembali</dt><dd className="fi-small">{ALASAN.buka}</dd></div>}
                     <div><dt>Bagian lain</dt><dd><Link href={`/tutup-hari?tanggal=${tanggal}`}>Penutupan Hari</Link></dd></div>

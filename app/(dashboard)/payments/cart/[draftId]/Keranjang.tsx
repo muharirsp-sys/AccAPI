@@ -26,7 +26,7 @@ import {
     Button, EmptyState, ErrorState, Flow, FooterToolbar, KeyValues, MessageStrip, ObjectPageHeader, Section, Skeleton, StatusBadge, type FlowStep,
 } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
-import { angka, angkaJawaban, hariIniWita, izinPembayaran, tanggalTampil, transferPerVa } from "@/lib/payments-ui";
+import { angka, angkaJawaban, hariIniWita, izinPembayaran, labelTipe, tanggalTampil, transferPerVa } from "@/lib/payments-ui";
 import { saranKeranjang, suratSppd, type Aksi, type RekeningPrincipal } from "@/lib/payments-supervisor";
 import { AKUN_POTONGAN } from "@/lib/finance-ui";
 import { rupiah } from "@/lib/promo-ui";
@@ -370,7 +370,7 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
                             return (
                                 <article key={it.group_key} className="fi-panel" aria-label={`${it.principle} ${it.tipe_pengajuan}`}>
                                     <div className="fi-page-bar">
-                                        <b>{it.principle}</b><span className="fi-small fi-subtle">{it.tipe_pengajuan}</span><span className="fi-spacer" />
+                                        <b>{it.principle}</b><span className="fi-small fi-subtle">{labelTipe(it.tipe_pengajuan)}</span><span className="fi-spacer" />
                                         {panin && !izin.lihatSppd && (rek.status === "memuat" ? <StatusBadge tone="neu" busy>Mengecek rekening</StatusBadge>
                                             : rek.status === "galat" ? <StatusBadge tone="warn">Rekening belum dicek</StatusBadge>
                                                 : r?.status === "matched" && r.data?.va_per_transaksi ? <StatusBadge tone="info">VA per transaksi</StatusBadge>
@@ -382,21 +382,21 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
                                     {panin && r && r.status !== "matched" && <span className="fi-small fi-why">{r.status === "ambiguous" ? "Lebih dari satu rekening cocok di master." : "Nama ini tidak cocok dengan master rekening."}</span>}
                                     <div className="fi-formgrid">
                                         {berjenis(it) ? JENIS_POTONGAN.map(([k, l]) => (
-                                            <FormField key={k} label={`${l} ${it.principle}`} error={galatIsian[k]} help={`Akun ${AKUN_POTONGAN[k].no} ${AKUN_POTONGAN[k].nama}`}>
+                                            <FormField key={k} label={l} untuk={it.principle} error={galatIsian[k]} help={`Akun ${AKUN_POTONGAN[k].no} ${AKUN_POTONGAN[k].nama}`}>
                                                 {(a) => <input {...a} className="fi-input fi-tnum" inputMode="decimal" placeholder="0" value={v[k]} onChange={(e) => ubah(it, { [k]: e.target.value })} />}
                                             </FormField>
                                         )) : (
-                                            <FormField label={`Potongan ${it.principle}`} error={galatIsian.potongan}>
+                                            <FormField label="Potongan" untuk={it.principle} error={galatIsian.potongan}>
                                                 {(a) => <input {...a} className="fi-input fi-tnum" inputMode="decimal" placeholder="0" value={v.potongan} onChange={(e) => ubah(it, { potongan: e.target.value })} />}
                                             </FormField>
                                         )}
-                                        <FormField label={`Jenis pembayaran ${it.principle}`} required error={v.jenis || !disentuh.has(it.group_key) ? undefined : "Wajib dipilih."}>
+                                        <FormField label="Jenis pembayaran" untuk={it.principle} required error={v.jenis || !disentuh.has(it.group_key) ? undefined : "Wajib dipilih."}>
                                             {(a) => <select {...a} className="fi-input" value={v.jenis} onChange={(e) => ubah(it, { jenis: e.target.value })}
                                                 onBlur={() => setDisentuh((s) => new Set(s).add(it.group_key))}>
                                                 <option value="">Pilih…</option>{JENIS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                                             </select>}
                                         </FormField>
-                                        <FormField label={`Keterangan ${it.principle}`}>
+                                        <FormField label="Keterangan" untuk={it.principle}>
                                             {(a) => <input {...a} className="fi-input" value={v.keterangan} onChange={(e) => ubah(it, { keterangan: e.target.value })} />}
                                         </FormField>
                                     </div>
