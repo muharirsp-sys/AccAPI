@@ -1,5 +1,5 @@
 /*
- * Tujuan: Nomor telepon toko (owner 29 Des 2026): langkah Telepon di kunjungan pada tiap keadaan (nomor tercatat, belum ada nomor, belum dapat, sudah dipastikan, tanpa sinyal, ditolak server) di 320, 344, dan 390 px
+ * Tujuan: Nomor telepon toko (owner 29 Des 2026): langkah Telepon di kunjungan pada tiap keadaan (nomor tercatat, belum ada nomor, toko sama berkode lain, belum dapat, sudah dipastikan, tanpa sinyal, ditolak server) di 320, 344, dan 390 px
  *   layar sentuh, serta tab Telepon Toko untuk kantor.
  * Caller: Playwright lokal (LOCAL_AUTH_BYPASS=true). Dependensi: /api/form-kontrol/* di-mock; semua nomor rekaan; tidak menyentuh DB. Side Effects: Tangkapan di test-results/telepon.
  */
@@ -8,7 +8,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
 const NAV = { timeout: 90_000 } as const, HARI_INI = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(new Date());
 const URL_KUNJUNGAN = `/form-kontrol/visit/C-01?salesCode=S-01&principle=CABANG+A&date=${HARI_INI}`;
-type Telepon = { nomor: string | null; asal: string | null; sudah: boolean; belum: string | null } | null;
+type Telepon = { nomor: string | null; asal: string | null; sudah: boolean; belum: string | null; sama?: { kode: string; nama: string; alamat: string | null; nomor: string } } | null;
 type K = { telepon: Telepon; ao?: Record<string, unknown>; tulis: { jalur: string; body: Record<string, unknown> }[]; jawab?: (jalur: string) => { status: number; body: object } | "putus" | undefined; baris?: unknown[] };
 
 async function mock(page: Page, k: K, peran = "salesman") {
@@ -108,6 +108,21 @@ test.describe("kunjungan di ponsel", () => {
         await expect(main.getByText("Nomornya belum didapat.")).toBeVisible();
         await rapi(page, main, "kembali");
         await main.getByRole("button", { name: "Lanjut", exact: true }).tap(); await expect(main.getByText(/Langkah 5 dari 6/)).toBeVisible();
+    });
+
+    test("toko yang sama dengan kode lain: cukup dipastikan Sales, nomornya dipakai tanpa diminta lagi", async ({ page }) => {
+        const k: K = { telepon: { nomor: null, asal: null, sudah: false, belum: null, sama: { kode: "C-02", nama: "PELANGGAN A, TK", alamat: "JL. CONTOH 1 SAMPING TOKO DENGAN NAMA PANJANG, KEL. CONTOH KEC. CONTOH", nomor: "081234567809" } }, tulis: [] }, main = await buka(page, k);
+        const simpan = main.getByRole("button", { name: "Simpan & lanjut" }), isian = main.getByLabel("Nomor telepon toko", { exact: true });
+        await expect(main.getByText("Apakah itu toko ini juga?")).toBeVisible(NAV); await expect(simpan).toBeDisabled(); await expect(isian).toHaveCount(0);
+        await rapi(page, main, "kembar");
+        await main.getByRole("button", { name: "Bukan", exact: true }).tap(); await expect(main.getByRole("textbox", { name: /Nomor telepon toko/ })).toBeVisible(); await expect(simpan).toBeDisabled();
+        await rapi(page, main, "kembar-bukan");
+        await main.getByRole("button", { name: "Ya, toko yang sama" }).tap(); await expect(main.getByText("0812-3456-7809")).toBeVisible();
+        await rapi(page, main, "kembar-ya");
+        await page.emulateMedia({ colorScheme: "dark" }); await page.screenshot({ path: "test-results/telepon/kembar-gelap.png", fullPage: true });
+        await simpan.tap();
+        await expect(main.getByText("Langkah 5 dari 6 · Hasil kunjungan")).toBeVisible();
+        expect(kiriman(k)).toEqual([{ nomor: "081234567809", belum: undefined }]);
     });
 
     test("sudah dipastikan, toko tutup, atau tidak terbaca = langkahnya tidak ada; tanpa sinyal jawabannya disimpan di ponsel", async ({ page }) => {
